@@ -33,13 +33,13 @@ def upcoming(rows: list[dict], now: datetime, limit: int = 5) -> list[dict]:
 
 
 def next_bus(stop: str, line: str | None = None, limit: int = 5) -> dict:
-    """查 stop 站接下来几班车（实时）。stop 是站名里的词，不分大小写和重音，比如「PAJ MJC」「Cote de Nacre」；
+    """查 stop 站接下来几班车（实时）。stop 是站名里的词，不分大小写和重音，比如「Gare」「Université」；
     line 是线路，比如「6A」，不填就是这站所有线路。返回 buses：line、to（终点）、stop、planned（时刻表）、
     expected（实时预计）、late_min（晚几分钟）、in_min（还有几分钟）、cancelled（这班不停）。"""
     clean = lambda s: (s or "").replace('"', "").replace("\\", "").strip()
     stop, line = clean(stop), clean(line)
     if not stop:
-        return {"error": "要给站名，比如「PAJ MJC」"}
+        return {"error": "要给站名，比如「Gare」"}
     where = f'search(nom_de_l_arret_stop_name, "{stop}")' + (f' and ligne="{line}"' if line else "")
     q = urllib.parse.urlencode({"where": where})
     try:
