@@ -1,0 +1,3 @@
+# 看过、判为误报的（gitleaks 指纹 = 提交:文件:规则:行）
+# 存下来的 GitHub Trending 页面里，未登录访客也拿得到的点击统计签名，不是我们的密钥
+02c7568834474298ef4cc53c65233f70d1f869d9:tests/fixtures/trending_weekly.html:generic-api-key:266

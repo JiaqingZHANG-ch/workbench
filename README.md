@@ -1,0 +1,37 @@
+# Workbench
+
+A personal dashboard I use every day as a master's student, with an AI assistant that can act on it.
+Built for one user; the data stays local (SQLite and an Obsidian vault).
+
+## What it does
+
+- **Today and this week**: schedule of the day and of the week, editable by drag and drop.
+- **Revision**: progress per course, chapter by chapter.
+- **Gym**: training sessions with loads computed by rules (progression and deload).
+- **Learning**: an AI learning path and a Python course with an AI tutor.
+- **French**: corrections of my spoken French, reviewed on day 1, 3 and 7.
+- **Chat assistant**: I write in plain language ("move my gym session to 6 pm") and it updates the schedule, revisions and training log itself, or searches my course notes (read-only).
+
+## How it works
+
+- **Tool calling**: the assistant calls Claude through the API (`tool_runner`, at most 10 steps) and is given plain Python functions as tools.
+- **MCP server**: the same functions are exposed through an MCP server, so other assistants (e.g. Claude Code) work on the same data. It opens the main database read-only.
+- **Memory**: a daily digest of the previous day; once a week the model proposes at most 3 habits as structured output (Pydantic), and the code keeps only those whose cited dates really exist in the history. Nothing is saved without my approval.
+- **Prompt injection guard**: once a note has been read in a turn, writing to long-term memory is blocked for that turn. Private folders are excluded from note search.
+- **Live page**: Server-Sent Events push changes to the page.
+
+Stack: Python, FastAPI, SQLite, vanilla JavaScript, HTML/CSS, pytest (the model is replaced by a fake client in tests).
+
+## Run it
+
+```bash
+uv sync
+cp config.example.json data/config.json   # then point the paths to your own files
+export ANTHROPIC_API_KEY=...              # only needed for the chat assistant
+uv run python -m workbench                # http://127.0.0.1:8790
+uv run pytest
+```
+
+## License
+
+MIT

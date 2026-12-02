@@ -1,0 +1,11 @@
+data/
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/
+docs/mockups/
+
+# 照真实数据做的小样和截图只放本机（AGENTS.md：带真实数据的小样不进 git；12-02 推 GitHub 前清出来）
+.impeccable/mockups/
+docs/superpowers/specs/assets/
+docs/handoff/

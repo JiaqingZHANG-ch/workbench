@@ -1,0 +1,36 @@
+<!doctype html>
+<html><body><header><div class="sub">合成</div></header><div id="days"></div><div id="dayCard"></div>
+<script>
+const Y = 2026;
+const T = {
+A:[["07:30","08:00","起床","life"],["09:00","12:00",null,"proj","p1"],["12:00","13:00","午饭","life"]],
+E:[["05:30","06:00","早起","life"],["07:00","09:00",null,"proj","p1"],["22:00","","睡觉","life"]]
+};
+const D = [
+{d:"03-06",w:"五",t:"A",head:"周五",done:"做完",p1:{h:"项目甲",s:["a"]},p2:{h:"项目乙",s:["b"]}},
+{d:"03-07",w:"六",t:"E",head:"周六",done:"做完",p1:{h:"周末项目",s:["c"]}},
+{d:"03-20",w:"五",t:"A",head:"太远",done:"x",p1:{h:"远",s:[]}},
+{d:"12-29",w:"二",t:"A",head:"年末",done:"x",p1:{h:"年末项目",s:[]}},
+{d:"01-01",w:"五",t:"E",head:"元旦",done:"x",p1:{h:"新年项目",s:[]}},
+{d:"01-03",w:"日",t:"E",head:"周日",done:"x",p1:{h:"周日项目",s:[]}},
+{d:"01-20",w:"三",t:"A",head:"太远",done:"x",p1:{h:"远",s:[]}}
+];
+const GO = [["06:00","06:15","起床","life"],["06:15","06:35","练字","must"]];
+const R2 = {
+"03-06":{head:"周五（改）",note:"临时改了",rows:[...GO,
+ ["08:00","10:00","上课","class"],["10:00","12:00",null,"proj","p1"],["19:30","21:00",null,"proj","p2"],["22:30","","睡觉","life"]]}
+};
+D.forEach(x => { if (R2[x.d]) Object.assign(x, R2[x.d]); });
+const $ = s => document.querySelector(s);
+const now = new Date();
+function renderDay(){
+  const all = document.querySelectorAll("#dayCard input");
+  $("#dayCard").innerHTML = "<h2>" + D[0].head + "</h2>";
+  document.getElementById("days").innerHTML = D.map(x => x.d).join(",");
+  localStorage.getItem("x");
+  [...all].filter(c => c.checked);
+}
+document.querySelector(".tabs").addEventListener("click", e => {});
+renderDay();
+</script>
+</body></html>
