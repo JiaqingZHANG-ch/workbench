@@ -3,6 +3,24 @@
 A personal dashboard I use every day as a master's student, with an AI assistant that can act on it.
 Built for one user; the data stays local (SQLite and an Obsidian vault).
 
+![I ask the assistant to move today's gym session to 6 pm; it edits the schedule and the day plan updates live](docs/demo/chat.gif)
+
+*All screenshots use invented demo data (a fictional student).*
+
+| Today | Week |
+|---|---|
+| ![Home page](docs/demo/home.png) | ![Week planner](docs/demo/week.png) |
+| **Courses** | **Gym** |
+| ![Revision progress per course](docs/demo/review.png) | ![Gym page](docs/demo/gym.png) |
+| **Learning path** | **French** |
+| ![AI and Python learning path](docs/demo/learn.png) | ![French speaking practice](docs/demo/french.png) |
+
+<p align="center">
+  <img src="docs/demo/phone-home.png" width="260" alt="Home on a phone">
+  &nbsp;&nbsp;
+  <img src="docs/demo/phone-week.png" width="260" alt="Week on a phone">
+</p>
+
 ## What it does
 
 - **Today and this week**: schedule of the day and of the week, editable by drag and drop.
