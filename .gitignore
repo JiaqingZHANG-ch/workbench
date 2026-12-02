@@ -1,0 +1,27 @@
+data/
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/
+docs/mockups/
+
+# 照真实数据做的小样和截图只放本机（AGENTS.md：带真实数据的小样不进 git；12-02 推 GitHub 前清出来）
+.impeccable/mockups/
+docs/superpowers/specs/assets/
+docs/handoff/
+
+# 评测跑出来的记录只放本机
+evals/results/
+# 上面的 data/ 也会把沙盒模板里的配置忽略掉，这里放回来
+!evals/template/*/data/
+
+# 微调：合成数据和训练产物都不进 git
+finetune/data/
+finetune/outputs/
+
+# 审查工具找不到别处时装在这里
+.tools/
+
+# 本机交接笔记和别家网站的参考截图（有版权）不进公开仓库
+.claude/orca-handoff.md
+.impeccable/reference/
