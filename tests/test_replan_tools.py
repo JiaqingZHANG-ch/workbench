@@ -84,7 +84,13 @@ def test_chat_has_replan_tools_and_reads_rules(tmp_path, monkeypatch):
             from types import SimpleNamespace as N
             seen.update(kw)
             msg = N(stop_reason="end_turn", content=[N(type="text", text="好")])
-            return N(until_done=lambda: msg)
+            class R:  # 和 SDK 的 runner 一样：能迭代，也能 until_done()
+                def __iter__(self):
+                    yield msg
+
+                def until_done(self):
+                    return msg
+            return R()
     chat.reply([{"role": "user", "content": "我晚了"}], client=C())
     assert {"replan_today", "undo_replan"} <= {t.name for t in seen["tools"]}
     assert any("默认坐 7:33" in s["text"] for s in seen["system"])

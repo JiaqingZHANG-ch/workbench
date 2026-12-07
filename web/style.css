@@ -20,7 +20,7 @@
 --ease:cubic-bezier(.22,1,.36,1);--ease-nav:cubic-bezier(.22,1,.36,1);
 --focus:0 0 0 2px var(--card),0 0 0 4px var(--primary)}
 *{box-sizing:border-box;margin:0}
-body[data-m=week]{--primary:var(--m-week)}body[data-m=review],body[data-m=course]{--primary:var(--m-course)}body[data-m=gym],body[data-m=train]{--primary:var(--m-gym)}body[data-m=map]{--primary:var(--m-ai)}body[data-m=code]{--primary:var(--m-code)}body[data-m=fr]{--primary:var(--m-fr)}
+body[data-m=week]{--primary:var(--m-week)}body[data-m=review],body[data-m=course]{--primary:var(--m-course)}body[data-m=gym],body[data-m=train]{--primary:var(--m-gym)}body[data-m=learn],body[data-m=map]{--primary:var(--m-ai)}body[data-m=code]{--primary:var(--m-code)}body[data-m=fr]{--primary:var(--m-fr)}
 html{background:var(--canvas);scrollbar-gutter:stable;scrollbar-color:rgba(10,10,10,.2) transparent}
 /* body 不铺底色：底色在 html 上，环境光（body::before，z-index:-1）才能在内容下面、底色上面 */
 body{min-height:100vh;color:var(--ink);font:400 14px/1.6 var(--font);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
@@ -204,6 +204,11 @@ body.settled #app :is(.reveal,.ring circle.p,.hc-ring .arc,.grow-x,.grow-y){anim
 /* 弹层 */
 /* 弹层（ui.js openModal）：电脑上默认是右侧玻璃抽屉（.scrim.drawer），宽表单照旧居中；手机上都是底部弹层（见下面） */
 .scrim{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px 16px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .4s var(--ease),visibility 0s .55s}
+/* .scrim 是原生 <dialog>：去掉浏览器默认的边框、白底、尺寸上限；display:grid 关着也保留，退场才看得到淡出（visibility 收尾）。
+   overscroll-behavior：弹层里滚到头不带着后面的页面滚 */
+.scrim{width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;background:none;color:inherit;overflow:hidden;overscroll-behavior:contain}
+.scrim::backdrop{background:transparent}
+.modal{overscroll-behavior:contain}
 /* 遮罩画在 ::before 上：直接给 .scrim 加 backdrop-filter 的话，抽屉自己的玻璃就只透得到遮罩、透不到后面的页面 */
 .scrim::before{content:"";position:absolute;inset:0;background:rgba(250,250,251,.35);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .scrim.on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .4s var(--ease)}
@@ -222,7 +227,8 @@ body.settled #app :is(.reveal,.ring circle.p,.hc-ring .arc,.grow-x,.grow-y){anim
 .toast.act{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 20px;white-space:nowrap;animation-duration:5s}
 .toast.act>button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.16);font:700 13.5px/1 var(--font);color:#fff;cursor:pointer}
 .toast.act>button:focus-visible{box-shadow:0 0 0 2px #fff}
-.toast{position:fixed;left:50%;bottom:28px;z-index:30;transform:translateX(-50%);padding:12px 22px;border-radius:999px;font:500 14px/1 var(--font);color:#fff;background:var(--ink);animation:toast 2.5s var(--ease) both}
+/* .toast 是 popover="manual"（gym.js）：inset/margin/border/overflow 是去掉浏览器给 popover 的默认摆法 */
+.toast{position:fixed;inset:auto auto 28px 50%;margin:0;border:0;overflow:visible;transform:translateX(-50%);padding:12px 22px;border-radius:999px;font:500 14px/1 var(--font);color:#fff;background:var(--ink);animation:toast 2.5s var(--ease) both}
 @keyframes toast{0%{opacity:0;transform:translate(-50%,12px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,0)}}
 
 /* ===== 主页：现在 + 这一周 ===== */
@@ -377,14 +383,14 @@ body.settled #app :is(.reveal,.ring circle.p,.hc-ring .arc,.grow-x,.grow-y){anim
 @media (min-width:821px) and (max-width:1023px){.rail>.chat-fab{position:static;width:40px;height:40px;box-shadow:none}.rail>.chat-fab svg{width:20px;height:20px}} /* 没有窄轨的窄电脑窗口：放在顶栏右边，不浮在内容上 */
 .chat-fab svg,.chat .mic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .chat-fab[hidden],.chat[hidden],.fab-l{display:none}
-.chat{position:fixed;z-index:20;right:24px;bottom:24px;width:min(400px,calc(100vw - 32px));height:min(600px,calc(100vh - 48px));display:flex;flex-direction:column;border-radius:var(--radius);background:var(--surface);border:1px solid var(--edge);box-shadow:var(--shadow);overflow:hidden}
+.chat{overscroll-behavior:contain;position:fixed;z-index:20;right:24px;bottom:24px;width:min(400px,calc(100vw - 32px));height:min(600px,calc(100vh - 48px));display:flex;flex-direction:column;border-radius:var(--radius);background:var(--surface);border:1px solid var(--edge);box-shadow:var(--shadow);overflow:hidden}
 .chat header{display:flex;align-items:center;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line-soft)}
 .chat header b{flex:1;font:700 16px/1.2 var(--font)}
 .chat .btn.ic{width:44px;min-height:44px;padding:0;display:grid;place-items:center;color:var(--ink2)}
 .chat .btn.ic svg,.chat .send svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .chat header .btn.ghost:not(.ic){min-height:44px;color:var(--ink2)}
 .btn.ghost{border-color:transparent;background:none;min-height:36px;padding:0 10px}
-.chat-list{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--well)}
+.chat-list{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--well)}
 .chat-list>.note{margin:auto;text-align:center;max-width:260px}
 .chat-empty{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .chat-empty .note{margin:0 0 6px;max-width:300px;color:var(--ink2)}
@@ -550,6 +556,7 @@ button.hc:focus-visible{outline:2px solid var(--c);outline-offset:3px}
  .chat header{padding-top:max(8px,env(safe-area-inset-top))}
  .chat-in{padding-bottom:max(10px,env(safe-area-inset-bottom))}
  .chat-in .text,.msg{font-size:16px}
+ /* 背后的页面不跟着滚：Chrome / Edge / Firefox 靠 .chat 的 overscroll-behavior 就够；Safari 还不认，留这条兜底（手机没滚动条，锁了也不跳版） */
  html.chat-open,html.chat-open body{overflow:hidden}
  /* 外壳只剩右上角的语言按钮（和页面标题同一行）；导航固定在底部（外壳没有 transform，fixed 照样贴着屏幕） */
  .shell{position:absolute;top:16px;right:16px;display:block;min-height:0;margin:0}
@@ -715,8 +722,10 @@ a.hc:focus-visible{outline:2px solid var(--c);outline-offset:3px}
 .tr-btn:hover{color:var(--ink)}
 .tr-btn.on{background:var(--ink);color:#fff}
 .tr-btn:focus-visible,.tr-menu button:focus-visible{outline:2px solid var(--m-fr);outline-offset:2px}
-.tr-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;min-width:140px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--edge);box-shadow:0 1px 2px rgba(22,24,29,.05),0 16px 32px -16px rgba(22,24,29,.28)}
-.tr-menu[hidden]{display:none}
+/* .tr-menu 是 popover（在最上层）：用 position-area 挂在按钮正下方、右边对齐；不支持的浏览器由 i18n.js 按按钮位置算 top/right */
+.tr-btn{anchor-name:--tr}
+.tr-menu{position:fixed;inset:auto;margin:0;position-anchor:--tr;position-area:bottom span-left;margin-top:6px;color:inherit;flex-direction:column;min-width:140px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--edge);box-shadow:0 1px 2px rgba(22,24,29,.05),0 16px 32px -16px rgba(22,24,29,.28)}
+.tr-menu:popover-open{display:flex}
 .tr-menu button{min-height:36px;padding:0 12px;border:0;border-radius:9px;background:none;text-align:left;font:500 14px/1 var(--font);color:var(--ink);cursor:pointer}
 .tr-menu button:hover{background:var(--well)}
 
@@ -1040,8 +1049,9 @@ a.hc:focus-visible{outline:2px solid var(--c);outline-offset:3px}
    只在做完的部分有光在流（次数环、组数环、进度条做完那段、组数条、主按钮一道光），减少动态效果时全部静止 */
 body[data-m=gym]{--gy-btn:#C93C1A;--gy-t:#C23A17;--gy-soft:#FDECE6;--gy-acc:#F2542D}
 body[data-m=gym] .i18n{line-height:1.4} /* 1.2 让折行的说明太挤 */
-/* 聊天浮钮：训练页整页不要（组间用不到，还挡右下角）；弹层、休息遮罩开着时也藏起来 */
-body:has(.train) .chat-fab,body[data-m=gym]:has(.scrim.on) .chat-fab,body:has(.rest.on) .chat-fab{display:none}
+/* 聊天浮钮：电脑上训练页和健身弹层里藏起来（免得挡右下角）；手机上已收进底栏第六格，不留空位，只在休息全屏遮罩时藏 */
+@media (min-width:821px){body:has(.train) .chat-fab,body[data-m=gym]:has(.scrim.on) .chat-fab{display:none}}
+body:has(.rest.on) .chat-fab{display:none}
 :is(.gy,.train) svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 body[data-m=gym] .cues li:before{background:var(--gy-soft);color:var(--gy-t)}
 body[data-m=gym] .gy-mw .t1{background:var(--gy-btn)}

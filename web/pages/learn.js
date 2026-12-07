@@ -88,8 +88,13 @@ function concentric({ rings, size = 116, w = 11, gap = 3, big = '', sub = '' }) 
 }
 
 export async function render(root, alive) {
-  let r;
-  try { r = await getJson('/api/route'); } catch { if (alive()) { root.append(failNote('学习路线')); retryLater(); } return; }
+  let r, dueData = { due_total: 0, cards: [] };
+  try {
+    [r, dueData] = await Promise.all([
+      getJson('/api/route'),
+      getJson('/api/learn/due?limit=6').catch(() => ({ due_total: 0, cards: [] })),
+    ]);
+  } catch { if (alive()) { root.append(failNote('学习路线')); retryLater(); } return; }
   if (!alive()) return;
   // 法语页挂在「学习」下面却没有入口（12-01 审核）：标题行右边放一个，换页时标题整行重画就跟着没了
   const frA = el('a', null, { href: '#/french', className: 'ln-fr' });
@@ -112,7 +117,12 @@ export async function render(root, alive) {
 
   let openWeekNo = null;
   const reload = async () => {
-    try { r = await getJson('/api/route'); } catch { return; }
+    try {
+      [r, dueData] = await Promise.all([
+        getJson('/api/route'),
+        getJson('/api/learn/due?limit=6').catch(() => dueData),
+      ]);
+    } catch { return; }
     if (!alive()) return;
     draw();
     if (openWeekNo != null && document.getElementById('scrim')?.classList.contains('on')) {
@@ -120,6 +130,94 @@ export async function render(root, alive) {
       if (wk) weekModal(wk);
     }
   };
+
+  // 每日 10 分钟跨章间隔回测弹窗（Rohrer 跨章混考：答完才揭晓出处，按 D+1/3/7/14 排期）
+  async function openDueModal() {
+    openWeekNo = null;
+    try { dueData = await getJson('/api/learn/due?limit=6'); } catch { /* 沿用现有 */ }
+    if (!alive()) return;
+    const wrap = el('div', null, { className: 'ln-dr ln-sr' });
+    wrap.dataset.noI18n = '';
+    const cards = (dueData.cards || []).slice();
+    let idx = 0, doneCnt = 0;
+    const stage = el('div', null, { className: 'ln-sr-stage' });
+    const head = el('div', null, { className: 'ln-dr-top' });
+    const sub = el('p', '', { className: 'ln-dr-goal' });
+    head.append(el('h3', '🔁 今日跨章间隔回测'), sub);
+    wrap.append(shut(), head, stage);
+
+    function showCard() {
+      if (idx >= cards.length) {
+        sub.textContent = cards.length ? `本轮已完成 ${doneCnt} / ${cards.length} 题，答对的已拉长间隔，答错的明天继续。` : '今天没有到期的错题或待重写实验，继续推进新任务！';
+        const again = el('button', '回到学习页', { type: 'button', className: 'ln-btn go' });
+        again.onclick = () => { closeModal(); reload(); };
+        stage.replaceChildren(el('p', cards.length ? '🎉 10 分钟间隔扫雷完成！' : '✓ 当前到期回测已清空', { className: 'ln-sr-done' }), again);
+        return;
+      }
+      const c = cards[idx];
+      sub.textContent = `第 ${idx + 1} / ${cards.length} 题（共 ${dueData.due_total} 题到期） · 故意隐藏出处，先自己判断再揭晓`;
+      const body = el('div', null, { className: 'ln-sr-card' });
+      const kindTag = el('span', c.mode === 'lab' ? '实验闭卷回忆' : c.mode === 'mcq' ? '跨章混考题' : '错题闭卷提取', { className: 'ln-sr-tag' });
+      const qParts = String(c.q || '').split(/```\w*\n?/).map((part, k) =>
+        k % 2 ? el('pre', part.replace(/\n$/, ''), { className: 'ln-sr-code' }) : el('p', part.trim(), { className: 'ln-sr-q' })
+      ).filter(n => n.textContent);
+      const fb = el('div', null, { className: 'ln-sr-fb' });
+      body.append(kindTag, ...qParts);
+
+      const finishCard = async ok => {
+        doneCnt++;
+        let msg = ok ? '已记为掌握' : '已排入明天重测';
+        try {
+          const g = await postJson('/api/learn/due/grade', { id: c.id, ok });
+          if (g && g.ok) msg = ok ? `稳过 ✓ · 下次回测：${g.days} 天后（${g.next_due}）` : `已重置 · 明天（${g.next_due}）再测一次`;
+        } catch { /* ignore */ }
+        const src = el('div', null, { className: 'ln-sr-src' });
+        src.append(el('span', `出处揭晓：${c.source_title}`), el('a', '回原课 →', { href: c.href, onclick: closeModal }));
+        const nextBtn = el('button', idx + 1 < cards.length ? '下一题 →' : '完成本轮', { type: 'button', className: 'ln-btn go' });
+        nextBtn.onclick = () => { idx++; showCard(); };
+        fb.append(el('p', msg, { className: 'ln-sr-res ' + (ok ? 'ok' : 'bad') }), src, nextBtn);
+        nextBtn.focus();
+      };
+
+      if (c.mode === 'mcq' && Array.isArray(c.choices)) {
+        const opts = el('div', null, { className: 'ln-sr-opts' });
+        c.choices.forEach((txt, k) => {
+          const b = el('button', txt, { type: 'button', className: 'ln-sr-opt' });
+          b.onclick = () => {
+            opts.querySelectorAll('button').forEach(x => { x.disabled = true; });
+            const ok = k === c.correct_idx;
+            b.classList.add(ok ? 'ok' : 'bad');
+            if (!ok && opts.children[c.correct_idx]) opts.children[c.correct_idx].classList.add('ok');
+            if (c.explain) fb.append(el('p', (ok ? '答对了。' : '又踩坑了。') + c.explain, { className: 'ln-sr-exp' }));
+            finishCard(ok);
+          };
+          opts.append(b);
+        });
+        body.append(opts, fb);
+      } else {
+        const revealBtn = el('button', '先在脑中想 10 秒 → 揭晓答案', { type: 'button', className: 'ln-btn ghost' });
+        revealBtn.onclick = () => {
+          revealBtn.remove();
+          const ansBox = el('div', null, { className: 'ln-sr-ans' });
+          if (c.wrong_before) ansBox.append(el('small', `你上次错选了：「${c.wrong_before}」`));
+          ansBox.append(el('b', `正确答案：${c.answer}`));
+          if (c.explain) ansBox.append(el('p', c.explain));
+          const acts = el('div', null, { className: 'ln-sr-gacts' });
+          const bOk = el('button', '稳过 ✓（拉长间隔）', { type: 'button', className: 'ln-btn go' });
+          const bNo = el('button', '卡壳 / 忘了（明天重测）', { type: 'button', className: 'ln-btn ghost' });
+          bOk.onclick = () => { acts.remove(); finishCard(true); };
+          bNo.onclick = () => { acts.remove(); finishCard(false); };
+          acts.append(bOk, bNo);
+          fb.append(ansBox, acts);
+        };
+        body.append(revealBtn, fb);
+      }
+      stage.replaceChildren(body);
+    }
+
+    showCard();
+    openModal([wrap], true);
+  }
   live(['map'], reload);
 
   // 打勾失败提示：浮在底上，抽屉开着也看得见
@@ -243,6 +341,8 @@ export async function render(root, alive) {
     const s1 = el('span'), d1 = el('i'); d1.style.background = 'var(--ln-pd)'; s1.append(d1, `路线 ${r.done}/${r.total} 步`);
     const s2 = el('span'), d2 = el('i'); d2.style.background = 'var(--ln-pl)'; s2.append(d2, `这周 ${curPct}%`);
     kl.append(s1, s2);
+    const wipM2 = localStorage.getItem('wb-wip-course') || '并行与分布式编程';
+    const wipA = el('a', `🎯 M2主攻：${wipM2}`, { href: '#/review?c=' + encodeURIComponent(wipM2), className: 'ln-wip-pill', title: '双线 WIP ≤ 2 聚焦：点这里直达当前 M2 主攻课' });
 
     const meta = el('div', null, { className: 'ln-m' });
     if (weeks.length) {
@@ -254,7 +354,7 @@ export async function render(root, alive) {
       const left = Math.max(0, Math.round((end - today0) / 864e5));
       meta.append('还剩 ', el('em', `${left} 天`), el('br'), el('span', ' · ', { className: 'sep' }), `${end.getMonth() + 1}月${end.getDate()}日 收官`);
     }
-    sx.append(title, kl, meta);
+    sx.append(title, kl, meta, wipA);
     sum.append(sx);
 
     const track = el('div', null, { className: 'ln-track' });
@@ -327,8 +427,8 @@ export async function render(root, alive) {
     const { pts, edges } = spiral(steps.length);
     const nodes = steps.map((s, i) => ({
       p: pts[i], done: !!s.done, fresh: fresh(s), cur: !!r.next && s.id === r.next.id, group: s.week,
-      // 球面小字：每周第一步标 Wn，当前课标短名
-      label: r.next && s.id === r.next.id ? s.title.split('：')[0] : i === 0 || steps[i - 1].week !== s.week ? `W${s.week}` : '',
+      // 球面小字：每周第一步标 Wn，当前课标短名（截短防撞到左侧百分比）
+      label: r.next && s.id === r.next.id ? s.title.split(/[：，]/)[0].slice(0, 10) : i === 0 || steps[i - 1].week !== s.week ? `W${s.week}` : '',
       color: (KIND[s.kind] || KIND.ai).hex, title: s.title,
       sub: `${(KIND[s.kind] || KIND.ai).zh} · 第 ${s.week} 周 · ${s.done ? '学过了' : '还没学'}`,
       href: s.href && s.ready ? s.href : '',
@@ -450,7 +550,19 @@ export async function render(root, alive) {
         });
       }
     } else {
-      mid.append(el('p', n.note || n.title, { className: 'ln-notew' }));
+      // 项目步 / 视频步 / 面试步：展示 3 步实操闭环，不再重复大标题造成冗余和挤压
+      const flow = n.video_url
+        ? [['看核心片段', '点下方直达精确时间点'], ['合上复述三句', '用自己的话讲清底层机制'], ['回工作台打勾', '进入架构课或项目实战']]
+        : n.kind === 'iv'
+          ? [['先开口自答', '不看稿用法语/中文讲一遍'], ['对照核心要点', '查漏补缺，抓住边界取舍'], ['讲顺了打勾', '转去法语页继续练口语']]
+          : [['点开项目任务', '读清业务场景与防翻车目标'], ['改代码并检查', '离线假模型验证，卡住问 AI 老师'], ['绿灯自动打勾', '顺手用 1 句话总结产品价值']];
+      const s3 = el('div', null, { className: 'ln-steps3' });
+      flow.forEach(([label, subTxt], i) => {
+        const sp = el('span');
+        sp.append(el('b', String(i + 1)), label, el('small', subTxt));
+        s3.append(sp);
+      });
+      mid.append(s3);
     }
     mid.append(sphereBox());
     box.append(mid);
@@ -493,6 +605,11 @@ export async function render(root, alive) {
     const acts = el('div', null, { className: 'ln-acts' });
     if (n.href) {
       acts.append(el('a', '开始学习 →', { href: n.href, className: 'ln-btn go' }));
+    } else if (n.video_url) {
+      acts.append(el('a', '打开视频片段 ↗', { href: n.video_url, target: '_blank', rel: 'noopener', className: 'ln-btn go' }));
+      const b = el('button', '看完打勾 ✓', { type: 'button', className: 'ln-btn ghost' });
+      b.onclick = () => check(n);
+      acts.append(b);
     } else {
       const b = el('button', '做完了 ✓', { type: 'button', className: 'ln-btn go' });
       b.onclick = () => check(n);
@@ -503,6 +620,16 @@ export async function render(root, alive) {
       allW.onclick = () => weekModal(cur);
       acts.append(allW);
     }
+    const dueToday = Math.min(dueData.due_total || 0, 6);
+    const dueBtn = el('button', dueToday ? `🔁 今日回测 · ${dueToday} 题` : '🔁 回测清空 ✓', {
+      type: 'button',
+      className: 'ln-btn due' + (dueToday ? ' has' : ''),
+      title: dueData.due_total > 6
+        ? `每日 10 分钟只需做 6 题（待清总库 ${dueData.due_total} 题，自动跨章抽题）`
+        : '每日 10 分钟跨章间隔回测（自动汇总错题与看过答案的实验）',
+    });
+    dueBtn.onclick = openDueModal;
+    acts.append(dueBtn);
     const catBtn = el('button', '全部课', { type: 'button', className: 'ln-btn cat' });
     catBtn.onclick = catalog;
     acts.append(catBtn);

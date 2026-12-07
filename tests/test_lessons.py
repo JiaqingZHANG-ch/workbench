@@ -248,3 +248,97 @@ def test_front_matter_strips_obsidian_quotes():
     # Obsidian 属性面板里带冒号的值会存成 title: "Agent: 循环"
     fm, _ = lessons._front('---\nid: "p1"\ntitle: "Agent: 循环"\nnote: \'x\'\n---\n正文')
     assert fm == {"id": "p1", "title": "Agent: 循环", "note": "x"}
+
+
+def test_predict_feynman_labs_and_review(cfg):
+    pred = {"q": "T=0 跑 1000 次一定完全一致吗？", "c": ["一定一致", "云端合批下仍可能分叉", "一定会报错"], "a": 1, "e": "动态合批导致浮点归约顺序变化。"}
+    fey = {"q": "解释为什么只调低温度不够兜底 JSON。", "rubric": ["讲清概率采样与格式约束的区别", "提出约束解码或程序校验"], "ref": "温度只影响采样分布，不保证语法合规；需配合 JSON Schema 约束解码与程序校验。"}
+    extra = (
+        f"\n## 破冰预测\n```json\n{json.dumps(pred, ensure_ascii=False)}\n```\n"
+        f"\n## 费曼反诘\n```json\n{json.dumps(fey, ensure_ascii=False)}\n```\n"
+    )
+    put(cfg, note().replace("week: 2\n", "week: 2\nlabs: pj03-1, pj03-2\n") + extra)
+    l = lessons.get("w2d1", cfg)
+    assert l["predict"] == pred and l["feynman"] == fey and l["labs"] == ["pj03-1", "pj03-2"]
+
+    seen = []
+
+    class _FakeBlock:
+        type = "text"
+
+        def __init__(self, payload):
+            self.text = json.dumps(payload, ensure_ascii=False)
+
+    class _FakeMsg:
+        stop_reason = "end_turn"
+
+        def __init__(self, payload):
+            self.content = [_FakeBlock(payload)]
+
+    def _client(payload):
+        class _FakeClient:
+            class beta:
+                class messages:
+                    @staticmethod
+                    def create(**kw):
+                        seen.append(kw)
+                        return _FakeMsg(payload)
+        return _FakeClient()
+
+    # 1) 首轮未通过：返回底层逻辑精讲 teach，并带入课程上下文
+    fail_payload = {
+        "passed": False, "hits": ["讲清区别"], "misses": ["提出约束解码或程序校验"],
+        "critique": "说对了温度只管采样，但没讲怎么兜底格式。",
+        "teach": [{"point": "约束解码或程序校验", "gap": "只讲了采样，没给工程护栏",
+                   "logic": "输出层需要把非法 token 的概率掩码掉，或在输出后用 Pydantic 校验并重试。",
+                   "example": "工作台 weekly 规则用 Pydantic 校验 JSON 字段，不合规直接拒绝。"}],
+        "followup": "如果一定要让模型返回合法 JSON，除了调低温度还要加哪两层？",
+        "polished_answer": "",
+    }
+    r1 = lessons.feynman_review("w2d1", "温度只控采样。", cfg=cfg, client=_client(fail_payload))
+    assert r1["ok"] is True and r1["passed"] is False and r1["mode"] == "review"
+    assert len(r1["teach"]) == 1 and "Pydantic" in r1["teach"][0]["logic"]
+    assert "就像搭积木" in seen[-1]["messages"][0]["content"]
+
+    # 2) 补充轮（supplement）：传历史 hits/misses，按最新修正累计通过并输出整合稿
+    pass_payload = {
+        "passed": True, "hits": ["讲清区别", "提出约束解码或程序校验"], "misses": [],
+        "critique": "以你最新补充为准，两层兜底都讲透了。",
+        "teach": [], "followup": "如果还要控延迟怎么取舍？",
+        "polished_answer": "温度只影响采样分布，无法保证语法合规；生产中需配合 JSON Schema 约束解码与程序侧校验重试。",
+    }
+    hist = [{"answer": "温度只控采样。", "hits": ["讲清区别"], "misses": ["提出约束解码或程序校验"], "critique": fail_payload["critique"]}]
+    r2 = lessons.feynman_review("w2d1", "还要加 JSON Schema 约束解码和程序校验。", history=hist, mode="supplement", cfg=cfg, client=_client(pass_payload))
+    assert r2["ok"] is True and r2["passed"] is True and r2["mode"] == "supplement"
+    assert "JSON Schema" in r2["polished_answer"]
+    prompt2 = seen[-1]["messages"][0]["content"]
+    assert "保留历史已命中的 hits" in prompt2 and "已命中：讲清区别" in prompt2
+
+    # 3) 整篇重写模式（rewrite）：不把旧轮次错话带入 prompt
+    r3 = lessons.feynman_review("w2d1", "完整新版回答。", history=hist, mode="rewrite", cfg=cfg, client=_client(pass_payload))
+    assert r3["ok"] is True and r3["mode"] == "rewrite"
+    assert "前几轮交锋记录" not in seen[-1]["messages"][0]["content"]
+
+    # 4) 直接讲透底层逻辑（explain）：允许空回答
+    exp_payload = {
+        "summary": "这道题考的是概率采样和确定性语法约束的区别。",
+        "teach": [{"point": "温度 vs 格式约束", "gap": "常误以为 T=0 就绝对合法", "logic": "T=0 只是贪心选最高概率 token。", "example": "长 JSON 仍可能少一个右括号。"}],
+        "try_prompt": "试着用 3 句话复述为什么需要约束解码。",
+    }
+    r4 = lessons.feynman_review("w2d1", "", mode="explain", cfg=cfg, client=_client(exp_payload))
+    assert r4["ok"] is True and r4["mode"] == "explain" and len(r4["teach"]) == 1
+    assert seen[-1]["system"] == lessons.FEYNMAN_EXPLAIN_SYSTEM
+
+    # 5) API 校验：explain 允许空答案，review 空白答案返回 400
+    from fastapi.testclient import TestClient
+    from workbench import api
+    t = TestClient(api.app)
+    orig_cfg = api.load_config
+    orig_lcfg = lessons.load_config
+    try:
+        api.load_config = lambda: cfg
+        lessons.load_config = lambda: cfg
+        assert t.post("/api/lesson/w2d1/feynman", json={"answer": "   ", "mode": "review"}).status_code == 400
+    finally:
+        api.load_config = orig_cfg
+        lessons.load_config = orig_lcfg

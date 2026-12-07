@@ -10,7 +10,6 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-import anthropic
 
 from workbench import chat, french, log
 
@@ -32,6 +31,11 @@ ROUND2 = """这是第 2 遍（第 1 遍的听写和你当时指出的问题附�
 - naturel：把他这一遍要表达的意思，用年轻法国人平时的口语说一遍。
 - fautes：这一遍里还有的错，每条 faux（他说的那几个词）、correct（改法）、pourquoi（一句中文为什么）、regle（规则 slug，优先从给你的规则表里挑；没有合适的就自己起一个小写连字符的 slug）。
 - bravo：一两句中文，说哪条本周重点规则这次用对了，或者第二遍改对了什么。"""
+
+DIRECT = """他刚说完这段法语，直接给他完整、清晰、实用的纠错（不要藏着答案）：
+- fautes：逐条列出他说的真实语法/搭配/阴阳性/时态错误（明显是语音识别同音错字不算错）；每条给 faux（他说的错处）、correct（直接给正确说法）、pourquoi（一句简短中文解释为什么这样改）、regle（规则 slug，优先从规则表里挑，没有就起一个小写连字符 slug）。
+- naturel：把他想表达的整段意思，改写成自然流畅的年轻法国人日常口语，方便他直接跟着朗读复述。
+- bravo：一两句中文肯定他说得好的地方，并点出下次最值得留意的一点。"""
 
 S1 = {"type": "object", "additionalProperties": False, "required": ["sentences", "note"], "properties": {
     "sentences": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["text", "wrong", "kind"],
@@ -87,27 +91,11 @@ def coach(cfg, today: date, text: str, rnd: int, scene: dict, focus: list[dict],
     text = " ".join(text.split())
     if not text:
         raise ValueError("没听到内容")
-    try:
-        if client is None:
-            key = chat._key()
-            if not key:
-                return {"ok": False, "why": "还没设置 ANTHROPIC_API_KEY"}
-            client = anthropic.Anthropic(api_key=key)
-        msg = client.beta.messages.create(
-            model=chat.MODEL, max_tokens=4000, system=SYSTEM + "\n\n" + (ROUND1 if rnd == 1 else ROUND2),
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": S1 if rnd == 1 else S2}},
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            messages=[{"role": "user", "content": _prompt(cfg, scene, focus, text, first)}],
-        )
-    except anthropic.APIError:
-        return {"ok": False, "why": "AI 老师这会儿连不上"}
-    raw = "".join(b.text for b in msg.content if b.type == "text")
-    if msg.stop_reason != "end_turn" or not raw:
-        return {"ok": False, "why": "AI 老师没答上来"}
-    try:
-        out = json.loads(raw)
-    except json.JSONDecodeError:
-        return {"ok": False, "why": "AI 老师没答上来"}
+    instr = ROUND1 if rnd == 1 else (ROUND2 if first else DIRECT)
+    out, why = chat.structured(SYSTEM + "\n\n" + instr, _prompt(cfg, scene, focus, text, first), S1 if rnd == 1 else S2,
+                               "AI 老师", client=client, max_tokens=4000)
+    if out is None:
+        return {"ok": False, "why": why}
     words = _words(text)
     _record(cfg, today, words)
     if rnd == 2:

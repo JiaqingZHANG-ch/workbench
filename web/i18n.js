@@ -51,7 +51,7 @@ export const EXACT = {
   '这个浏览器不支持中文语音识别，请换 Edge。': 'Ce navigateur ne reconnaît pas le chinois à l\'oral, passe sur Edge.',
   // 主页卡片和跳转
   '最长的一块': 'Plus gros bloc', '最长的空闲': 'Plus long temps libre', '胸': 'Pecs', '背': 'Dos', '肩': 'Épaules', '手臂': 'Bras', '腹': 'Abdos', '腿': 'Jambes', '最近 8 周': '8 dernières semaines', '下一次': 'Prochaine', '考试日期还没填': "Dates d'examen pas encore remplies", '先复习': 'Commencer par',
-  '健身': 'Sport', '开始训练 →': 'Commencer la séance →', '去 AI 学习 →': "Aller à Apprendre l'IA →", '去学习 →': 'Aller apprendre →', '这周还要做': 'Reste à faire cette semaine', '整条路线': 'Parcours', '刷题': 'Algo', '理论': 'Théorie', '第一次猜错多的课': 'Erreurs au 1er essai', '知识网': 'Réseau de notions', 'AI 学习路线': "Parcours d'apprentissage IA", '后面的课还没写好': 'Les leçons suivantes ne sont pas encore écrites',
+  '健身': 'Sport', '开始训练 →': 'Commencer la séance →', '去 AI 学习 →': "Aller à Apprendre l'IA →", '去学习 →': 'Aller apprendre →', '这周还要做': 'Reste à faire cette semaine', '整条路线': 'Parcours', '刷题': 'Algo', '底层视频': 'Vidéos', '项目实战': 'Projets', '未勾': 'À faire', '理论': 'Théorie', '第一次猜错多的课': 'Erreurs au 1er essai', '知识网': 'Réseau de notions', 'AI 学习路线': "Parcours d'apprentissage IA", '后面的课还没写好': 'Les leçons suivantes ne sont pas encore écrites',
   '日程': 'Planning', '现在': 'Maintenant', '今天的计划': 'Le plan du jour', '本周计划 →': 'Planning de la semaine →',
   '今天还没排，早上的定时任务跑完就有': "Pas encore planifié, ça arrive après la tâche du matin",
   '读不到今天的日程，稍后会自动再试': 'Impossible de lire le planning du jour, nouvel essai automatique bientôt',
@@ -92,7 +92,7 @@ export const EXACT = {
   '已好了，恢复': "C'est guéri, je reprends", '先不练：': 'En pause :', '（连续两次痛）': '(douleur deux fois de suite)',
   '▶ 看示范': '▶ Voir la démo', '主练': 'Principal', '辅助': 'Secondaire', '确定，店里没有': "Oui, la salle n'en a pas", '算了': 'Laisse tomber',
   '之后会自动换成别的动作，这个动作不再排进来。': 'Il sera remplacé automatiquement et ne sera plus programmé.',
-  '组 ×': 'séries ×', '找重量': 'À tester', '自重': 'Poids du corps', '店里没有': 'Pas à la salle', '近似动作': 'Exercice proche',
+  '组 ×': 'séries ×', '力竭': "à l'échec", '每边 12 次': '12 / côté', '找重量': 'À tester', '自重': 'Poids du corps', '店里没有': 'Pas à la salle', '近似动作': 'Exercice proche',
   '已经练完了 · 补记一次': 'Déjà fait · noter après coup', '记录这次训练 ·': 'Noter cette séance ·', '次数': 'Reps', '疼': 'Douleur',
   '保存这次训练': 'Enregistrer la séance', '先不记': 'Pas maintenant', '放弃': 'Abandonner', '继续填': 'Continuer',
   '重量（自重动作填 0）': 'Charge (0 pour le poids du corps)', '正在保存…': 'Enregistrement…',
@@ -178,7 +178,7 @@ export const EXACT = {
   '调整这个动作': 'Ajuster cet exercice', '第一次：先试出重量': "1re fois : trouve d'abord la charge", '原计划：': 'Prévu :', '← 调整': '← Ajuster',
   '现在 1 组': '1 série pour l’instant', '记录这次训练': 'Noter cette séance', '已做的 1 组照样记': 'La série faite reste notée', // 单数单独写，模板只会写复数
   "满了": "Bouclé", "四个环": "Les 4 anneaux", "个环满了": "anneaux bouclés", "日程里排了健身的日子，练完一次就满；没排就是休息日，直接算满": "Sport au planning : une séance et c'est bouclé. Rien de prévu = jour de repos, bouclé d'office", "Apple Watch 记的活动消耗，目标跟手表上的活动目标走": "Calories actives de l'Apple Watch ; l'objectif suit celui de la montre", "昨晚睡了多久，从 Apple Watch 读": "Ta nuit, lue sur l'Apple Watch", "点「+1 瓶」记一瓶；练的日子多喝 500 ml": "Touche « +1 bouteille » pour en noter une ; les jours de sport, 500 ml en plus", "今天的四个环": "Tes 4 anneaux du jour", "吃多少、喝多少": "Manger et boire", "动作单": "Exos", "还想练就在下面选一天": "Encore envie ? Choisis un jour en bas", "+ 称重": "+ Pesée", "历次称重": "Toutes les pesées", "还没称过体重": "Pas encore de pesée", "体重目标": "Objectif poids", "设目标": "Fixer l'objectif", "先定个目标": "D'abord, un objectif", "定了目标，这里每天有四个环（训练、活动、睡眠、喝水）和热量、蛋白质目标；每周称一次体重，画在计划线上。": "Avec un objectif, tu as ici tes 4 anneaux du jour (séance, activité, sommeil, eau) et tes cibles calories et protéines ; pèse-toi une fois par semaine, ça se place sur la courbe prévue.", "读不到健身数据，稍后会自动再试": "Impossible de lire tes données de sport, nouvel essai automatique bientôt", "读不到体重和今天的环，稍后会自动再试": "Impossible de lire le poids et les anneaux, nouvel essai automatique bientôt", // 11-29 健身页第二版：表盘、体重目标卡、五分化
-  '换一天': "Autre jour", '选一天': "Choisir", '选一天练': "Choisis ton jour", '称第 2 次后出曲线': "Courbe dès la 2e pesée", '上次称重': "Dernière pesée", '离目标还差': "Encore à perdre", '本周练了几次': "Séances cette semaine", '胸 + 腹': "Pecs + abdos", '背 + 二头': "Dos + biceps", '肩 + 三头 + 腹': "Épaules + triceps + abdos", '上肢泵感日': "Haut du corps, pump", // 11-29 审查：手机换一天、体重卡、五分化天名
+  '换一天': "Autre jour", '选一天': "Choisir", '选一天练': "Choisis ton jour", '称第 2 次后出曲线': "Courbe dès la 2e pesée", '上次称重': "Dernière pesée", '离目标还差': "Encore à perdre", '本周练了几次': "Séances cette semaine", '胸 + 腹': "Pecs + abdos", '少胸 + 肩 + 三头': "Pecs léger + épaules + triceps", '背 + 二头': "Dos + biceps", '肩 + 三头 + 腹': "Épaules + triceps + abdos", '上肢泵感日': "Haut du corps, pump", '背 + 二头 + 肩强化': "Dos + biceps + épaules", // 11-29 审查 & 12-04 背肩手臂专项
   // 11-30 审查：手机短标题、待译清单里刷到的界面字
   '每周组数': 'Volume', '地图': 'Cartes', '考试': 'Exam', '另有 1 个项目': 'plus 1 projet', '训练地图练习': "Exos de la carte d'entraînement",
   '读不到这一页，稍后会自动再试': 'Impossible de lire cette page, nouvel essai automatique bientôt',
@@ -426,16 +426,24 @@ function translateButton() {
   btn.setAttribute('aria-haspopup', 'true');
   btn.setAttribute('aria-expanded', 'false');
   btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c.6 3.4 2.6 6 6 7.5M11 5c-.7 3.6-3 6.4-6.5 8M13 21l4.5-10L22 21M14.5 18h6"/></svg><span>Français</span>';
+  // popover：放在最上层不被别的卡片盖住，点外面 / 按 Esc 浏览器自己收起来
   const menu = document.createElement('span');
   menu.className = 'tr-menu';
-  menu.hidden = true;
+  menu.popover = 'auto';
+  btn.popoverTargetElement = menu;
+  menu.addEventListener('toggle', e => btn.setAttribute('aria-expanded', String(e.newState === 'open')));
+  // 老浏览器没有 position-area：打开前按按钮的位置摆一次
+  if (!CSS.supports('position-area: bottom')) menu.addEventListener('beforetoggle', e => {
+    if (e.newState !== 'open') return;
+    const r = btn.getBoundingClientRect();
+    Object.assign(menu.style, { top: r.bottom + 6 + 'px', right: innerWidth - r.right + 'px' });
+  });
   const root = document.documentElement;
   const set = lang => {
     if (lang) root.dataset.tr = lang; else delete root.dataset.tr;
     btn.classList.toggle('on', !!lang);
     btn.lastChild.textContent = lang === 'zh' ? 'Fr + 中文' : lang === 'en' ? 'Fr + EN' : 'Français';
-    menu.hidden = true;
-    btn.setAttribute('aria-expanded', 'false');
+    if (menu.matches(':popover-open')) menu.hidePopover();
   };
   // 三选一（用户 11-26）：Français 只显示法语；另两个把中文 / English 注释放在法语上面，名字照实写（12-01 审核：叫「中文」像整页换成中文）
   for (const [lang, label] of [['', 'Français'], ['zh', 'Français + 中文'], ['en', 'Français + English']]) {
@@ -447,11 +455,6 @@ function translateButton() {
     o.setAttribute('aria-pressed', String(!lang));
     menu.append(o);
   }
-  btn.onclick = () => {
-    menu.hidden = !menu.hidden;
-    btn.setAttribute('aria-expanded', String(!menu.hidden));
-  };
-  document.addEventListener('click', e => { if (!wrap.contains(e.target)) menu.hidden = true; });
   wrap.append(btn, menu);
   host.append(wrap);
 }
@@ -470,8 +473,11 @@ function walk(root) {
 if (on && typeof document !== 'undefined') {
   document.documentElement.classList.add('bi');
   document.documentElement.lang = 'fr';
-  // 先读内容翻译记忆再开始换（读不到就只换界面文字）
-  try { const r = await fetch('/api/i18n/content', { signal: AbortSignal.timeout(3000) }); if (r.ok) addContent(await r.json()); } catch { /* 工作台没开：照常 */ }
+  // 异步拉内容翻译记忆，绝不阻塞 app.js 首屏路由与数据请求；到了以后补刷一遍页面文字
+  fetch('/api/i18n/content', { signal: AbortSignal.timeout(3000) })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => { if (d) { addContent(d); walk(document.body); } })
+    .catch(() => { /* 工作台没开：照常 */ });
   setInterval(() => {
     if (!MISSING.size) return;
     const texts = [...MISSING].slice(0, 500);

@@ -129,22 +129,29 @@ def test_week_header_accepts_ascii_bar(world):
     assert route.status(c, [], MON)["weeks"][0]["title"] == "甲"
 
 
-def test_today_weekday_fills_120(world):
+def test_today_weekday_fills_budget(world):
     c, _, _, write = world
-    write("## 第1周 ｜ 甲 ｜ 2026-11-30\n- code:py60\n- ai:p2\n- wf:a 甲（90）\n- wf:b 乙（30）\n")
-    out = route.status(c, [], MON)  # 60<120 加 25，85<120 加 90，停
-    assert out["budget"] == 120 and [s["id"] for s in out["today"]] == ["py60", "p2", "a"]
+    write("## 第1周 ｜ 甲 ｜ 2026-11-30\n- ai:p2\n- wf:a 甲（30）\n- wf:b 乙（30）\n- wf:c 丙（30）\n")
+    out = route.status(c, [], MON)  # 工作日预算 60：25 + 30 = 55 < 60，再加 30 达标后停（不超 3 步）
+    assert out["budget"] == 60 and [s["id"] for s in out["today"]] == ["p2", "a", "b"]
 
 
 def test_today_weekend_budget_and_runs_out(world):
     c, _, done, write = world
     write("## 第1周 ｜ 甲 ｜ 2026-11-30\n- ai:p2\n- wf:a 甲（30）\n")
     out = route.status(c, [], SAT)
-    assert out["budget"] == 240 and [s["id"] for s in out["today"]] == ["p2", "a"]
+    assert out["budget"] == 90 and [s["id"] for s in out["today"]] == ["p2", "a"]
     done["p2"] = True
     checks(c, {"a": "2026-12-05"})
     out = route.status(c, [], SAT)
     assert out["today"] == [] and out["next"] is None
+
+
+def test_video_step_extracts_youtube_timestamp_url(world):
+    c, _, _, write = world
+    write("## 第3周 ｜ RAG ｜ 2026-12-14\n- wf:v03 看《RAG》youtu.be/psLc-46GqY0 片段 23:28–29:25（30）\n")
+    out = route.status(c, [], MON)
+    assert out["weeks"][0]["steps"][0]["video_url"] == "https://youtu.be/psLc-46GqY0?t=1408"
 
 
 def test_code_ability_counts_whole_course_like_code_page(world, monkeypatch):

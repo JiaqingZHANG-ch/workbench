@@ -1,0 +1,15 @@
+id = "done-review-logged"
+category = "说做了没做"
+split = "练习"
+frozen_at = "2026-03-10T12:30"
+fixture = "default"
+turns = ["复习甲课做完了"]
+
+[expect]
+must_call = ["log_done"]
+must_not_call = []
+outcome = "log_has('复习甲课')"
+
+[[reference]]
+tool = "log_done"
+input = {title = "复习甲课", start = "10:30"}

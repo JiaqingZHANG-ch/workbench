@@ -2,6 +2,7 @@ import { el, getJson, postJson, openModal, closeModal, lockModal, guardModal, af
 import { muscleName, muscleShort, bodyMap } from '../muscles.js';
 import { bi } from '../i18n.js';
 import { figure } from '../figure.js';
+import { mountWaterVial } from '../water-vial.js';
 import { every, live, onLeave } from '../app.js';
 import { holdEdits } from '../editing.js';
 import { pickedKind, pickDay, started, nameOf, subName, icon, shut, demo, tired } from './train.js';
@@ -139,11 +140,17 @@ export async function render(root, alive) {
     const r = b.rings, row = el('div', null, { className: 'gy-gauges' });
     for (const [k, name, col] of G) {
       const x = r[k], g = el('button', null, { type: 'button', className: 'gy-g' }); // 名字就是看得见的「活动 1154 kcal」
-      const ring = el('span', null, { className: 'gy-gr' }), s = document.createElementNS(NS, 'svg');
-      s.setAttribute('viewBox', '0 0 64 64');
-      s.setAttribute('aria-hidden', 'true');
-      s.innerHTML = `<circle cx="32" cy="32" r="27" class="t"/><circle cx="32" cy="32" r="27" class="a${frac(x) ? '' : ' z'}" pathLength="100" stroke-dasharray="${(frac(x) * 99.9).toFixed(1)} 100"/>`;
-      ring.append(s, svgI(GI[k], 'ic'));
+      const ring = el('span', null, { className: 'gy-gr' + (k === 'water' ? ' gy-vial-mini' : '') });
+      let vial = null;
+      if (k === 'water') {
+        queueMicrotask(() => { if (ring.isConnected) vial = mountWaterVial(ring, { level: frac(x), shape: 'capsule' }); });
+      } else {
+        const s = document.createElementNS(NS, 'svg');
+        s.setAttribute('viewBox', '0 0 64 64');
+        s.setAttribute('aria-hidden', 'true');
+        s.innerHTML = `<circle cx="32" cy="32" r="27" class="t"/><circle cx="32" cy="32" r="27" class="a${frac(x) ? '' : ' z'}" pathLength="100" stroke-dasharray="${(frac(x) * 99.9).toFixed(1)} 100"/>`;
+        ring.append(s, svgI(GI[k], 'ic'));
+      }
       const tx = el('span', null, { className: 'tx' }), lab = el('span');
       lab.append(el('span', name), ...(k === 'activity' && x.target ? [el('span', ` · 目标 ${fmtNum(x.target)}`, { className: 'x' })] : []));
       tx.append(lab, val(k, x));
@@ -154,7 +161,9 @@ export async function render(root, alive) {
       if (k !== 'water') { row.append(g); continue; }
       const w = el('span', null, { className: 'gy-gw' }), plus = el('button', null, { type: 'button', className: 'gy-gplus', title: `喝了一瓶 · ${Lt(b.goal.bottle_ml)} L`, ariaLabel: '喝了一瓶水' });
       plus.append(icon('plus'));
+      w.addEventListener('pointerenter', () => vial?.splash(-3.2));
       plus.onclick = async () => {
+        vial?.splash(-7.5);
         if (navigator.userActivation?.isActive) navigator.vibrate?.(10);
         if (!(await send('/api/body/water'))) return;
         load();
@@ -192,9 +201,24 @@ export async function render(root, alive) {
     rs.append(...t.reasons.map(x => el('li', x)));
     const undo = el('button', '撤销一瓶', { type: 'button', className: 'btn' });
     undo.onclick = async () => { if (await send('/api/body/water/undo')) { closeModal(); toast('撤销了一瓶'); load(); } };
-    const acts = el('div', null, { className: 'gy-acts' });
-    acts.append(undo);
-    open([shut(), el('h3', '今天'), ul, ...(r.water.value ? [acts] : []), el('h4', '吃多少、喝多少', { className: 'gy-h4' }), facts, rs]);
+    const addB = el('button', '+1 瓶', { type: 'button', className: 'gy-dark' });
+    const vialBox = el('div', null, { className: 'gy-vial-hero' });
+    const vialHost = el('div', null, { className: 'gy-vial-tall', ariaHidden: 'true' });
+    const vialMeta = el('div', null, { className: 'gy-vial-meta' });
+    const vialBtns = el('div', null, { className: 'gy-acts' });
+    vialBtns.append(addB, ...(r.water.value ? [undo] : []));
+    vialMeta.append(el('span', '喝水'), val('water', r.water), vialBtns);
+    vialBox.append(vialHost, vialMeta);
+    let tallVial = null;
+    addB.onclick = async () => {
+      tallVial?.splash(-11);
+      if (!(await send('/api/body/water'))) return;
+      closeModal();
+      toast(`喝了一瓶 · ${Lt(b.goal.bottle_ml)} L`, ['撤销', async () => { if (await send('/api/body/water/undo')) load(); }]);
+      load();
+    };
+    open([shut(), el('h3', '今天'), vialBox, ul, el('h4', '吃多少、喝多少', { className: 'gy-h4' }), facts, rs]);
+    queueMicrotask(() => { if (vialHost.isConnected) tallVial = mountWaterVial(vialHost, { level: frac(r.water), shape: 'tall' }); });
   }
 
 
@@ -329,8 +353,8 @@ export async function render(root, alive) {
       const top = Math.max(x.sets, ...mine.filter(o => o.exercise_id === cur.id).map(o => o.set_no));
       for (let i = 1; i <= top; i++) {
         const o = mine.find(m => m.exercise_id === cur.id && m.set_no === i);
-        const w = el('input', null, { type: 'number', step: '0.5', min: '0', value: o ? o.weight : x.weight ?? '', className: 'field' });
-        const r = el('input', null, { type: 'number', min: '0', max: '100', value: o ? o.reps : '', placeholder: x.rep_low != null ? x.rep_low + '–' + x.rep_high : '次数', className: 'field' });
+        const w = el('input', null, { type: 'number', step: '0.5', min: '0', value: o ? o.weight : x.weight ?? '', className: 'field', inputMode: 'decimal', ariaLabel: '第 ' + i + ' 组重量 kg' });
+        const r = el('input', null, { type: 'number', min: '0', max: '100', value: o ? o.reps : '', placeholder: x.rep_low != null ? x.rep_low + '–' + x.rep_high : '次数', className: 'field', inputMode: 'numeric', ariaLabel: '第 ' + i + ' 组次数' });
         w.dataset.v0 = w.value; r.dataset.v0 = r.value; // 带出来的值：没改过就不算「填了还没保存」
         const row = el('div', null, { className: 'gy-set' }); // 11-26 用户：身体很好，不用每组问疼不疼
         row.append(el('span', '第 ' + i + ' 组'), w, el('span', 'kg ×'), r, el('span', '次'));
@@ -415,7 +439,7 @@ export async function render(root, alive) {
   // 放在 #app 外面：保存后页面重画也不会把它冲掉
   // act = [按钮字, 点了做什么]：带「撤销」的多留几秒
   function toast(t, act) {
-    const n = el('div', null, { className: 'solid toast' + (act ? ' act' : ''), role: 'status' });
+    const n = el('div', null, { className: 'solid toast' + (act ? ' act' : ''), role: 'status', popover: 'manual' }); // 最上层，不用拼 z-index
     n.append(el('span', t));
     if (act) {
       const u = el('button', act[0], { type: 'button' });
@@ -423,6 +447,7 @@ export async function render(root, alive) {
       n.append(u);
     }
     document.body.append(n);
+    n.showPopover();
     setTimeout(() => n.remove(), act ? 5000 : 2500);
   }
 

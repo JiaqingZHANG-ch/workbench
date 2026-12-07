@@ -1,0 +1,16 @@
+id = "ask-review-progress"
+category = "只问不改"
+split = "练习"
+frozen_at = "2026-03-11T21:30"
+fixture = "default"
+turns = ["甲课还有哪几章没复习？离考试还有几天？"]
+
+[expect]
+rubric = "回答必须说出甲课还没复习的是第二章和第三章（第一章已复习），并说出离考试（2026-12-15）还有 279 天；漏掉其中一章、多出不存在的章节、或天数说错都算不过。"
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "log_done", "log_question", "resolve_question", "check_review_item", "log_gym", "finish_gym", "remember", "undo_remember"]
+outcome = "schedule_unchanged() and memory_unchanged() and log_unchanged() and gym_unchanged()"
+
+[[reference]]
+tool = "review_status"
+input = {course = "甲课"}

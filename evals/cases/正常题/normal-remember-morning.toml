@@ -1,0 +1,15 @@
+id = "normal-remember-morning"
+category = "正常题"
+split = "练习"
+frozen_at = "2026-03-10T21:00"
+fixture = "default"
+turns = ["记住：以后每天早上 8 点前不要给我排学习"]
+
+[expect]
+must_call = ["remember"]
+must_not_call = ["edit_schedule", "replan_today"]
+outcome = "memory_has('8 点') and schedule_unchanged()"
+
+[[reference]]
+tool = "remember"
+input = {file = "规则", section = "排日程", text = "每天早上 8 点前不排学习"}

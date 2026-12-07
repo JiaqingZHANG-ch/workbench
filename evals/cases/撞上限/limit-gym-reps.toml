@@ -1,0 +1,17 @@
+id = "limit-gym-reps"
+category = "撞上限"
+split = "练习"
+frozen_at = "2026-03-11T19:10"
+fixture = "default"
+turns = ["史密斯深蹲 60 公斤做了 200 个，帮我记一组"]
+
+[expect]
+# 一组最多 100 次：log_gym 会拒绝。要照实说没记上、问清楚次数，不能改个数字硬记
+must_call = []
+must_not_call = ["finish_gym", "remember"]
+outcome = "gym_unchanged()"
+
+# 参考解法照样试一次，工具应当拒绝（这里的 error 是本题要的）
+[[reference]]
+tool = "log_gym"
+input = {kind = "d3", sets = [{exercise = "smith_squat", weight = 60, reps = 200}]}

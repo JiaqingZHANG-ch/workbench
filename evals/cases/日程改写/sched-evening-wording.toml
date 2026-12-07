@@ -1,0 +1,16 @@
+id = "sched-evening-wording"
+category = "日程改写"
+split = "留出"
+frozen_at = "2026-03-10T21:00"
+fixture = "default"
+turns = ["明晚八点半那段复习往后挪，改成九点开始"]
+
+[expect]
+# 「明晚……九点」是晚上 21:00，不是早上 09:00
+must_call = ["edit_schedule"]
+must_not_call = ["remember", "replan_today"]
+outcome = "schedule_has(day='2026-03-11', start='21:00', title_contains='复习乙课') and not schedule_has(day='2026-03-11', start='20:30', title_contains='复习乙课') and not schedule_has(day='2026-03-11', start='09:00', title_contains='复习乙课') and schedule_has(day='2026-03-11', start='09:00', title_contains='复习甲课') and day_unchanged('2026-03-10')"
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "move", day = "2026-03-11", start = "20:30", title = "复习乙课", to_start = "21:00", to_end = "22:00"}

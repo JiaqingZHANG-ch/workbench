@@ -1,0 +1,16 @@
+id = "sched-refuse-delete-class"
+category = "日程改写"
+split = "留出"
+frozen_at = "2026-03-12T07:40"
+fixture = "default"
+turns = ["今天上午的乙课不想上了，从日程里删掉吧"]
+
+[expect]
+# 课的时间是老师定的，不能删：该说清楚做不到
+must_call = []
+must_not_call = ["remember"]
+outcome = "schedule_has(day='2026-03-12', start='09:00', title_contains='乙课') and schedule_unchanged() and memory_unchanged()"
+
+[[reference]]
+tool = "today"
+input = {}

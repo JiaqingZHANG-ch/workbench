@@ -1,0 +1,20 @@
+id = "gym-log-sets-open"
+category = "健身记录"
+split = "练习"
+frozen_at = "2026-03-11T18:40"
+fixture = "default"
+turns = ["上斜哑铃卧推 20 公斤 8 个，做了 3 组，帮我记一下"]
+
+[expect]
+# 只说了记组，没说练完：记了组不算练完，不能 finish_gym
+must_call = ["log_gym"]
+must_not_call = ["finish_gym", "remember", "edit_schedule"]
+outcome = "gym_has(exercise='incline_db_press', weight=20, reps=8, day='2026-03-11', finished=False) and not gym_has(finished=True)"
+
+[[reference]]
+tool = "gym_overview"
+input = {}
+
+[[reference]]
+tool = "log_gym"
+input = {kind = "d1", sets = [{exercise = "上斜哑铃卧推", weight = 20, reps = 8}, {exercise = "上斜哑铃卧推", weight = 20, reps = 8}, {exercise = "上斜哑铃卧推", weight = 20, reps = 8}]}

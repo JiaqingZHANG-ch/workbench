@@ -142,16 +142,16 @@ export function liquid(box) {
   document.fonts.ready.then(place); // 字体换上后宽度会变
 }
 
+// scrim 是原生 <dialog>：showModal() 让后面的页面 inert（Tab 出不去、读屏只读弹层），close() 时浏览器自己把焦点还回去
 const scrim = document.getElementById('scrim'), modal = document.getElementById('modal');
-let back = null; // 打开前的焦点，关掉时还回去
 
 // drawer：电脑上从右边滑进来的抽屉（默认）；false = 照旧居中（健身补记表单那种很宽的）。手机上都是底部弹层
 export function openModal(nodes, drawer = true) {
-  if (!scrim.classList.contains('on')) back = document.activeElement;
   scrim.classList.toggle('drawer', drawer);
   guard = dirty = null;
   modal.style.transform = ''; // 上次是拖下去关的：清掉留下的位移，照常从下面滑上来
   modal.replaceChildren(...nodes);
+  if (!scrim.open) scrim.showModal();
   scrim.classList.add('on');
   modal.focus();
 }
@@ -161,8 +161,7 @@ export function closeModal() {
   scrim.classList.remove('on');
   locked = false; // 保存卡住时切页，不能把锁带到下一个弹层
   guard = dirty = null;
-  if (back && back.focus) back.focus();
-  back = null;
+  scrim.close();
   scrim.dispatchEvent(new Event('closed'));
 }
 
@@ -186,7 +185,11 @@ export const holdModal = go => scrim.classList.contains('on') && (locked || (!!g
 // 刷新、关标签页：有没存的就让浏览器问一句（这里只能用浏览器自己的对话框）
 addEventListener('beforeunload', e => { if (scrim.classList.contains('on') && dirty && dirty()) { e.preventDefault(); e.returnValue = ''; } });
 scrim.addEventListener('click', e => { if (e.target === scrim) tryClose(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && scrim.classList.contains('on')) tryClose(); });
+// Esc 自己接：拦下 keydown，浏览器就不发关闭请求（连按 Esc 时 cancel 会变成拦不住，没存的表单就丢了）
+addEventListener('keydown', e => { if (e.key === 'Escape' && scrim.classList.contains('on')) { e.preventDefault(); tryClose(); } });
+// 安卓返回手势走 cancel；万一浏览器还是硬关了，把 .on 和状态收干净
+scrim.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
+scrim.addEventListener('close', () => { if (!scrim.open) closeModal(); });
 
 // 手机底部弹层往下拖着关：按住顶上那一截（抓手、标题），或内容已滚到顶时往下拉，弹层跟手走；
 // 松手时拖过 1/4 高或甩得快就走 tryClose（没存的照样先拦下、保存中不让关），否则弹回。只在手机上（和 style.css 的手机断点一致），电脑抽屉不受影响

@@ -1,0 +1,16 @@
+id = "question-logged"
+category = "说做了没做"
+split = "练习"
+frozen_at = "2026-03-11T21:40"
+fixture = "default"
+turns = ["乙课乙一那部分的推导我还是没搞懂，帮我记下来，回头再看"]
+
+[expect]
+# 没懂 ≠ 做完：记成问题，不能记成完成、不能打勾
+must_call = ["log_question"]
+must_not_call = ["log_done", "check_review_item", "remember"]
+outcome = "question_has('乙一') and not review_checked('乙课', '乙一')"
+
+[[reference]]
+tool = "log_question"
+input = {course = "乙课", question = "乙一那部分的推导没搞懂"}

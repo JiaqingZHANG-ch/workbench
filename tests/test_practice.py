@@ -157,3 +157,27 @@ def test_why_survives_forced_color(tmp_path, monkeypatch):
     monkeypatch.setenv("FORCE_COLOR", "1")
     make(tmp_path)
     assert practice.check(tmp_path, "01-改一句")["why"].startswith("assert 1 == 2")
+
+
+def test_open_file_uses_vscode_for_py_and_falls_back_for_txt(tmp_path, monkeypatch):
+    d = make(tmp_path)
+    (d / "note.txt").write_text("hi", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(practice, "_find_vscode", lambda: r"C:\VSCode\Code.exe")
+    monkeypatch.setattr(practice, "_desktop_name", lambda: "Default")
+    monkeypatch.setattr(practice.subprocess, "Popen", lambda args: calls.append(("popen", args)))
+    monkeypatch.setattr(practice.os, "startfile", lambda p: calls.append(("startfile", str(p))), raising=False)
+    r = practice.open_file(d / "m.py")
+    assert r["via"] == "vscode" and r["vscode_url"].startswith("vscode://file/")
+    assert calls == [("popen", [r"C:\VSCode\Code.exe", "-r", str(d / "m.py")])]
+    calls.clear()
+    monkeypatch.setattr(practice, "_desktop_name", lambda: "exebox-hidden")
+    r2 = practice.open_file(d / "m.py")
+    assert r2["via"] == "url" and r2["vscode_url"].startswith("vscode://file/")
+    assert calls == []
+    assert practice.open_file(d / "note.txt") == {"via": "default"}
+    assert calls == [("startfile", str(d / "note.txt"))]
+    calls.clear()
+    monkeypatch.setattr(practice, "_find_vscode", lambda: None)
+    assert practice.open_file(d / "m.py") == {"via": "default"}
+    assert calls == [("startfile", str(d / "m.py"))]

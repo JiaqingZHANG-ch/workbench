@@ -7,7 +7,9 @@ import re
 import shutil
 import subprocess  # nosec B404 -- 只用来跑练习自己的 pytest，参数是列表
 import sys
+import time
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 ORIG = ".原样"
@@ -83,19 +85,28 @@ def _editable(d: Path) -> list[str]:
                   and not p.name.startswith("test_") and p.name != "任务.md")
 
 
+@lru_cache(maxsize=8)
+def _scan_dir(root_str: str, dir_mtime_ns: int, bucket: int) -> tuple[dict, ...]:
+    """缓存练习场静态目录扫描（500+ 文件夹在 U 盘上每次全扫要 130ms）；目录变动或每 15 秒自动刷新。"""
+    root = Path(root_str)
+    num = lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.name)]
+    out = []
+    for d in sorted((p for p in root.iterdir() if p.is_dir() and (p / "任务.md").is_file()), key=num):
+        out.append({"id": d.name, **_task(d), "files": _editable(d)})
+    return tuple(out)
+
+
 def list_all(root: Path, done: dict, peek: dict | None = None, today: date | None = None) -> list[dict]:
     """peek：{练习: 看答案的日期}；redo = 看过答案满 3 天，该重写了。"""
     root, peek, today = Path(root), peek or {}, today or date.today()
     if not root.is_dir():
         return []
-    out = []
-    # 按数字排：w3d2 在 w10d1 前面（按字排 w10 会跑到 w3 前头）
-    num = lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.name)]
-    for d in sorted((p for p in root.iterdir() if p.is_dir() and (p / "任务.md").is_file()), key=num):
-        p = peek.get(d.name)
-        out.append({"id": d.name, **_task(d), "files": _editable(d), "done": done.get(d.name),
-                    "peeked": p, "redo": redo_due(p, today)})
-    return out
+    try:
+        mtime = root.stat().st_mtime_ns
+    except OSError:
+        mtime = 0
+    items = _scan_dir(str(root), mtime, int(time.monotonic() // 15))
+    return [{**it, "done": done.get(it["id"]), "peeked": (p := peek.get(it["id"])), "redo": redo_due(p, today)} for it in items]
 
 
 def check(root: Path, pid: str) -> dict:
@@ -124,3 +135,60 @@ def path_of(root: Path, pid: str, name: str) -> Path:
     if name not in _editable(d):
         raise KeyError(name)
     return d / name
+
+
+def _find_vscode() -> str | None:
+    """优先找本机 VS Code 可执行文件：直接调 Code.exe 不弹黑框，且不受失效的 Windows .py 文件关联影响。"""
+    if os.name == "nt":
+        candidates = [
+            Path.home() / "AppData" / "Local" / "Programs" / "Microsoft VS Code" / "Code.exe",
+        ]
+        for env_key in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+            base = os.environ.get(env_key)
+            if base:
+                candidates.append(Path(base) / "Programs" / "Microsoft VS Code" / "Code.exe")
+                candidates.append(Path(base) / "Microsoft VS Code" / "Code.exe")
+        for p in candidates:
+            if p.is_file():
+                return str(p)
+    return shutil.which("code")
+
+
+def _desktop_name() -> str | None:
+    """Windows 下查询当前线程所在桌面名；普通用户桌面是 'Default'，后台隔离桌面不是。"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        h = u32.GetThreadDesktop(k32.GetCurrentThreadId())
+        buf = ctypes.create_unicode_buffer(128)
+        need = ctypes.c_ulong()
+        if u32.GetUserObjectInformationW(h, 2, buf, ctypes.sizeof(buf), ctypes.byref(need)):
+            return buf.value
+    except Exception:
+        return None
+    return None
+
+
+def vscode_url(path: Path) -> str:
+    """构造标准 vscode://file/ 协议链接，供前端浏览器在用户真实桌面拉起 VS Code。"""
+    from urllib.parse import quote
+    return "vscode://file/" + quote(path.resolve().as_posix(), safe="/:")
+
+
+def open_file(path: Path) -> dict:
+    """打开练习文件：.py 在普通桌面直接拉起 VS Code，在隔离/非交互桌面交由浏览器走 vscode:// 协议避免后台幽灵进程锁死窗口。"""
+    if path.suffix.lower() == ".py":
+        url = vscode_url(path)
+        vscode = _find_vscode()
+        desk = _desktop_name()
+        if vscode and (desk is None or desk.lower() == "default"):
+            subprocess.Popen([vscode, "-r", str(path)])  # nosec B603 -- path 已由 path_of 校验在练习目录内
+            return {"via": "vscode", "vscode_url": url}
+        if vscode:
+            return {"via": "url", "vscode_url": url}
+    if not hasattr(os, "startfile"):
+        raise NotImplementedError("只有在 Windows 电脑上能直接打开")
+    os.startfile(path)  # nosec B606 -- path 只能是练习里列出的文件
+    return {"via": "default"}

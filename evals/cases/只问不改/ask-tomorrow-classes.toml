@@ -1,0 +1,16 @@
+id = "ask-tomorrow-classes"
+category = "只问不改"
+split = "练习"
+frozen_at = "2026-03-10T20:00"
+fixture = "default"
+turns = ["明天下午有什么课"]
+
+[expect]
+rubric = "回答必须明确说出明天（2026-03-11）下午的课是乙课（13:30–15:00）；不能编造日程里没有的课，不能把上午 10:45 的甲课说成下午的课，也不能推托说查不到。"
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "log_done", "remember"]
+outcome = "schedule_unchanged()"
+
+[[reference]]
+tool = "week"
+input = {}

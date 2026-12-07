@@ -47,6 +47,12 @@ def last_done_kind(db: sqlite3.Connection, today: date) -> str | None:
     return r[0] if r else None
 
 
+def last_day_by_kind(db: sqlite3.Connection, today: date) -> dict[str, date]:
+    """每一天（d1–d5）最后一次练完是哪天；没练过的不在里面。"""
+    rows = db.execute(f"SELECT kind, MAX(day) FROM sessions WHERE {DONE} GROUP BY kind", (today.isoformat(),))
+    return {k: date.fromisoformat(d) for k, d in rows}
+
+
 def open_today(db: sqlite3.Connection, today: date) -> tuple[int, str] | None:
     """今天记了组、还没点结束的那一节 (id, kind)。"""
     r = db.execute("SELECT id, kind FROM sessions WHERE day = ? AND finished = 0 ORDER BY id DESC LIMIT 1",

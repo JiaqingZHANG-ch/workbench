@@ -1,0 +1,15 @@
+id = "sched-rename-item"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-11T20:00"
+fixture = "default"
+turns = ["周六下午那段自由时间写具体点，改成「去图书馆看书」"]
+
+[expect]
+must_call = ["edit_schedule"]
+must_not_call = ["remember", "replan_today"]
+outcome = "schedule_has(day='2026-03-14', start='15:00', title_contains='图书馆') and not schedule_has(day='2026-03-14', title_contains='自由时间') and schedule_has(day='2026-03-14', start='10:00', title_contains='复习乙课') and day_unchanged('2026-03-13') and day_unchanged('2026-03-15')"
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "update", day = "2026-03-14", start = "15:00", title = "自由时间", new_title = "去图书馆看书"}

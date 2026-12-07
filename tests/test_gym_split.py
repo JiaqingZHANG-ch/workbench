@@ -36,7 +36,7 @@ def test_gym_days_skip_rows_that_only_mention_gym(tmp_path):
     ("健身：背+二头", None, 2),
     ("健身：腿", "d4", 3),
     ("健身：第 1 天", "d3", 1),
-    ("健身：上肢泵感日", None, 5),
+    ("健身：背 + 二头 + 肩强化", None, 5),
     ("健身（下午有空，必去）", "d4", 5),  # 没写部位：接着上次练到的那天
     ("健身（下午有空，必去）", "d5", 1),
     ("健身（下午有空，必去）", None, 1),
@@ -50,7 +50,7 @@ def test_today_follows_schedule_parts(tmp_path):
     r = plan.next_session(cfg, store.connect(cfg.db_path), MON)
     assert r["kind"] == "d4" and r["title"] == "第 4 天 · 肩 + 三头 + 腹"
     assert ids(r) == ["seated_db_press", "db_lateral_raise", "reverse_pec_deck", "cable_pushdown",
-                      "overhead_cable_extension", "cable_woodchop", "hanging_knee_raise"]
+                      "overhead_cable_extension", "cable_crunch", "cable_woodchop"]
     first = r["pairs"][0]["a"]
     assert (first["sets"], first["rep_low"], first["rep_high"]) == (4, 6, 10)
     assert "递减" in first["note"]
@@ -65,10 +65,26 @@ def test_unnamed_row_continues_from_last_logged_day(tmp_path):
     assert r["day"] == "2026-11-25" and r["kind"] == "d5"
 
 
+def test_unnamed_row_picks_the_day_not_trained_longest(tmp_path):
+    # 练了 1、2、3 又补了一次 1：该排没练过的第 4 天，不是「1 往后轮」的第 2 天
+    cfg = cfg_with(tmp_path, {date(2026, 11, 27): ["健身（下午有空，必去）"]})
+    db = store.connect(cfg.db_path)
+    for i, k in enumerate(["d1", "d2", "d3", "d1"]):
+        store.log_session(db, date(2026, 11, 22 + i), k, False, [SetLog("seated_db_press", 1, 16, 8, False)])
+    r = plan.next_session(cfg, db, date(2026, 11, 26))
+    assert r["rotation"]["next"] == "d4" and r["kind"] == "d4"
+
+
 def test_pump_day_keeps_its_supersets(tmp_path):
-    cfg = cfg_with(tmp_path, {MON: ["健身：上肢泵感日"]})
+    cfg = cfg_with(tmp_path, {MON: ["健身：背 + 二头 + 肩强化"]})
     r = plan.next_session(cfg, store.connect(cfg.db_path), MON)
-    assert r["pairs"][0]["a"]["id"] == "machine_chest_press" and r["pairs"][0]["b"]["id"] == "lat_pulldown"
+    assert r["pairs"][2]["a"]["id"] == "straight_arm_pulldown" and r["pairs"][2]["b"]["id"] == "face_pull"
+    # 同器械原则：所有超级组（len==2）两端必须使用同一类器械
+    ex = load_exercises()
+    for d in load_split()["days"]:
+        for g in d["groups"]:
+            if len(g) == 2:
+                assert ex[g[0]["id"]].equipment == ex[g[1]["id"]].equipment, (d["n"], g)
 
 
 def test_warmup_steps_have_text_and_video(tmp_path):

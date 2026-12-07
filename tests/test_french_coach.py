@@ -57,6 +57,15 @@ def test_round2_logs_fautes_and_marks_done(tmp_path):
     db.close()
 
 
+def test_direct_round2_without_first_gives_full_correction(tmp_path):
+    c = cfg(tmp_path)
+    f = Fake({"naturel": "Je suis allé à la salle de sport.", "bravo": "结构很清楚",
+              "fautes": [{"faux": "au salle", "correct": "à la salle", "pourquoi": "salle 是阴性名词", "regle": "genre-des-noms"}]})
+    out = fc.coach(c, T, "je suis allé au salle", 2, SCENE, FOCUS, first=None, client=f)
+    assert out["ok"] and out["round"] == 2 and out["naturel"].startswith("Je suis") and len(out["fautes"]) == 1
+    assert "不要藏着答案" in f.sent["system"] and f.sent["output_config"]["format"]["schema"] is fc.S2
+
+
 def test_failures_do_not_record(tmp_path):
     c = cfg(tmp_path)
     assert fc.coach(c, T, "bonjour", 1, SCENE, FOCUS, client=Fake({}, stop="refusal"))["ok"] is False

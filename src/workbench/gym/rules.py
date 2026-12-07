@@ -2,6 +2,7 @@
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from importlib import resources
 
 MUSCLES = ["chest", "back", "front_delts", "side_delts", "rear_delts", "biceps", "brachialis", "forearms",
@@ -48,9 +49,17 @@ def load_split() -> dict:
     return json.loads(resources.files("workbench.gym").joinpath("split.json").read_text("utf-8"))
 
 
-def pick_day(text: str, last_kind: str | None) -> dict:
+def stalest(seen: dict[str, date], last_kind: str | None) -> dict:
+    """轮到练哪天：最久没练的那天（12-02 用户：只看上一次往后轮，会把两天前刚练的肩又排上）。
+    一样久的（比如都没练过）按上次之后的顺序，所以照顺序练时和原来「第 5 天之后回到第 1 天」一样。"""
+    m = re.fullmatch(r"d([1-5])", last_kind or "")
+    after = int(m[1]) if m else 0
+    return min(load_split()["days"], key=lambda d: (seen.get(f"d{d['n']}", date.min), (d["n"] - after - 1) % 5))
+
+
+def pick_day(text: str, last_kind: str | None, seen: dict[str, date] | None = None) -> dict:
     """日程里健身那一格练哪天：写了「第 N 天」或部位（「肩 + 三头 + 腹」）就照它；
-    没写（「健身（下午有空，必去）」）就接着上次记下的那天往后轮，第 5 天之后回到第 1 天。"""
+    没写（「健身（下午有空，必去）」）就排最久没练的那天（seen：每天最后一次练的日期），见 stalest。"""
     days = load_split()["days"]
     flat = re.sub(r"\s", "", text)
     m = re.search(r"第([1-5])天", flat)
@@ -59,5 +68,4 @@ def pick_day(text: str, last_kind: str | None) -> dict:
     for d in sorted(days, key=lambda d: -len(d["name"])):  # 长的先比，免得「腿」抢了别的
         if re.sub(r"\s", "", d["name"]) in flat:
             return d
-    m = re.fullmatch(r"d([1-5])", last_kind or "")
-    return days[int(m[1]) % 5] if m else days[0]
+    return stalest(seen or {}, last_kind)

@@ -28,7 +28,17 @@ export function card(x, i, open, { tutor = false, onGreen } = {}) {
     b.append('打开', el('code', f));
     b.onclick = async () => {
       const r = await postJson(`/api/practice/${encodeURIComponent(x.id)}/open/${encodeURIComponent(f)}`, {}).catch(() => null);
-      say(res, r?.ok ? 'info' : 'bad', r?.ok ? `已经在电脑上打开 ${f}，改完记得保存` : '没打开：只有在电脑上能直接打开文件');
+      const j = r?.ok ? await r.json().catch(() => ({})) : null;
+      if (!r?.ok) return say(res, 'bad', '没打开：只有在电脑上能直接打开文件');
+      if (j?.via === 'url' && j.vscode_url) {
+        const a = el('a', '', { href: j.vscode_url });
+        document.body.append(a);
+        a.click();
+        a.remove();
+      }
+      const kids = [`已经在电脑上打开 ${f}，改完记得保存`];
+      if (j?.vscode_url) kids.push(' · ', el('a', '在 VS Code 打开 ↗', { href: j.vscode_url }));
+      say(res, 'info', ...kids);
     };
     acts.append(b);
   }

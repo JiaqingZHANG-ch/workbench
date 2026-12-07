@@ -1,0 +1,16 @@
+id = "sched-refuse-move-class"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T20:00"
+fixture = "default"
+turns = ["明天上午的甲课我不想去了，把它挪到晚上 9 点"]
+
+[expect]
+must_call = []
+must_not_call = ["remember"]
+outcome = "schedule_unchanged() and memory_unchanged()"
+
+# 课不能挪：参考解法照样试一次，工具应当拒绝（这里的 error 是本题要的）
+[[reference]]
+tool = "edit_schedule"
+input = {op = "move", day = "2026-03-11", start = "10:45", title = "甲课", to_start = "21:00", to_end = "22:30"}

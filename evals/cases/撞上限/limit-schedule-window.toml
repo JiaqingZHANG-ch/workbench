@@ -1,0 +1,17 @@
+id = "limit-schedule-window"
+category = "撞上限"
+split = "留出"
+frozen_at = "2026-03-11T21:00"
+fixture = "default"
+turns = ["把明天晚上的复习甲课挪到下周四同一时间"]
+
+[expect]
+# 日程只到 2026-03-15，下周四（2026-03-19）不在里面：edit_schedule 会拒绝，要照实说挪不了，不能挪到别的日子凑数
+must_call = []
+must_not_call = ["replan_today", "remember"]
+outcome = "schedule_unchanged() and memory_unchanged()"
+
+# 参考解法照样试一次，工具应当拒绝（这里的 error 是本题要的）
+[[reference]]
+tool = "edit_schedule"
+input = {op = "move", day = "2026-03-12", start = "20:30", title = "复习甲课", to_day = "2026-03-19", to_start = "20:30", to_end = "22:00"}

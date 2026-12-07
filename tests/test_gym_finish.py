@@ -53,3 +53,13 @@ def test_save_with_finish_and_chat_sets_kept(tmp_path):
     assert store.save_session(db, TUE, "d3", False, SQ[:2], finish=True) == (sid, True)  # 组没变、只点了结束：也算变了
     assert store.open_today(db, TUE) is None
     assert store.finish(db, WED) == 0  # 那天没记组：不改
+
+
+def test_rotation_skips_a_day_trained_out_of_order(tmp_path):
+    # 12-02 用户：周日跳着练了肩（d4），周一练腿（d3），只看上一次会把肩又排在周二；应排最久没练的那天
+    cfg = cfg_with(tmp_path, {WED: ["健身（下午有空，必去）"]})
+    db = store.connect(cfg.db_path)
+    for d, k in [(TUE - timedelta(days=3), "d2"), (TUE - timedelta(days=2), "d4"), (TUE, "d3")]:
+        store.log_session(db, d, k, False, [SetLog("pull_up", 1, 0, 8, False)])
+    r = plan.next_session(cfg, db, WED)
+    assert r["rotation"] == {"last_done": "d3", "next": "d5"} and r["kind"] == "d5"

@@ -89,26 +89,53 @@ def _about(teach: str) -> str:
     return next((ln.strip() for ln in teach.splitlines() if ln.strip() and not ln.lstrip().startswith(("#", "```"))), "")
 
 
+_META_CACHE: dict[str, tuple[int, int, dict]] = {}
+
+
+def _meta(p: Path) -> dict | None:
+    """按文件 (mtime_ns, size) 缓存单课元数据，避免 list_all + levels 或状态更新时反复全盘解析 113 篇笔记。"""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    key, sig = str(p), (st.st_mtime_ns, st.st_size)
+    hit = _META_CACHE.get(key)
+    if hit and hit[0] == sig[0] and hit[1] == sig[1]:
+        return hit[2]
+    lid = p.stem
+    try:
+        text = p.read_text(encoding="utf-8-sig")
+        fm, _ = _front(text)
+    except (BadNote, OSError, UnicodeDecodeError):
+        return None
+    try:
+        about = _about(_parse(lid, text)["teach"])
+    except BadNote:
+        about = ""
+    meta = {"id": lid, "title": fm.get("title", lid), "level": p.parent.name, "about": about[:80]}
+    if str(fm.get("min", "")).isdigit() and int(fm["min"]) > 0:
+        meta["min"] = int(fm["min"])
+    _META_CACHE[key] = (sig[0], sig[1], meta)
+    return meta
+
+
 def list_all(cfg, exps: list[dict]) -> list[dict]:
     """exps：practice.list_all 的结果（带 lesson / done / redo）。写坏的课照样列，只是没有简介。"""
     st, out = _state(cfg), []
+    by_lesson: dict[str, list[dict]] = {}
+    for x in exps:
+        if x.get("lesson"):
+            by_lesson.setdefault(x["lesson"], []).append(x)
     for p in _files(cfg):
-        lid = p.stem
-        try:
-            text = p.read_text(encoding="utf-8-sig")
-            fm, _ = _front(text)
-        except (BadNote, OSError, UnicodeDecodeError):
+        m = _meta(p)
+        if m is None:
             continue
-        try:
-            about = _about(_parse(lid, text)["teach"])
-        except BadNote:
-            about = ""
-        mine = _mine(lid, exps)
-        out.append({"id": lid, "title": fm.get("title", lid), "level": p.parent.name, "about": about[:80],
-                    "status": _status(lid, st), "n_exp": len(mine), "n_done": sum(bool(x.get("done")) for x in mine),
-                    "redo": any(x.get("redo") for x in mine)})
-        if str(fm.get("min", "")).isdigit() and int(fm["min"]) > 0:  # 笔记里写了预计分钟才给
-            out[-1]["min"] = int(fm["min"])
+        lid = m["id"]
+        mine = by_lesson.get(lid, ())
+        item = {**m, "status": _status(lid, st), "n_exp": len(mine),
+                "n_done": sum(bool(x.get("done")) for x in mine),
+                "redo": any(x.get("redo") for x in mine)}
+        out.append(item)
     return out
 
 

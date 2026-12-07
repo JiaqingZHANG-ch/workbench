@@ -1,5 +1,5 @@
 {
-  "_source": "照抄 01-每日/健身计划.md（2026-11-23 定的五分化，12-01 加量：每天练腹、练完爬坡 30 分钟）。那边改了动作、组数或技巧，这里同步改。groups 里一项一个动作；两项是交替做的超级组。reps 是 [下限, 上限]；没有固定次数的写 target。",
+  "_source": "照抄 01-每日/健身计划.md（2026-12-04 起 3 个月背/肩/手臂专项 · 同器械交替版：胸降到 6 组/轮维持，背 27 组/轮、肩中后束 22 组/轮、手臂各 12–13 组/轮，推→拉→腿→推→拉错开恢复；所有交替超级组严格限制在同一器械内完成，跨器械动作全部拆开单做）。那边改了动作、组数或技巧，这里同步改。groups 里一项一个动作；两项是同器械交替做的超级组。reps 是 [下限, 上限]；没有固定次数的写 target。",
   "warmup": [
     {"name": "转肩", "time": "和下一步一共约 5 分钟", "video_of": "arm_circles",
      "cues": ["手臂向两侧伸直，先画小圈再画大圈", "向前转一会儿，再向后转", "肩膀放松，不耸肩"]},
@@ -13,52 +13,53 @@
     "band_pull_apart": {"yt": "smSSXITNpCI", "start": 0, "title": "How To Do Band Pull Aparts", "channel": "Rogue Fitness"}
   },
   "days": [
-    {"n": 1, "name": "胸 + 腹", "about": "力量约 60 分钟：大重量组间休 2 分钟，其余 60–75 秒，交替做的两项之间不休息。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
-      [{"id": "incline_db_press", "sets": 4, "reps": [6, 10], "note": "不用技巧，留 1–2 次力气，组间休 2 分钟"}],
-      [{"id": "machine_chest_press", "sets": 4, "reps": [8, 12], "note": "最后一组递减"}],
-      [{"id": "cable_fly", "sets": 3, "reps": [12, 15], "note": "和双杠臂屈伸交替做；每次夹到底停 1 秒，最后一组休息-暂停"},
-       {"id": "chest_dip", "sets": 3, "target": "做到还剩 2 次"}],
-      [{"id": "db_lateral_raise", "sets": 3, "reps": [15, 20], "note": "肩多练一次，组间休 60 秒"}],
-      [{"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "和悬垂举腿交替做；最后一组递减"},
-       {"id": "hanging_knee_raise", "sets": 3, "target": "力竭"}]
+    {"n": 1, "name": "少胸 + 肩 + 三头", "about": "力量约 60 分钟（胸肌 6 组维持，侧平举单做，后两组全在同一根高位绳索零换把拮抗交替）：大重量组间休 2 分钟，其余 60–75 秒。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
+      [{"id": "incline_db_press", "sets": 3, "reps": [6, 10], "note": "单做；维持上胸线条，不用技巧，留 1–2 次力气，组间休 2 分钟"}],
+      [{"id": "machine_chest_press", "sets": 3, "reps": [8, 12], "note": "单做；维持胸肌形态，不力竭、不做递减"}],
+      [{"id": "cable_lateral_raise", "sets": 4, "reps": [12, 15], "note": "单做（低位单手 D 把手，左右手连续交替零休息）；中束第 1 次高精力刺激"}],
+      [{"id": "cable_pushdown", "sets": 3, "reps": [10, 12], "note": "同高位绳索零换把，和面拉拮抗交替；最后一组递减"},
+       {"id": "face_pull", "sets": 3, "reps": [15, 20], "note": "同高位绳索不调高度；后束第 1 次刺激"}],
+      [{"id": "overhead_cable_extension", "sets": 3, "reps": [12, 15], "note": "紧接上一组同高位绳索不换把，和卷腹交替"},
+       {"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "直接跪地卷腹；最后一组递减"}]
     ]},
-    {"n": 2, "name": "背 + 二头", "about": "力量约 60 分钟，最后练腹。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
-      [{"id": "pull_up", "sets": 4, "reps": [6, 10], "note": "不用技巧"}],
-      [{"id": "seated_cable_row", "sets": 4, "reps": [8, 12], "note": "最后一组递减"}],
-      [{"id": "one_arm_db_row", "sets": 3, "reps": [10, 12], "note": "和直臂下压交替做"},
-       {"id": "straight_arm_pulldown", "sets": 3, "reps": [12, 15], "note": "慢离心"}],
-      [{"id": "incline_db_curl", "sets": 3, "reps": [10, 12], "note": "和锤式弯举交替做"},
-       {"id": "rope_hammer_curl", "sets": 3, "reps": [12, 15], "note": "最后一组递减"}],
-      [{"id": "cable_woodchop", "sets": 3, "reps": [12, 12], "target": "每边 12 次", "note": "和悬垂举腿交替做"},
-       {"id": "hanging_knee_raise", "sets": 2, "target": "力竭"}]
+    {"n": 2, "name": "背 + 二头", "about": "力量约 60 分钟（三个背部主动作各单做，二头与收尾全在同一台龙门架交替，单杠举腿收尾）。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
+      [{"id": "pull_up", "sets": 4, "reps": [6, 10], "note": "单做，不用技巧"}],
+      [{"id": "seated_cable_row", "sets": 4, "reps": [8, 12], "note": "单做，最后一组递减"}],
+      [{"id": "one_arm_db_row", "sets": 4, "reps": [10, 12], "note": "单做，哑铃区专心打背阔厚度"}],
+      [{"id": "cable_curl", "sets": 3, "reps": [10, 12], "note": "同龙门架低位和锤式弯举交替；二头 + 肱肌高张力刺激"},
+       {"id": "rope_hammer_curl", "sets": 3, "reps": [12, 15], "note": "同龙门架低位；最后一组递减"}],
+      [{"id": "straight_arm_pulldown", "sets": 3, "reps": [12, 15], "note": "同龙门架高位绳索不换把，和卷腹交替；慢离心"},
+       {"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "最后一组递减"}],
+      [{"id": "hanging_knee_raise", "sets": 2, "target": "力竭", "note": "单杠架单做收尾"}]
     ]},
-    {"n": 3, "name": "腿", "about": "力量约 60 分钟，提踵和卷腹交替做。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
-      [{"id": "smith_squat", "sets": 4, "reps": [6, 10], "note": "不练到力竭（也可以换哈克深蹲）"}],
-      [{"id": "db_rdl", "sets": 3, "reps": [8, 10], "note": "不练到力竭"}],
-      [{"id": "leg_press", "sets": 4, "reps": [10, 15], "note": "最后一组递减"}],
-      [{"id": "lying_leg_curl", "sets": 3, "reps": [10, 15], "note": "和腿屈伸交替做；最后一组休息-暂停"},
-       {"id": "leg_extension", "sets": 3, "reps": [15, 20], "note": "顶端停 1 秒，最后一组递减"}],
-      [{"id": "standing_calf_raise", "sets": 4, "reps": [12, 20], "note": "和卷腹交替做；底部停 2 秒"},
-       {"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "最后一组递减"}]
+    {"n": 3, "name": "腿", "about": "力量约 60 分钟（腿部器械全部单做，不跨机交替抢位）。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
+      [{"id": "smith_squat", "sets": 4, "reps": [6, 10], "note": "单做，不练到力竭（也可以换哈克深蹲）"}],
+      [{"id": "db_rdl", "sets": 3, "reps": [8, 10], "note": "单做，不练到力竭"}],
+      [{"id": "leg_press", "sets": 4, "reps": [10, 15], "note": "单做，最后一组递减"}],
+      [{"id": "lying_leg_curl", "sets": 3, "reps": [10, 15], "note": "单做，最后一组休息-暂停"}],
+      [{"id": "leg_extension", "sets": 3, "reps": [15, 20], "note": "单做，顶端停 1 秒，最后一组递减"}],
+      [{"id": "standing_calf_raise", "sets": 4, "reps": [12, 20], "note": "单做，底部停 2 秒"}],
+      [{"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "单做，最后一组递减"}]
     ]},
-    {"n": 4, "name": "肩 + 三头 + 腹", "about": "力量约 60 分钟。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
-      [{"id": "seated_db_press", "sets": 4, "reps": [6, 10], "note": "前 3 组不用技巧，最后一组递减（例：20 → 16 → 12 kg）"}],
-      [{"id": "db_lateral_raise", "sets": 5, "reps": [12, 20], "note": "每组递减 3 次（例：10 → 8 → 6 → 4 kg），不耸肩、不甩；肩显不显宽主要靠它"}],
-      [{"id": "reverse_pec_deck", "sets": 4, "reps": [15, 15], "note": "最后一组递减"}],
-      [{"id": "cable_pushdown", "sets": 3, "reps": [10, 12], "note": "和过头臂屈伸交替做；最后一组递减（拔插销降 2 格）"},
+    {"n": 4, "name": "肩 + 三头 + 腹", "about": "力量约 60 分钟（肩部主攻三项单做，三头和腹在同一台龙门架连续交替完成）。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
+      [{"id": "seated_db_press", "sets": 4, "reps": [6, 10], "note": "单做；前 3 组不用技巧，最后一组递减（例：20 → 16 → 12 kg）"}],
+      [{"id": "db_lateral_raise", "sets": 5, "reps": [12, 20], "note": "单做；每组递减 3 次（例：10 → 8 → 6 → 4 kg），不耸肩、不甩；肩显不显宽主要靠它"}],
+      [{"id": "reverse_pec_deck", "sets": 4, "reps": [15, 15], "note": "单做；最后一组递减"}],
+      [{"id": "cable_pushdown", "sets": 4, "reps": [10, 12], "note": "同龙门架高位绳索不换把，和过头臂屈伸交替；三头加到 7 组，最后一组递减（拔插销降 2 格）"},
        {"id": "overhead_cable_extension", "sets": 3, "reps": [12, 15]}],
-      [{"id": "cable_woodchop", "sets": 3, "reps": [12, 12], "target": "每边 12 次", "note": "和悬垂举腿交替做"},
-       {"id": "hanging_knee_raise", "sets": 3, "target": "力竭"}]
+      [{"id": "cable_crunch", "sets": 3, "reps": [12, 15], "note": "紧接上一组同高位绳索零换把，和伐木交替；最后一组递减"},
+       {"id": "cable_woodchop", "sets": 2, "reps": [12, 12], "target": "每边 12 次", "note": "高位向下斜拉伐木，不用调滑轮高度"}]
     ]},
-    {"n": 5, "name": "上肢泵感日", "about": "重量轻，休息短，目标是练到充血发胀，力量约 55 分钟。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
-      [{"id": "machine_chest_press", "sets": 4, "reps": [12, 15], "note": "和高位下拉交替做，算 1 轮，共 4 轮"},
-       {"id": "lat_pulldown", "sets": 4, "reps": [12, 15]}],
-      [{"id": "db_lateral_raise", "sets": 1, "reps": [15, 20], "note": "Myo 组：先做 15–20 次，歇 5 次深呼吸做 3–5 次，这样重复 4–5 轮"}],
-      [{"id": "cable_curl", "sets": 4, "reps": [12, 15], "note": "和三头下压交替做，共 4 轮，最后一轮两个都做递减"},
-       {"id": "cable_pushdown", "sets": 4, "reps": [12, 15]}],
-      [{"id": "face_pull", "sets": 3, "reps": [15, 20]}],
-      [{"id": "cable_crunch", "sets": 3, "reps": [15, 20], "note": "和悬垂举腿交替做"},
-       {"id": "hanging_knee_raise", "sets": 2, "target": "力竭"}]
+    {"n": 5, "name": "背 + 二头 + 肩强化", "about": "力量约 55–60 分钟（高位下拉与坐姿划船拆开单做不抢机，其余三个超级组全在同龙门架内交替完成）。练完接着爬坡 30 分钟：跑步机坡度 10–12%，速度 5–5.5 km/h，能说话但有点喘，不扶扶手", "groups": [
+      [{"id": "lat_pulldown", "sets": 4, "reps": [10, 12], "note": "单做，宽度二次强化"}],
+      [{"id": "seated_cable_row", "sets": 4, "reps": [10, 12], "note": "单做，厚度二次强化"}],
+      [{"id": "straight_arm_pulldown", "sets": 3, "reps": [12, 15], "note": "同龙门架高位绳索不换把，和面拉交替；背阔孤立 + 后束与肩袖外旋"},
+       {"id": "face_pull", "sets": 3, "reps": [15, 20]}],
+      [{"id": "db_lateral_raise", "sets": 1, "reps": [15, 20], "note": "单做 Myo 组：先做 15–20 次，歇 5 次深呼吸做 3–5 次，这样重复 4–5 轮"}],
+      [{"id": "cable_curl", "sets": 3, "reps": [12, 15], "note": "同龙门架低位和锤式弯举交替；二头第 2 次完整强化，最后一轮两个都做递减"},
+       {"id": "rope_hammer_curl", "sets": 3, "reps": [12, 15]}],
+      [{"id": "cable_crunch", "sets": 2, "reps": [15, 20], "note": "同龙门架和绳索伐木交替"},
+       {"id": "cable_woodchop", "sets": 2, "reps": [12, 12], "target": "每边 12 次"}]
     ]}
   ]
 }

@@ -28,11 +28,10 @@ def _private(rel: str) -> bool:
 
 
 def _vault() -> Path:
-    # 知识库根目录 = 课程目录往上第一个带 .obsidian 的文件夹
-    for d in Path(load_config().courses_dir).resolve().parents:
-        if (d / ".obsidian").is_dir():
-            return d
-    raise ValueError("找不到知识库根目录（课程目录上面没有 .obsidian）")
+    v = load_config().vault_dir
+    if not v:
+        raise ValueError("config 里没配 vault_dir（知识库根目录）")
+    return Path(v).resolve()
 
 
 def _notes(root: Path):
@@ -185,19 +184,49 @@ def _key() -> str | None:
     return env("ANTHROPIC_API_KEY")
 
 
+def structured(system: str, content: str, schema: dict, who: str, client=None, max_tokens: int = 2000) -> tuple[dict | None, str | None]:
+    """调一次 Claude，要一份照 schema 的 JSON：成功 (结果, None)，失败 (None, 给用户看的一句原因)。who 是这句原因里的称呼。"""
+    try:
+        if client is None:
+            key = _key()
+            if not key:
+                return None, "还没设置 ANTHROPIC_API_KEY"
+            client = anthropic.Anthropic(api_key=key)
+        msg = client.beta.messages.create(
+            model=MODEL, max_tokens=max_tokens, system=system,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            messages=[{"role": "user", "content": content}],
+        )
+    except anthropic.APIError:
+        return None, f"{who}这会儿连不上"
+    raw = "".join(b.text for b in msg.content if b.type == "text")
+    if msg.stop_reason != "end_turn" or not raw:
+        return None, f"{who}没答上来"
+    try:
+        return json.loads(raw), None
+    except json.JSONDecodeError:
+        return None, f"{who}没答上来"
+
+
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
 class NoKey(Exception):
     pass
 
 
-def reply(messages: list[dict], client: anthropic.Anthropic | None = None) -> dict:
+def reply(messages: list[dict], client: anthropic.Anthropic | None = None, model: str = MODEL) -> dict:
     """messages = [{"role": "user"|"assistant", "content": str}, ...]，最后一条是用户的话。
-    返回 {"reply": 回复文字, "actions": [{"tool", "input", "result"}]}（只列写操作）。"""
+    返回 {"reply": 回复文字, "actions": 写操作 [{"tool", "input", "result"}],
+    "calls": 所有工具调用（按顺序，被挡住的也在）, "usage": 这一轮 token 加总, "models": 每次请求实际用的模型}。
+    calls/usage/models 给评测用，不发给前端。"""
     if client is None:
         key = _key()
         if not key:
             raise NoKey("还没设置 ANTHROPIC_API_KEY")
         client = anthropic.Anthropic(api_key=key)
-    actions, now, read = [], datetime.now(), []
+    actions, calls, now, read = [], [], datetime.now(), []
 
     def wrap(fn):
         @functools.wraps(fn)
@@ -208,10 +237,21 @@ def reply(messages: list[dict], client: anthropic.Anthropic | None = None) -> di
                 out = fn(**kw)
             if fn.__name__ in READS:
                 read.append(1)
+            calls.append({"tool": fn.__name__, "input": kw, "result": out})
             if fn.__name__ in WRITES:
-                actions.append({"tool": fn.__name__, "input": kw, "result": out})
+                actions.append(calls[-1])
             return json.dumps(out, ensure_ascii=False, default=str)
-        return beta_tool(run)
+        tool = beta_tool(run)
+        call = tool.call
+
+        def logged(input):  # SDK 先校验参数，错参（如给 week 传 days）根本进不了 run；这里补记一条，原样抛回给 runner
+            try:
+                return call(input)
+            except Exception as e:
+                calls.append({"tool": fn.__name__, "input": input, "result": {"error": str(e.__cause__ or e)}})
+                raise
+        tool.call = logged
+        return tool
 
     system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}]
     if mem := _memory():  # 放在每分钟都变的时间前面，才缓存得住
@@ -226,15 +266,24 @@ def reply(messages: list[dict], client: anthropic.Anthropic | None = None) -> di
                        "规矩以上面的记忆和规则为准）：\n" + rec, "cache_control": {"type": "ephemeral"}})
     system.append({"type": "text", "text": f"现在是 {now:%Y-%m-%d %H:%M}（周{'一二三四五六日'[now.weekday()]}）"})
     runner = client.beta.messages.tool_runner(
-        model=MODEL, max_tokens=16000, max_iterations=10, system=system,
+        model=model, max_tokens=16000, max_iterations=10, system=system,
         output_config={"effort": "low"},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         tools=[wrap(f) for f in TOOLS], messages=messages,
     )
+    usage = dict.fromkeys(USAGE_KEYS, 0)
+    models = []
+    for msg in runner:  # until_done 本身就是迭代完再给最后一条，先迭代不会多发请求
+        u = getattr(msg, "usage", None)
+        for k in USAGE_KEYS:
+            usage[k] += getattr(u, k, None) or 0
+        if m := getattr(msg, "model", None):
+            models.append(m)
     last = runner.until_done()
+    extra = {"calls": calls, "usage": usage, "models": models}
     if last.stop_reason == "refusal":
-        return {"reply": "这句没法回答，换个说法试试。", "actions": actions}
+        return {"reply": "这句没法回答，换个说法试试。", "actions": actions, **extra}
     text = "".join(b.text for b in last.content if b.type == "text").strip()
     if last.stop_reason == "tool_use":  # 跑满 max_iterations，最后要调的工具没执行
         text += "\n（步骤太多，这次没做完，再说一次接着做）"
-    return {"reply": text.strip() or "（做完了，没有要说的）", "actions": actions}
+    return {"reply": text.strip() or "（做完了，没有要说的）", "actions": actions, **extra}

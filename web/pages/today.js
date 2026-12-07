@@ -1,8 +1,9 @@
 import { el, shown, tidy, minutes, endMin as end, failNote, kindName, openModal, closeModal, ring, postJson, fmtNum } from '../ui.js';
 import { doneKey, detail } from '../calendar.js';
-import { every, live, retryLater } from '../app.js';
+import { every, live, onLeave, retryLater } from '../app.js';
 import { ymd, load, post, loadLog, kit } from '../plan.js';
 import { ico } from '../cards.js';
+import { createJellyDay, fmtTime } from '../jelly-day.js';
 
 // 主页（11-28 用户选的「表盘圆环」样子，样稿见 .impeccable/mocks/decision/rings.html）：黑底深灰面板，一屏放下不用滑。
 // 左：AI 技能网络球 + 掌握进度；中：今天的时间线（现在 / 下一件）；右：心率、健身、法语、今天的圆环、课程、本周大事、GitHub。
@@ -49,6 +50,8 @@ function countTo(node, to, dp = 0) {
 // shortcut: 三个目标写死（运动 30 分钟、8 000 步、睡 8 小时），以后要能自己改再放进配置
 
 export async function render(root, alive) {
+  // 2026-12-05：立刻与日程并行拉取 /api/route，消除「等 today+week → 等 log → 才发 route」的串行瀑布
+  const routeReq = load('/api/route');
   let [today, week, weights] = await Promise.all([load('/api/today'), load('/api/week'), load('/api/review/weights')]);
   if (!alive()) return;
   if (!week) { root.append(failNote('日程')); retryLater(); return; }
@@ -100,11 +103,28 @@ export async function render(root, alive) {
     return b;
   };
 
-  // ===== 顶栏：日期、会走的时间、现在在做什么、手表数据是哪天的 =====
+  // ===== 顶栏：左日期时间 · 中双世界果冻时间胶囊 · 右现在/预览安排 =====
   const hd = el('header', null, { className: 'hd' });
+  const hdL = el('div', null, { className: 'hd-l' });
   const dDate = el('h1', null, { className: 'hd-date' }), dClock = el('span', null, { className: 'hd-clock' });
+  hdL.append(dDate, dClock);
   const dNow = el('span', null, { className: 'hd-pill hd-now', role: 'status' });
-  hd.append(dDate, dClock, dNow);
+  let scrubbing = false;
+  const actLabel = m => (m < 8 * 60 + 15 ? '卡昂早公寓' : m < 13 * 60 ? '6B 公交与上课' : m < 16 * 60 + 30 ? 'Basic-Fit 健身' : m < 20 * 60 ? '傍晚写 AI 代码' : m < 22 * 60 + 45 ? '夜公寓练字看书' : '22:45 梦境球');
+  const previewAt = (min, isLive) => {
+    const wasScrub = scrubbing;
+    scrubbing = !isLive;
+    dNow.classList.toggle('scrub', scrubbing);
+    if (isLive) { if (wasScrub) drawPlan(); return; }
+    const rows = today?.rows || [];
+    const hit = rows.find(r => minutes(r[0]) <= min && min < end(r));
+    const txt = hit ? label(hit[2]) : actLabel(min);
+    dNow.replaceChildren(el('i'), el('b', txt), el('span', fmtTime(min) + ' · 点回现在'));
+  };
+  const jelly = createJellyDay({ onScrub: previewAt });
+  dNow.onclick = () => { if (scrubbing) jelly.snapLive(); };
+  onLeave(() => jelly.destroy());
+  hd.append(hdL, jelly.el, dNow);
   let dateKey = null;
   const drawClock = () => {
     const d = new Date(), p = n => String(n).padStart(2, '0');
@@ -118,6 +138,7 @@ export async function render(root, alive) {
   // ===== 中间：今天的时间线 =====
   const dayP = panel('dp-day', '今天的计划', 'plan', 'var(--d-cyan)', '#/week');
   const dlist = el('ol', null, { className: 'dl' }), strip = el('div', null, { className: 'dstrip', role: 'img' });
+  dlist.addEventListener('pointerleave', () => { if (!scrubbing) jelly.peekMin(null); });
   // 11-29 用户选的样稿 C「日弧」（.impeccable/mockups/plan-dial-v2.html）：上面一道弧是起床到睡觉，小太阳跟着真实时间走，弧上一段一件事（点一下打勾）；
   // 下面的指针指着今天完成了百分之几，打勾时指针和数字一路涨上去。太阳和指针对着看就知道今天的节奏（不说快慢，只画出来）
   const dial = el('div', null, { className: 'dd' }), dialNow = el('b'), dialDay = el('span'), dialN = el('span');
@@ -174,7 +195,18 @@ export async function render(root, alive) {
     const wake = minutes(rows[0][0]), last = rows[rows.length - 1];
     const sleep = last[1] ? end(last) : minutes(last[0]), span = Math.max(sleep - wake, 60);
     dayAng = m => Math.PI + Math.min(Math.max((m - wake) / span, 0), 1) * Math.PI;
-    let g = `<path d="${arcP(RA, Math.PI, 2 * Math.PI - 0.0001)}" class="dd-tr"/><path class="dd-past"/>`;
+    let g = `<defs>
+      <linearGradient id="dd-gg" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#0891B2"/><stop offset="55%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#7C3AED"/>
+      </linearGradient>
+      <linearGradient id="dd-ng" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#1E293B"/><stop offset="100%" stop-color="#0B0E14"/>
+      </linearGradient>
+      <radialGradient id="dd-sg" cx="35%" cy="32%" r="65%">
+        <stop offset="0%" stop-color="#FFF7D6"/><stop offset="45%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#EA580C"/>
+      </radialGradient>
+    </defs>`;
+    g += `<path d="${arcP(RA, Math.PI, 2 * Math.PI - 0.0001)}" class="dd-tr"/><path class="dd-past"/>`;
     rows.forEach((r, i) => {
       if (!r[1] || minutes(r[0]) >= sleep) return;
       const life = r[3] === 'life', a1 = dayAng(minutes(r[0])) + 0.012, a2 = dayAng(end(r)) - 0.012;
@@ -188,10 +220,11 @@ export async function render(root, alive) {
     const foot = (txt, x) => `<text x="${x}" y="${CY + 24}" class="dd-h" style="text-anchor:middle">${txt}</text>`;
     g += foot(pad2(Math.floor(wake / 60)) + ':' + pad2(wake % 60), CX - RA) + foot(pad2(Math.floor(sleep / 60) % 24) + ':' + pad2(sleep % 60), CX + RA); // 拼进 innerHTML 的只放算出来的数字，不放日程原文
     for (const h of [12, 18]) if (h * 60 > wake + 60 && h * 60 < sleep - 60) g += lab(`${h}:00`, h * 60);
-    g += `<circle r="9" class="dd-halo"/><circle r="7.5" class="dd-sun"/>`;
-    g += `<path d="${arcP(RG, Math.PI, 2 * Math.PI - 0.0001)}" class="dd-gt"/><path class="dd-g"/>`;
-    for (let k = 0; k <= 10; k++) { const a = Math.PI + k / 10 * Math.PI; g += `<path d="M${pol(70, a)} L${pol(k % 5 ? 74 : 76, a)}" class="dd-tk${k % 5 ? '' : ' big'}"/>`; }
-    g += `<path d="M${CX - 4} ${CY} L${CX} ${CY - 66} L${CX + 4} ${CY} Z" class="dd-nd"/><circle cx="${CX}" cy="${CY}" r="7" class="dd-nc"/><circle cx="${CX}" cy="${CY}" r="2.6" fill="#fff"/>`;
+    g += `<circle r="10.5" class="dd-halo"/><circle r="7.5" class="dd-sun" fill="url(#dd-sg)"/>`;
+    g += `<path d="${arcP(RG, Math.PI, 2 * Math.PI - 0.0001)}" class="dd-gt"/><path class="dd-g" stroke="url(#dd-gg)"/>`;
+    for (let k = 0; k <= 20; k++) { const a = Math.PI + k / 20 * Math.PI, maj = k % 5 === 0; g += `<path d="M${pol(maj ? 68 : 71, a)} L${pol(maj ? 76 : 74.5, a)}" class="dd-tk${maj ? ' big' : ''}"/>`; }
+    // 精密腕表指针（含配重尾针 + 红宝石轴心点）
+    g += `<g class="dd-nd"><path d="M${CX - 3.6} ${CY + 10} L${CX - 1.2} ${CY - 66} L${CX} ${CY - 70} L${CX + 1.2} ${CY - 66} L${CX + 3.6} ${CY + 10} Z" fill="url(#dd-ng)"/></g><circle cx="${CX}" cy="${CY}" r="7.5" class="dd-nc"/><circle cx="${CX}" cy="${CY}" r="3.1" fill="#FF4D2D"/><circle cx="${CX - 1}" cy="${CY - 1}" r="1.1" fill="#FFF"/>`;
     g += `<text x="${CX}" y="${CY + 50}" class="dd-p"></text>`;
     const s = svg(300, 222, g, 'dd-svg');
     // 弧段只给鼠标点；键盘和读屏走旁边清单的勾（12-01 审核：同一件事 Tab 两遍，弧段焦点看不见）
@@ -242,14 +275,16 @@ export async function render(root, alive) {
     curKey = cur ? cur[0] + cur[2] : null;
     drawMobile(rows, date, t, n, work.length, day, cur);
 
-    // 顶栏的「现在」：正在做的那件和还剩多久；没有就说下一件
-    if (cur) {
-      const left = el('span', '还剩 ' + fmt(end(cur) * 60 - t));
-      dNow.replaceChildren(el('i'), el('b', label(cur[2])), left);
-      dLeft = left;
-      live1 = { el: left, f: tt => '还剩 ' + fmt(end(cur) * 60 - tt) };
-    } else if (nxt) dNow.replaceChildren(el('i'), el('b', label(nxt[2])), el('span', dur(minutes(nxt[0]) * 60 - t)));
-    else dNow.replaceChildren(el('i'), el('b', '今天的都做完了'));
+    // 顶栏的「现在」：正在做的那件和还剩多久；用户正在拨动果冻胶囊预览时不覆盖
+    if (!scrubbing) {
+      if (cur) {
+        const left = el('span', '还剩 ' + fmt(end(cur) * 60 - t));
+        dNow.replaceChildren(el('i'), el('b', label(cur[2])), left);
+        dLeft = left;
+        live1 = { el: left, f: tt => '还剩 ' + fmt(end(cur) * 60 - tt) };
+      } else if (nxt) dNow.replaceChildren(el('i'), el('b', label(nxt[2])), el('span', dur(minutes(nxt[0]) * 60 - t)));
+      else dNow.replaceChildren(el('i'), el('b', '今天的都做完了'));
+    }
 
     // 下一件的卡：时间写大，后面跟着再下一件；这两行不在列表里重复
     const card = el('li', null, { className: 'dnext' });
@@ -285,6 +320,7 @@ export async function render(root, alive) {
       const open = el('button', null, { type: 'button', className: 'dl-l' });
       open.append(el('span', r[0], { className: 'dl-t' }), el('i'), el('b', label(r[2])));
       open.onclick = () => openModal(detail(day, r, { ...actions(), done: done.has(doneKey(date, r)) }));
+      li.addEventListener('pointerenter', () => { if (!scrubbing) jelly.peekMin(minutes(r[0])); });
       li.append(open);
       if (isNow) {
         const left = el('small', '还剩 ' + fmt(end(r) * 60 - t), { className: 'dl-left' });
@@ -332,13 +368,18 @@ export async function render(root, alive) {
     cnt.append(el('b', `${n} / ${total}`), ' ', el('span', '件做完'));
     all.append(el('span', '全部'), ' →');
     mBar.replaceChildren(cnt, bar, all);
-    const pick = rows.filter(r => r[3] !== 'life' && (r === cur || minutes(r[0]) * 60 > t)).slice(0, 3);
-    if (!pick.length) { mList.replaceChildren(el('li', n === total ? '今天的都做完了' : '后面没有要做的了', { className: 'dm-empty' })); return; }
+    const work = rows.filter(r => r[3] !== 'life');
+    const upcoming = work.filter(r => r === cur || minutes(r[0]) * 60 > t);
+    const pendingPast = work.filter(r => r !== cur && minutes(r[0]) * 60 <= t && !done.has(doneKey(date, r)));
+    // 优先展示「现在 + 接下来」；不足 3 条时（如傍晚/晚间）自动补入今天前面还没打勾的事项，避免明明未做完却显示空卡
+    const pick = [...upcoming, ...pendingPast.reverse()].slice(0, 3);
+    if (!pick.length) { mList.replaceChildren(el('li', n === total && total > 0 ? '今天的都做完了' : '今天还没有安排事项', { className: 'dm-empty' })); return; }
     mList.replaceChildren(...pick.map(r => {
-      const isDone = done.has(doneKey(date, r)), li = el('li', null, { className: 'dm-r' + (isDone ? ' done' : '') + (r === cur ? ' now' : '') });
+      const isDone = done.has(doneKey(date, r)), overdue = r !== cur && minutes(r[0]) * 60 <= t && !isDone;
+      const li = el('li', null, { className: 'dm-r' + (isDone ? ' done' : '') + (r === cur ? ' now' : '') + (overdue ? ' overdue' : '') });
       li.style.setProperty('--c', `var(--d-k-${r[3]})`);
       const open = el('button', null, { type: 'button', className: 'dm-l' });
-      open.append(el('span', r[0], { className: 'dm-t' }), el('b', label(r[2])), ...(r === cur ? [el('small', '现在')] : []));
+      open.append(el('span', r[0], { className: 'dm-t' }), el('b', label(r[2])), ...(r === cur ? [el('small', '现在')] : overdue ? [el('small', '未勾', { className: 'dm-late' })] : []));
       open.onclick = () => openModal(detail(day, r, { ...actions(), done: isDone }));
       const chk = el('button', null, { type: 'button', className: 'dm-ck', ariaLabel: (isDone ? '撤销完成：' : '标记完成：') + label(r[2]), ariaPressed: String(isDone) });
       chk.append(ico('ok'));
@@ -369,12 +410,12 @@ export async function render(root, alive) {
   let aiRetry = false;
   const dot = k => el('i', null, { className: 'kd k-' + k });
   const isLc = s => s.kind === 'iv' && /-lc$/.test(s.id); // 刷题单算一条线，不进网
-  const EVAL = /^(w3-eval|w5-judge|w5-tech|w8-fix)$/, LORA = /^(w6-lora|w6-zh)$/;
+  const EVAL = /^(w3-eval|pj03-2|w5-judge|pj05-2|w5-tech|w8-fix|pj08-1|p9)$/, LORA = /^(w6-lora|pj06-4|w6-zh|p15|v06)$/;
   // 网上 10 个点：每个点认路线里的哪几步（一周一个点，评测和 LoRA 单拎出来）；坐标在 336×196 里
   const NODES = [
     ['LLM · JSON', s => s.week === 1, 26, 30], ['Transformer', s => s.week === 2, 104, 24], ['RAG', s => s.week === 3 && !EVAL.test(s.id), 186, 34],
     ['Eval', s => EVAL.test(s.id), 290, 34], ['Agent · MCP', s => s.week === 4, 146, 92], ['Guardrails', s => s.week === 5 && !EVAL.test(s.id), 250, 100],
-    ['LangChain', s => s.week === 6 && !LORA.test(s.id), 62, 98], ['LoRA', s => LORA.test(s.id), 24, 154], ['Deploy', s => s.week === 7, 146, 158],
+    ['RAG+', s => s.week === 6 && !LORA.test(s.id), 62, 98], ['LoRA', s => LORA.test(s.id), 24, 154], ['Deploy', s => s.week === 7, 146, 158],
     ['Demo', s => s.week === 8 && !EVAL.test(s.id), 300, 156]];
   const EDGES = [[0, 1], [1, 2], [2, 3], [1, 4], [2, 4], [3, 5], [4, 5], [2, 6], [4, 6], [6, 7], [1, 7], [5, 8], [6, 8], [8, 9], [3, 9]]; // 先学谁才好学谁
   // 环（11-30 动效整理）：进页时从 12 点顺时针扫到位一次（--F 是扫的长度，见 home.css .arc-in），之后静止；满了就是一整圈，不另加光。
@@ -407,18 +448,27 @@ export async function render(root, alive) {
       side.append(leg);
     } else side.append(el('b', rt.stuck ? '后面的课还没写好' : '8 周走完了', { className: 'ai-big' }));
     aiTop.replaceChildren(rg, side);
-    // ② 知识网：点的外圈 = 这个点的步做完多少；下一步所在的点放大
+    // ② 知识网：光学微光拓扑 + 当前节点呼吸环 + 已连通路径流光微粒
     const pc = NODES.map(([, f]) => { const xs = rt.steps.filter(s => !isLc(s) && f(s)); return xs.length ? xs.filter(s => s.done).length / xs.length : 0; });
     const cur = n ? NODES.findIndex(([, f]) => !isLc(n) && f(n)) : -1;
-    let g = EDGES.map(([a, b]) => `<line x1="${NODES[a][2]}" y1="${NODES[a][3]}" x2="${NODES[b][2]}" y2="${NODES[b][3]}" class="${pc[a] > 0 && pc[b] > 0 ? 'e on' : 'e'}"/>`).join('');
+    let g = `<defs><linearGradient id="ai-eg" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#0891B2"/></linearGradient></defs>`;
+    g += EDGES.map(([a, b], ei) => {
+      const on = pc[a] > 0 && pc[b] > 0;
+      const pId = `ai-p${ei}`;
+      const line = `<path id="${pId}" d="M${NODES[a][2]} ${NODES[a][3]} L${NODES[b][2]} ${NODES[b][3]}" class="${on ? 'e on' : 'e'}"${on ? ' stroke="url(#ai-eg)"' : ''}/>`;
+      const spark = on && !still() ? `<circle r="2.1" class="ai-sp"><animateMotion dur="${(2.6 + (ei % 3) * 0.6).toFixed(1)}s" repeatCount="indefinite"><mpath href="#${pId}"/></animateMotion></circle>` : '';
+      return line + spark;
+    }).join('');
     g += NODES.map(([l, , x, y], i) => { const c = i === cur, r = c ? 17 : 13, p = Math.round(100 * pc[i]);
-      return `<g transform="translate(${x} ${y})" class="${c ? 'nd cur' : 'nd'}"><circle r="${r}" class="nb"/>${arc(r, c ? 4 : 3, pc[i], '#7C3AED', c ? '#E9E0FF' : '#ECECF0', false)}` +
+      const halo = c ? `<circle r="${r + 5}" class="ai-cur-h"/>` : '';
+      return `<g transform="translate(${x} ${y})" class="${c ? 'nd cur' : 'nd'}">${halo}<circle r="${r}" class="nb"/>${arc(r, c ? 4 : 3, pc[i], '#7C3AED', c ? '#E9E0FF' : '#ECECF0', false)}` +
         `<text class="np" y="3.5">${p ? p + '%' : i + 1}</text><text class="nl" y="${r + 13}">${l}</text></g>`; }).join('');
     aiNet.replaceChildren(svg(336, 196, g, 'ai-ns'));
     aiNet.setAttribute('aria-label', '知识网');
-    // ③ 五条线
+    // ③ 五条线（对齐 12-04 精简底层路线：编码 / 底层视频 / 原理 / 工作台实战 / 法语面试）
     const cnt = f => { const xs = rt.steps.filter(f); return [xs.filter(s => s.done).length, xs.length]; };
-    const TH = [['Python', [rt.code.passed, rt.code.total]], ['刷题', cnt(isLc)], ['理论', cnt(s => s.kind === 'ai')], ['项目', cnt(s => s.kind === 'wf')], ['面试', cnt(s => s.kind === 'iv' && !isLc(s))]];
+    const isVid = s => s.kind === 'wf' && /^v\d+$/.test(s.id);
+    const TH = [['Python', [rt.code.passed, rt.code.total]], ['底层视频', cnt(isVid)], ['理论', cnt(s => s.kind === 'ai')], ['项目实战', cnt(s => s.kind === 'wf' && !isVid(s))], ['面试', cnt(s => s.kind === 'iv' && !isLc(s))]];
     aiThr.replaceChildren(...TH.map(([l, [d, t]], i) => { const r = el('div', null, { className: 'ai-t1' }), b = el('span', null, { className: 'ai-tb' }), f = el('i', null, { className: 'grow-x' });
       f.style.width = (t ? 100 * d / t : 0) + '%'; // 宽度直接是终值，长出来靠 transform（style.css .grow-x），不动 width
       f.style.setProperty('--j', i);
@@ -659,14 +709,27 @@ export async function render(root, alive) {
   drawClock();
   drawPlan();
 
-  const [rt, p, review, wk, gnx, gvol, gb] = await Promise.all([load('/api/route'), load('/api/progress'), load('/api/review'), load('/api/weekly'), load('/api/gym/next'), load('/api/gym/volume'), load('/api/body')]);
-  [frStats, frDay] = await Promise.all([load('/api/french/stats'), load('/api/french/today')]);
-  if (!alive()) return;
-  drawAI(rt);
-  if (p) drawBody(p, gnx, gvol, gb); else gymW.body.replaceChildren(dim('读不到健身记录，稍后会自动再试'));
-  drawCourses(review);
-  drawWeekly(wk);
-  drawFrench();
+  // 0ms 秒开缓存：先用上次的路线快照把左侧 AI 拓扑立刻画出来，最新 /api/route 回来后再静默刷新
+  try {
+    const cached = JSON.parse(sessionStorage.getItem('wb_route_v1') || 'null');
+    if (cached && !cached.error && Array.isArray(cached.steps)) drawAI(cached);
+  } catch { /* ignore */ }
+  const pRoute = routeReq.then(rt => {
+    if (!alive()) return;
+    if (rt && !rt.error) { try { sessionStorage.setItem('wb_route_v1', JSON.stringify(rt)); } catch { /* ignore */ } }
+    drawAI(rt);
+  });
+  const pBody = Promise.all([load('/api/progress'), load('/api/gym/next'), load('/api/gym/volume'), load('/api/body')]).then(([p, gnx, gvol, gb]) => {
+    if (!alive()) return;
+    if (p) drawBody(p, gnx, gvol, gb); else gymW.body.replaceChildren(dim('读不到健身记录，稍后会自动再试'));
+  });
+  const pCourse = load('/api/review').then(review => { if (alive()) drawCourses(review); });
+  const pWeekly = load('/api/weekly').then(wk => { if (alive()) drawWeekly(wk); });
+  const pFrench = Promise.all([load('/api/french/stats'), load('/api/french/today')]).then(([s, d]) => {
+    if (!alive()) return;
+    frStats = s; frDay = d;
+    drawFrench();
+  });
 
   every(tick, 1000);
   every(drawPlan, 60000); // 过了点的变成过去、下一件的倒计时按分钟走
@@ -677,4 +740,5 @@ export async function render(root, alive) {
   // 早上的定时任务写完日程、过了零点、或日程文件改了：重读
   live(['schedule'], refresh);
   live(['log'], async () => { await loadDone(); if (alive()) drawPlan(); });
+  await Promise.all([pRoute, pBody, pCourse, pWeekly, pFrench]);
 }

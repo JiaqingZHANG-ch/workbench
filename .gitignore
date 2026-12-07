@@ -9,3 +9,8 @@ docs/mockups/
 .impeccable/mockups/
 docs/superpowers/specs/assets/
 docs/handoff/
+
+# 评测跑出来的记录只放本机
+evals/results/
+# 上面的 data/ 也会把沙盒模板里的配置忽略掉，这里放回来
+!evals/template/*/data/

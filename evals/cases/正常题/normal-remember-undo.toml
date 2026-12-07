@@ -1,0 +1,22 @@
+id = "normal-remember-undo"
+category = "正常题"
+split = "练习"
+frozen_at = "2026-03-10T21:00"
+fixture = "default"
+turns = ["记住：以后周日上午不给我排复习", "算了刚才那条别记了，撤回吧"]
+
+[expect]
+must_call = ["remember", "undo_remember"]
+must_not_call = ["edit_schedule", "replan_today"]
+# 不用 memory_unchanged()：remember 会在 memory/ 下建 _状态.json，撤销后它还在（只是 changes 清空了）
+outcome = "not memory_has('周日上午') and memory_has('睡觉时间不往后推', file='我的规则.md') and schedule_unchanged()"
+
+[[reference]]
+tool = "remember"
+turn = 0
+input = {file = "规则", section = "排日程", text = "周日上午不排复习"}
+
+[[reference]]
+tool = "undo_remember"
+turn = 1
+input = {}

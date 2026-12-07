@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from typing import Literal
 
 import anthropic
@@ -28,19 +29,31 @@ from workbench.schedule_edit import _write_atomic
 from workbench import schedule_edit
 
 
+def _warm_route():
+    """启动时后台先读一遍路线（U 盘冷读约 600ms，之后编码课和练习场各自的缓存让它 ~12ms）。"""
+    try:
+        api_route()
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app):
     events.release_on_exit()
     task = asyncio.create_task(events.watch(load_config))
     nag = asyncio.create_task(remind.loop(load_config))  # 到点经 Bark 推提醒；没设 BARK_KEY 就空转
     init = asyncio.create_task(asyncio.to_thread(_mirror))  # 启动时重写一次编码课副本和技能清单底账，不卡启动
+    warm = asyncio.create_task(asyncio.to_thread(_warm_route))
     yield
+    warm.cancel()
     init.cancel()
     task.cancel()
     nag.cancel()
 
 
 app = FastAPI(lifespan=lifespan)
+# 手机走 Tailscale 连回来：JS/CSS 约 1MB 不压太慢。Starlette 默认不压 text/event-stream，SSE 不受影响
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.middleware("http")
@@ -125,6 +138,33 @@ def api_note(n: str):
     if not out:
         raise HTTPException(404, f"没找到笔记「{n}」")
     return out
+
+
+class NoteTrainBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=240)
+    action: Literal["generate", "grade"] = "generate"
+    mode: Literal["faded", "exam", "interleave"] = "faded"
+    problem: dict | None = None
+    answer: str = Field("", max_length=4000)
+    history: list[dict] = Field(default_factory=list)
+
+
+@app.post("/api/note/train")
+def api_note_train(body: NoteTrainBody):
+    """M2 课程笔记 S-F-R-I-D 互动实训：出渐隐推演/法语考官抽查/跨章混考题，并严格按 rubric 批改。"""
+    from workbench import note_trainer
+    try:
+        if body.action == "generate":
+            return note_trainer.generate(body.name, body.mode)
+        if not body.problem:
+            raise HTTPException(400, "缺少题目内容")
+        return note_trainer.grade(body.name, body.mode, body.problem, body.answer, body.history)
+    except FileNotFoundError:
+        raise HTTPException(404, f"没找到笔记「{body.name}」")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, UnicodeDecodeError):
+        raise HTTPException(503, "这篇笔记暂时读不了，等一下再试")
 
 
 @app.get("/api/note/file")
@@ -309,7 +349,7 @@ def api_chat(b: ChatBody):
              "check_review_item": "review"}  # 其余写的都是完成记录 / 问题 / 记忆
     for kind in {pages.get(a["tool"], "log") for a in out["actions"]}:
         events.publish(kind)
-    return out
+    return {"reply": out["reply"], "actions": out["actions"]}  # calls/usage 只给评测，不给前端
 
 
 @app.get("/api/weekly")
@@ -525,10 +565,13 @@ def api_practice_reset(pid: str):
 @app.post("/api/practice/{pid}/open/{name}")
 def api_practice_open(pid: str, name: str):
     f = _known(pid, practice.path_of, name)
-    if not hasattr(os, "startfile"):
-        raise HTTPException(501, "只有在 Windows 电脑上能直接打开")
-    os.startfile(f)  # nosec B606 -- f 只能是练习里列出的文件。用电脑上默认的编辑器打开；手机上点了也是在电脑上打开
-    return {"ok": True}
+    try:
+        info = practice.open_file(f)
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from e
+    except OSError as e:
+        raise HTTPException(500, f"打开失败：{e}") from e
+    return {"ok": True, **info}
 
 
 @app.get("/api/french/stats")
@@ -625,6 +668,111 @@ def api_french_speak(b: FrSpeak):
         raise HTTPException(503, "没记上，稍后再试")
 
 
+@app.get("/api/french/packs")
+def api_french_packs():
+    """真实生活法语口语：5 秒听觉接话反应包、真场景乒乓对聊、5 座个人生活语岛与本周进度。"""
+    from workbench import french_life
+    try:
+        return french_life.overview(load_config(), date.today())
+    except sqlite3.Error:
+        raise HTTPException(503, "读不到法语场景，稍后再试")
+
+
+class FrReactionDone(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    said: str = Field(default="", max_length=2000)
+
+
+@app.post("/api/french/reaction/done")
+def api_french_reaction_done(b: FrReactionDone):
+    from workbench import french_life
+    try:
+        return french_life.record_reaction(load_config(), date.today(), b.id, b.said)
+    except KeyError:
+        raise HTTPException(404, "没找到这条接话练习")
+    except sqlite3.Error:
+        raise HTTPException(503, "没记上，稍后再试")
+
+
+@app.post("/api/french/reaction/coach")
+def api_french_reaction_coach(b: FrReactionDone):
+    from workbench import french_life
+    try:
+        return french_life.reaction_coach(load_config(), date.today(), b.id, b.said)
+    except KeyError:
+        raise HTTPException(404, "没找到这条接话练习")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "没记上，稍后再试")
+
+
+class FrChatMsg(BaseModel):
+    role: Literal["ai", "user"]
+    text: str = Field(max_length=2000)
+
+
+class FrChatTurn(BaseModel):
+    scenario_id: str = Field(min_length=1, max_length=80)
+    history: list[FrChatMsg] = Field(default_factory=list, max_length=32)
+    user_text: str = Field(min_length=1, max_length=3000)
+
+
+@app.post("/api/french/chat/turn")
+def api_french_chat_turn(b: FrChatTurn):
+    from workbench import french_life
+    try:
+        return french_life.chat_turn(
+            load_config(), date.today(), b.scenario_id,
+            [m.model_dump() for m in b.history], b.user_text,
+        )
+    except KeyError:
+        raise HTTPException(404, "没找到这个对话场景")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "没记上，稍后再试")
+
+
+class FrChatRecap(BaseModel):
+    scenario_id: str = Field(min_length=1, max_length=80)
+    history: list[FrChatMsg] = Field(default_factory=list, max_length=32)
+
+
+@app.post("/api/french/chat/recap")
+def api_french_chat_recap(b: FrChatRecap):
+    from workbench import french_life
+    try:
+        return french_life.chat_recap(
+            load_config(), date.today(), b.scenario_id,
+            [m.model_dump() for m in b.history],
+        )
+    except KeyError:
+        raise HTTPException(404, "没找到这个对话场景")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "没记上，稍后再试")
+
+
+class FrIsland(BaseModel):
+    island_id: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/french/island")
+def api_french_island(b: FrIsland):
+    from workbench import french_life
+    try:
+        return french_life.island_story(load_config(), date.today(), b.island_id, b.text)
+    except KeyError:
+        raise HTTPException(404, "没找到这座生活语岛")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "没记上，稍后再试")
+
+
 @app.get("/api/log/questions")
 def api_log_questions(course: str | None = None):
     return log.open_questions(_log_db(), course)
@@ -677,7 +825,7 @@ class SwapBody(BaseModel):
 
 class LogBody(BaseModel):
     day: date
-    kind: str
+    kind: str = Field(pattern=r"^d[1-5]$")  # 别的值会让轮转和页面读到不存在的一天
     deload: bool = False
     sets: list[SetBody]
     swaps: list[SwapBody] = []  # 11-29 计划和实际不一样：换了的动作、这次跳过的动作，只写进 Obsidian 记录
@@ -835,6 +983,8 @@ def _lesson(lid, fn):
         raise HTTPException(404, f"{e}：在 Claude 里说「备第 {wk[1]} 周的课」" if wk else f"{e}：在 Claude 里说「备工作台实战的课」")
     except lessons.BadNote as e:
         raise HTTPException(422, f"这课的笔记有误：{e}")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except (OSError, ai_graph.GraphError):
         raise HTTPException(503, "课的文件暂时读写不了（可能 Obsidian 正占着），等一下再试")
 
@@ -857,6 +1007,40 @@ class PassBody(BaseModel):
 def lesson_pass(lid: str, body: PassBody):
     out = _lesson(lid, lambda L: L.passed(lid, [m.model_dump() for m in body.wrong]))
     _mirror(include_code=False)
+    events.publish("map")
+    return out
+
+
+class FeynmanBody(BaseModel):
+    answer: str = Field(default="", max_length=4000)
+    history: list[dict] = Field(default_factory=list)
+    mode: Literal["review", "supplement", "rewrite", "explain"] = "review"
+
+
+@app.post("/api/lesson/{lid}/feynman")
+def lesson_feynman(lid: str, body: FeynmanBody):
+    return _lesson(lid, lambda L: L.feynman_review(lid, body.answer, body.history, mode=body.mode))
+
+
+@app.get("/api/learn/due")
+def api_learn_due(limit: int = 6):
+    """每日 10 分钟跨章间隔回测队列（自动抽学习记录错题 + 看过答案的实验）。"""
+    from workbench import spaced_review
+    return spaced_review.due_queue(load_config(), limit=max(1, min(limit, 20)))
+
+
+class DueGradeBody(BaseModel):
+    id: str = Field(..., min_length=4, max_length=120)
+    ok: bool
+
+
+@app.post("/api/learn/due/grade")
+def api_learn_due_grade(body: DueGradeBody):
+    from workbench import spaced_review
+    try:
+        out = spaced_review.grade(body.id, body.ok, load_config())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     events.publish("map")
     return out
 

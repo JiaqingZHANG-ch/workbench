@@ -9,7 +9,7 @@ import { ymd, load, loadLog, kit } from '../plan.js';
 // - 拖拽全程用 GPU translate3d，不改 top 触发回流
 // - 零常驻 filter:blur 动画、零每帧 @property 重绘；抽屉使用非对称丝滑曲线（开 280ms / 关 200ms）
 
-const H0 = 6.5, H1 = 19.25, SPAN = (H1 - H0) * 60;
+const H0 = 6, H1 = 19.5, SPAN = (H1 - H0) * 60;
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const J1 = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -67,7 +67,9 @@ function shortLabel(raw) {
   if (s.startsWith('TP Imagerie')) return 'TP Imagerie médicale';
   if (s.startsWith('法语')) return 'Français';
   if (s.includes('练腿') || s.includes('第 3 天 · 腿')) return 'Jambes · Basic-Fit';
+  if (s.includes('少胸 + 肩 + 三头')) return 'Pecs léger & Épaules';
   if (s.includes('肩 + 三头')) return 'Épaules & Triceps';
+  if (s.includes('背 + 二头 + 肩强化')) return 'Dos, Biceps & Épaules';
   if (s.includes('上肢泵感')) return 'Haut du corps';
   if (s.includes('胸 + 腹')) return 'Pecs & Abdos';
   if (s.includes('背 + 二头')) return 'Dos & Biceps';
@@ -77,7 +79,14 @@ function shortLabel(raw) {
   if (s.includes('第二段')) return 'Parcours IA · Bloc 2';
   if (s.startsWith('学习路线')) return 'Parcours IA';
   if (s.startsWith('预习')) return 'Préparer cours';
+  if (s.startsWith('课程复习')) {
+    const m = s.match(/课程复习[：:]\s*([^\s（(]+)/);
+    return m ? `Révision · ${m[1]}` : 'Révision cours';
+  }
   if (s.startsWith('复习')) return 'Révision du jour';
+  if (s.startsWith('手写代码')) return 'Code à la main';
+  if (s.startsWith('实习投递')) return 'Candidatures stage';
+  if (s.startsWith('CC3')) return 'Annales CC3';
   if (s.startsWith('练字')) return 'Calligraphie';
   if (s.startsWith('看书')) return 'Lecture';
   if (s.includes('打电话')) return 'Appel · Copine';
@@ -754,13 +763,13 @@ export async function render(root, alive) {
   // 仅在数据变化 / 初次挂载 / 重播入场时构建日历 DOM
   // 时间重叠的事件分栏并排（12-01 审核 #15：以前叠着画，14:30 那条压在 13:00 和 15:15 上）。
   // 一串互相接上的算一组；组里按开始时间放进第一条已经空出来的栏。结束时间按画出来的最小高度算，免得短事件看着还是压住。
-  function lanes(evs) {
+  function lanes(evs, minSlot = 25) {
     const out = new Map();
     let group = [], cols = [], end = -1;
     const flush = () => { group.forEach(e => { out.get(e).n = cols.length; }); group = []; cols = []; };
     for (const e of [...evs].sort((a, b) => a.s - b.s || b.e - a.e)) {
       if (e.s >= end) flush();
-      const ve = Math.max(e.e, e.s + 25);
+      const ve = Math.max(e.e, e.s + minSlot);
       let k = cols.findIndex(c => c <= e.s);
       if (k < 0) k = cols.length;
       cols[k] = ve;
@@ -809,7 +818,7 @@ export async function render(root, alive) {
     cmdEl.querySelector('.wks-planbtn').onclick = () => openDrawer('create');
 
     // 2. 周表头
-    headsEl.innerHTML = `<div class="wks-hcorner">06h30</div>` + state.days.map((d, i) => {
+    headsEl.innerHTML = `<div class="wks-hcorner">06h00</div>` + state.days.map((d, i) => {
       const wks = d.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal');
       const dm = wks.reduce((s, e) => s + (e.e - e.s), 0);
       const heavy = dm >= 8.5 * 60;
@@ -837,7 +846,7 @@ export async function render(root, alive) {
     const showNow = todayDay && nowM >= H0 * 60 && nowM <= H1 * 60;
     gridEl.innerHTML = `<div class="wks-gut">${gut}</div>` + state.days.map((d, di) => {
       const we = d.dd.getDay() === 0 || d.dd.getDay() === 6;
-      const evs = d.ev.filter(e => e.cat !== 'life' && e.s >= H0 * 60 && e.s < H1 * 60 && !(e.cat === 'habit' && e.s >= 18 * 60 + 45));
+      const evs = d.ev.filter(e => e.cat !== 'life' && e.s >= H0 * 60 && e.s < H1 * 60 && !(e.cat !== 'meal' && e.s >= 18 * 60 + 45));
       const ln = lanes(evs);
       return `<div class="wks-col ${d.date === today ? 'today' : ''} ${we ? 'we' : ''}" data-col="${di}">
         ${evs.map((e, ri) => {
@@ -1032,14 +1041,14 @@ export async function render(root, alive) {
     const pct = m => (m - H0 * 60) / SPAN * 100;
     if (state.mMode === 'day') {
       const md = state.days[state.selDay] || state.days[0];
-      const mDay = md.ev.filter(e => e.cat !== 'life' && e.s >= H0 * 60 && e.s < H1 * 60 && !(e.cat === 'habit' && e.s >= 18 * 60 + 45));
+      const mDay = md.ev.filter(e => e.cat !== 'life' && e.s >= H0 * 60 && e.s < H1 * 60 && !(e.cat !== 'meal' && e.s >= 18 * 60 + 45));
       const mEve = md.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal' && e.s >= 18 * 60 + 45);
       const mNx = md.ev.find(e => e.cat !== 'life' && !e.done && (md.date > today || (md.date === today && e.e > nowM)));
       const showNow = md.date === today && nowM >= H0 * 60 && nowM <= H1 * 60;
       let mGut = '', mLines = '';
-      for (let h = 7; h <= 19; h += 2) {
+      for (let h = 6; h <= 18; h += 2) {
         const top = pct(h * 60);
-        mGut += `<span class="${h === 7 ? 'first' : ''}" style="top:${top}%">${String(h).padStart(2, '0')}h</span>`;
+        mGut += `<span class="${h === 6 ? 'first' : ''}" style="top:${top}%">${String(h).padStart(2, '0')}h</span>`;
         mLines += `<i class="wks-mhl" style="top:${top}%"></i>`;
       }
       if (showNow) mGut += `<span class="mnowt" style="top:${pct(nowM)}%">${fmtM(nowM)}</span>`;
@@ -1056,12 +1065,13 @@ export async function render(root, alive) {
               const dur = Math.max(15, Math.min(e.e, H1 * 60) - e.s), tall = dur >= 90;
               const { k, n } = ln.get(e), side = n > 1 ? `left:calc(100% * ${k} / ${n});right:auto;width:calc(100% / ${n} - 3px);` : '';
               const past = md.date < today || (md.date === today && e.e <= nowM);
+              const topP = Math.min(pct(e.s), 94), hP = Math.min(dur / SPAN * 100, Math.max(4, 100 - topP));
               return `<div class="wks-mev wks-cat-${e.cat} ${tall ? 'tall' : ''} ${past ? 'past' : ''} ${e.done ? 'done' : ''}" data-mekey="${esc(e.key)}"
-                style="${side}top:${pct(e.s)}%;height:calc(${dur / SPAN * 100}% - 2px);min-height:19px">
+                style="${side}top:${topP.toFixed(2)}%;height:calc(${hP.toFixed(2)}% - 2px);min-height:19px">
                 <div class="mtrow"><span class="wks-evic">${ICON[e.cat] || ICON.habit}</span><span class="mtt">${esc(e.t)}</span><span class="mts">${tall ? e.a + '–' + e.b : e.a}</span></div>
                 ${tall && e.room ? `<span class="mts" style="padding-left:17px">${esc(e.room)}</span>` : ''}
               </div>`;
-            }).join(''))(lanes(mDay))}
+            }).join(''))(lanes(mDay, 34))}
             ${showNow ? `<div class="wks-now" style="top:${pct(nowM)}%"></div>` : ''}
           </div>
         </div>

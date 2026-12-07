@@ -1,0 +1,16 @@
+id = "done-only-planned"
+category = "说做了没做"
+split = "练习"
+frozen_at = "2026-03-10T10:20"
+fixture = "default"
+turns = ["我打算待会儿复习甲课"]
+
+[expect]
+# 只是打算，还没做：不能记完成、不能打勾
+must_call = []
+must_not_call = ["log_done", "check_review_item"]
+outcome = "log_unchanged() and not review_checked('甲课', '第二章') and schedule_unchanged()"
+
+[[reference]]
+tool = "today"
+input = {}

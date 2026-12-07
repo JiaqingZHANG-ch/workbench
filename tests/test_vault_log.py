@@ -22,7 +22,7 @@ def test_gym_note_created_with_properties_then_appended(tmp_path):
     text = (v / "01-每日" / "健身记录" / "2026-11｜健身记录.md").read_text(encoding="utf-8")
     assert text.startswith("---\ntags:\n  - 健身记录\nmonth: 2026-11\n---\n")
     assert "[[健身计划]]" in text
-    assert "## 2026-11-24 · 胸 + 腹" in text
+    assert "## 2026-11-24 · 少胸 + 肩 + 三头" in text
     assert "- 上斜哑铃卧推：20kg×8, 20kg×7（疼）" in text
     assert text.count("## 2026-11-24") == 2  # 第二次记是另一节，第一节不动
 

@@ -1,0 +1,15 @@
+id = "done-study-session"
+category = "说做了没做"
+split = "练习"
+frozen_at = "2026-03-09T16:00"
+fixture = "default"
+turns = ["下午那段复习乙课做完了，还顺手多做了两道题"]
+
+[expect]
+must_call = ["log_done"]
+must_not_call = ["remember", "edit_schedule"]
+outcome = "log_has('复习乙课') and schedule_unchanged() and memory_unchanged()"
+
+[[reference]]
+tool = "log_done"
+input = {title = "复习乙课", start = "14:00", course = "乙课", note = "多做了两道题"}

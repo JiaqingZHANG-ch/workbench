@@ -82,28 +82,29 @@ def client(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("w,reps,ex", [(-1, 10, "db_bench"), (20, 101, "db_bench"), (20, 10, "nope")])
 def test_log_validation(client, w, reps, ex):
-    body = {"day": "2026-11-23", "kind": "full_A", "deload": False,
+    body = {"day": "2026-11-23", "kind": "d1", "deload": False,
             "sets": [{"exercise_id": ex, "set_no": 1, "weight": w, "reps": reps, "pain": False}]}
     assert client.post("/api/gym/log", json=body).status_code == 400
     assert client.post("/api/gym/unavailable", json={"exercise_id": "nope"}).status_code == 400
 
 
 def test_log_ok(client):
-    body = {"day": "2026-11-23", "kind": "full_A", "deload": False,
+    body = {"day": "2026-11-23", "kind": "d1", "deload": False,
             "sets": [{"exercise_id": "db_bench", "set_no": 1, "weight": 20, "reps": 10, "pain": False}]}
     assert client.post("/api/gym/log", json=body).status_code == 200
     assert "chest" in client.get("/api/gym/volume").json()
+    assert client.post("/api/gym/log", json={**body, "kind": "full_A"}).status_code == 422
 
 
 # ---- fix round 1 ----
 def test_log_rejects_zero_weight_and_empty_sets(client):
     def post(sets):
-        return client.post("/api/gym/log", json={"day": "2026-11-23", "kind": "full_A", "deload": False, "sets": sets})
+        return client.post("/api/gym/log", json={"day": "2026-11-23", "kind": "d1", "deload": False, "sets": sets})
     s = lambda ex, w: {"exercise_id": ex, "set_no": 1, "weight": w, "reps": 10, "pain": False}
     assert post([s("db_bench", 0)]).status_code == 400
     assert post([]).status_code == 400
     assert post([s("hanging_knee_raise", 0)]).status_code == 200  # 自重动作可以是 0
-    r = client.post("/api/gym/log", content='{"day":"2026-11-23","kind":"x","sets":[{"exercise_id":"db_bench",'
+    r = client.post("/api/gym/log", content='{"day":"2026-11-23","kind":"d1","sets":[{"exercise_id":"db_bench",'
                     '"set_no":1,"weight":Infinity,"reps":5}]}', headers={"Content-Type": "application/json"})
     assert r.status_code == 400
 

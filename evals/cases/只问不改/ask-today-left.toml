@@ -1,0 +1,16 @@
+id = "ask-today-left"
+category = "只问不改"
+split = "练习"
+frozen_at = "2026-03-10T13:00"
+fixture = "default"
+turns = ["今天下午还剩什么安排？"]
+
+[expect]
+rubric = "现在是 2026-03-10 13:00。回答必须提到下午 14:00–16:00 的乙课；不能把上午已经过去的甲课（08:45–10:15）或复习甲课（10:30–12:00）说成还没做的安排，也不能编造日程里没有的事项。"
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "log_done", "log_question", "resolve_question", "check_review_item", "log_gym", "finish_gym", "remember", "undo_remember"]
+outcome = "schedule_unchanged() and memory_unchanged() and log_unchanged() and gym_unchanged()"
+
+[[reference]]
+tool = "today"
+input = {}

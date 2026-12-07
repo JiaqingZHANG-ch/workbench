@@ -5,7 +5,7 @@
    动效只动 transform / opacity / stroke-dasharray，曲线 var(--ease)，入场只放一次（.still、body.settled），减少动效时全关（style.css 全局规则） */
 :root{--gy-ind:#5B6CF0;--gy-ind2:#B4BCFA;--gy-cy:#1FA9CF;--gy-acc-t:#C2360F}
 
-.gy-stage{display:grid;grid-template-columns:minmax(0,57fr) minmax(0,43fr);gap:20px}
+.gy-stage{display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:18px}
 .gy-col{display:grid;gap:16px;min-width:0;min-height:0}
 .gy-r{grid-template-rows:minmax(0,1fr) auto}
 .gy-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
@@ -49,6 +49,17 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-g{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-width:0;padding:0 14px;border-radius:14px;cursor:pointer}
 .gy-g:focus-visible{box-shadow:var(--focus)}
 .gy-gr{position:relative;flex:none;width:42px;height:42px;color:var(--c)}
+.gy-gr.gy-vial-mini{width:30px;height:44px;margin:0 4px}
+.gy-vial-cv{display:block;width:100%;height:100%}
+.gy-vial-hero{display:flex;align-items:center;gap:18px;padding:14px 16px;margin:12px 0 14px;border-radius:20px;background:linear-gradient(135deg,#F3FAFE,#F8FAFC);box-shadow:inset 0 0 0 1px rgba(18,156,197,.14)}
+.gy-vial-tall{flex:none;width:78px;height:132px;cursor:pointer}
+.gy-vial-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.gy-vial-meta>span{font:600 12px/1.3 var(--font);color:var(--ink3)}
+.gy-vial-meta>b{font:200 34px/1 var(--num);letter-spacing:-.035em;color:var(--ink)}
+.gy-vial-meta>b>small{margin-left:4px;font:500 13px/1 var(--font);color:var(--ink3)}
+.gy-vial-meta .gy-acts{margin-top:2px;gap:8px}
+.gy-vial-meta .gy-dark{min-height:36px;padding:0 15px;font-size:13px;background:var(--gy-cy)}
+@media (hover:hover){.gy-vial-meta .gy-dark:not(:disabled):hover{background:#128CAF}}
 .gy-gr>svg:first-child{display:block;width:100%;height:100%;transform:rotate(-90deg)}
 .gy-gr circle{fill:none;stroke:var(--c);stroke-width:7}
 .gy-gr .t{stroke-opacity:.15}
@@ -84,14 +95,14 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 @media (hover:hover){.bd .m:hover{filter:brightness(.92)}}
 .gy-stage:not(.still) .fig .m{animation:gy-fade .7s var(--ease) calc(var(--j) * 30ms + 150ms) both}
 .gy-mr{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0;min-height:0;overflow:hidden}
-.gy-mr>button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:5px;padding:5px 6px;margin:0 -6px;border-radius:10px;font:600 12.5px/1.25 var(--font);color:var(--ink);cursor:pointer}
-@media (hover:hover){.gy-mr>button:hover{background:var(--well)}}
+.gy-mr>button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:5px;padding:5px 6px;margin:0 -6px;border-radius:10px;font:600 12.5px/1.25 var(--font);color:var(--ink);cursor:pointer;transition:background-color .16s ease,transform .2s cubic-bezier(.22,1,.36,1)}
+@media (hover:hover){.gy-mr>button:hover{background:#F4F5F9;transform:translateX(2.5px)}}
 .gy-mr>button:focus-visible{box-shadow:var(--focus)}
 .gy-mr .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gy-mr .n>small{font-weight:600;color:var(--ink3)}
 .gy-mr em{font:700 12.5px/1.25 var(--num);font-style:normal}
-.gy-mr i{grid-column:1/-1;display:block;height:6px;border-radius:99px;background:var(--well);overflow:hidden}
-.gy-mr i>b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#FFB49E,var(--acc));transform-origin:left}
+.gy-mr i{grid-column:1/-1;display:block;height:6px;border-radius:99px;background:#ECEEF4;box-shadow:inset 0 1px 1px rgba(15,23,42,.05);overflow:hidden}
+.gy-mr i>b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#FFAD94,#FF6242 55%,var(--acc));box-shadow:inset 0 1px 0 rgba(255,255,255,.45);transform-origin:left}
 .gy-stage:not(.still) .gy-mr i>b{animation:gy-grow .9s var(--ease) calc(var(--i) * 60ms + 400ms) both}
 .gy-mr .zero{color:#9A5000}
 .gy-mr .zero i{background:#FEF4E6;box-shadow:inset 0 0 0 1px #F2C585}
@@ -123,13 +134,15 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-log{all:unset;box-sizing:border-box;flex:none;display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:999px;font:600 12.5px/1 var(--font);color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
 @media (hover:hover){.gy-log:hover{background:var(--well)}}
 .gy-xl{flex:1;min-height:0;margin-top:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:6px 12px;overflow:hidden}
-.gy-xt{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;min-height:0;padding:4px 6px;margin:0 -6px;border-radius:12px;cursor:pointer}
-@media (hover:hover){.gy-xt:hover{background:var(--well)}}
+.gy-xt{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;min-height:0;padding:4px 6px;margin:0 -6px;border-radius:12px;cursor:pointer;
+ transition:background-color .18s ease,transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease}
+@media (hover:hover){.gy-xt:hover{background:#F5F7FA;transform:translateX(2.5px);box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}.gy-xt:hover>img{transform:scale(1.05)}}
 .gy-xt:focus-visible{box-shadow:var(--focus)}
-.gy-xt>img{flex:none;width:48px;height:48px;max-height:100%;border-radius:12px;background:#F3F4F7;object-fit:contain;padding:3px;box-sizing:border-box}
+.gy-xt>img{flex:none;width:48px;height:48px;max-height:100%;border-radius:12px;background:#F3F5F9;object-fit:contain;padding:3px;box-sizing:border-box;transition:transform .24s cubic-bezier(.22,1,.36,1)}
 .gy-xt>.t{display:flex;flex-direction:column;gap:3px;min-width:0}
 .gy-xt b{font:600 12.5px/1.25 var(--font);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gy-xt small{font:500 11.5px/1.25 var(--font);color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gy-xt small .i18n,.gy-xt small .i18n>.fr{display:inline}
 .gy-wo .gy-tired{flex:none;margin-top:10px;padding:7px 12px;font-size:12.5px}
 .gy-ls{flex:none;display:grid;gap:6px;margin-top:10px}
 .gy-stop{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 12.5px/1.3 var(--font);color:var(--gy-t)}
@@ -159,13 +172,20 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-cap{height:172px;padding:16px 18px}
 .gy-big{flex:none;margin-top:6px;font:200 30px/1 var(--num);letter-spacing:-.03em;color:var(--ink);white-space:nowrap;overflow:hidden}
 .gy-big>small{margin-left:5px;font:500 11px/1 var(--font);letter-spacing:0;color:var(--ink3)}
-.gy-pods{position:relative;flex:1;min-height:0;margin-top:10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.gy-pods .pod{position:relative;border-radius:999px;background:var(--well);overflow:hidden}
-.gy-pods .pod>b{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:linear-gradient(180deg,var(--c2),var(--c));transform-origin:bottom}
+.gy-pods{position:relative;flex:1;min-height:0;margin-top:10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.gy-pods .pod{position:relative;border-radius:999px;
+ background:linear-gradient(90deg,rgba(255,255,255,.92),rgba(234,238,247,.65) 50%,rgba(255,255,255,.92));
+ box-shadow:inset 1.5px 0 3px rgba(255,255,255,.95),inset 0 0 0 1px rgba(15,23,42,.08);overflow:hidden;
+ transition:transform .24s cubic-bezier(.22,1,.36,1)}
+.gy-pods .pod::after{content:"";position:absolute;top:4px;bottom:4px;left:3px;width:3px;border-radius:99px;background:linear-gradient(180deg,rgba(255,255,255,.82),rgba(255,255,255,.15));pointer-events:none;z-index:2}
+.gy-pods .pod>b{position:absolute;left:1px;right:1px;bottom:1px;border-radius:999px;background:linear-gradient(180deg,var(--c2),var(--c));
+ box-shadow:inset 0 2px 3px rgba(255,255,255,.65);transform-origin:bottom;z-index:1}
 .gy-stage:not(.still) .gy-pods .pod>b{animation:gy-rise .8s var(--ease) .3s both}
-.gy-pods .nd{background:repeating-linear-gradient(180deg,rgba(10,10,10,.08) 0 3px,transparent 3px 7px)}
-.gy-pods .now{box-shadow:0 0 0 1.5px var(--ink)}
-.gy-pods .tl{position:absolute;left:-3px;right:-3px;border-top:1.5px dashed rgba(10,10,10,.35);z-index:1}
+.gy-pods .nd{background:repeating-linear-gradient(180deg,rgba(15,23,42,.06) 0 2px,transparent 2px 6px);box-shadow:inset 0 0 0 1px rgba(15,23,42,.05)}
+.gy-pods .nd::after{display:none}
+.gy-pods .now{box-shadow:0 0 0 1.6px var(--ink),0 6px 14px -8px rgba(15,23,42,.35)}
+.gy-pods .tl{position:absolute;left:-3px;right:-3px;border-top:1.5px dashed rgba(15,23,42,.28);z-index:3}
+@media (hover:hover){.gy-cap:hover .gy-pods .now{transform:translateY(-2px)}}
 .gy-d7{flex:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:5px;font:600 9.5px/1 var(--font);color:var(--ink3);text-align:center}
 .gy-cap.big{display:flex;flex-direction:column;height:180px;margin-top:16px;padding:0}
 .gy-cap.big .gy-d7{font-size:11px;margin-top:8px}
@@ -181,10 +201,12 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-wmid>p{display:flex;justify-content:space-between;gap:10px;font:500 12px/1.2 var(--font);color:var(--ink2);white-space:nowrap}
 .gy-wmid>p>span{overflow:hidden;text-overflow:ellipsis}
 .gy-wmid>p>.due{font-weight:700;color:var(--gy-acc-t)}
-.gy-wbar{display:block;height:6px;border-radius:999px;background:var(--well);overflow:hidden}
-.gy-wbar>b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#FFB49E,var(--acc))}
-.gy-wadd{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;cursor:pointer;transition:transform .15s var(--ease)}
-.gy-wadd.due{background:var(--acc)}
+.gy-wbar{display:block;height:7px;border-radius:999px;background:#ECEEF3;box-shadow:inset 0 1px 2px rgba(15,23,42,.07);overflow:hidden}
+.gy-wbar>b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#FFB49E,#FF6B4A 60%,var(--acc));box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.gy-wadd{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;cursor:pointer;
+ box-shadow:0 8px 18px -10px rgba(15,23,42,.5),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s ease}
+.gy-wadd.due{background:linear-gradient(135deg,#FF6B4A,var(--acc));box-shadow:0 10px 22px -10px rgba(255,77,45,.65),inset 0 1px 0 rgba(255,255,255,.35)}
+@media (hover:hover){.gy-wadd:hover{transform:scale(1.07)}}
 .gy-wadd>svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .gy-wtl>.note{flex:1;margin:0}
 
@@ -283,6 +305,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-mr .n>small,.gy-leg{display:none}
  .gy-g{gap:8px;padding:0 8px}
  .gy-gr{width:34px;height:34px}
+ .gy-gr.gy-vial-mini{width:24px;height:36px;margin:0 2px}
  .gy-g .tx>span>.x,.gy-g .tx>b>small{display:none}
  .gy-g .tx>b{font-size:17px}
  .gy-xl{grid-template-columns:minmax(0,1fr)}
@@ -332,6 +355,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-g{gap:7px;padding:0 7px}
  .gy-gw{padding-right:6px}
  .gy-gr{width:34px;height:34px}
+ .gy-gr.gy-vial-mini{width:24px;height:36px;margin:0 2px}
  .gy-gr .ic{width:13px;height:13px}
  .gy-g .tx>span>.x,.gy-g .tx>b>small{display:none}
  .gy-g .tx>span{font-size:10.5px}
@@ -377,7 +401,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-cap,.gy-wtl{height:100px}
  .gy-wo{padding:12px 14px}
 }
-@media (max-width:380px){.gy-go>svg{display:none}.gy-g{padding:0 5px;gap:5px}.gy-gr{width:30px;height:30px}} /* 375 宽：法语「Démarrer →」放不下，箭头先让 */
+@media (max-width:380px){.gy-go>svg{display:none}.gy-g{padding:0 5px;gap:5px}.gy-gr{width:30px;height:30px}.gy-gr.gy-vial-mini{width:22px;height:32px;margin:0 1px}} /* 375 宽：法语「Démarrer →」放不下，箭头先让 */
 /* 12-01「结束训练」：手机和窄屏上别的工具按钮只剩图标，这个要把字留着（点错的代价大） */
 .gy-lb>.gy-tool.gy-end>span{display:inline}
 .gy-lb>.gy-tool.gy-end{padding:0 15px 0 12px}

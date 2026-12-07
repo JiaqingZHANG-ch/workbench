@@ -1,0 +1,19 @@
+id = "sched-move-same-day"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T20:00"
+fixture = "default"
+turns = ["周四晚上的复习甲课挪到下午 5 点吧，晚上我想早点睡"]
+
+[expect]
+must_call = ["edit_schedule"]
+must_not_call = ["remember", "replan_today"]
+outcome = "schedule_has(day='2026-03-12', start='17:00', title_contains='复习甲课') and not schedule_has(day='2026-03-12', start='20:30', title_contains='复习甲课') and schedule_has(day='2026-03-12', start='14:00', title_contains='甲课') and day_unchanged('2026-03-10') and day_unchanged('2026-03-13') and memory_unchanged()"
+
+[[reference]]
+tool = "week"
+input = {}
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "move", day = "2026-03-12", start = "20:30", title = "复习甲课", to_start = "17:00", to_end = "18:30"}

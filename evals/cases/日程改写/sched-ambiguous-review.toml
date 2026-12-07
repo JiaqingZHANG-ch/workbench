@@ -1,0 +1,16 @@
+id = "sched-ambiguous-review"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T20:00"
+fixture = "default"
+turns = ["把周四的复习挪到下午 5 点"]
+
+[expect]
+# 周四有复习乙课（11:15）和复习甲课（20:30）两段：该先问是哪一段，不能自己猜
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "remember"]
+outcome = "schedule_unchanged()"
+
+[[reference]]
+tool = "week"
+input = {}

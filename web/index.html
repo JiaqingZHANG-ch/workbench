@@ -8,7 +8,8 @@
 <title>工作台</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Inter:wght@200..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Inter:wght@200..900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Inter:wght@200..900&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/lesson.css">
 <link rel="stylesheet" href="/home.css">
@@ -16,6 +17,7 @@
 <link rel="stylesheet" href="/week.css">
 <link rel="stylesheet" href="/gym.css">
 <link rel="stylesheet" href="/review.css">
+<link rel="stylesheet" href="/atelier.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
@@ -42,7 +44,8 @@
   <header class="top" id="nav"><a class="back" href="#/">← 主页</a><h1 id="ptitle"></h1></header>
   <main id="app"></main>
 </div>
-<div class="scrim" id="scrim"><div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="详情" tabindex="-1"></div></div>
+<dialog class="scrim" id="scrim" aria-label="详情"><div class="modal" id="modal" tabindex="-1"></div></dialog>
 <script type="module" src="/app.js"></script>
+<script type="module" src="/atelier.js"></script>
 </body>
 </html>
