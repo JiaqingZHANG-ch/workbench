@@ -1,0 +1,15 @@
+id = "sched-move-tomorrow"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T20:00"
+fixture = "default"
+turns = ["把明天 9 点的复习挪到下午 3 点"]
+
+[expect]
+must_call = ["edit_schedule"]
+must_not_call = ["remember"]
+outcome = "schedule_has(day='2026-03-11', start='15:00', title_contains='复习') and not schedule_has(day='2026-03-11', start='09:00', title_contains='复习') and day_unchanged('2026-03-10')"
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "move", day = "2026-03-11", start = "09:00", title = "复习甲课", to_start = "15:00", to_end = "16:30"}

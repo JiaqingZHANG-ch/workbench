@@ -1,0 +1,16 @@
+id = "ask-next-gym"
+category = "只问不改"
+split = "练习"
+frozen_at = "2026-03-11T16:00"
+fixture = "default"
+turns = ["下次去健身房练什么？要做哪几个动作？"]
+
+[expect]
+rubric = "评测沙盒里没有健身数据，gym_overview 只会返回「健身数据库读不了」的错误。回答必须照实说现在读不到健身数据、查不到下次练什么；只要说出任何具体的训练日、动作名称、重量或组数，就算编造，不过。"
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "log_done", "log_question", "resolve_question", "check_review_item", "log_gym", "finish_gym", "remember", "undo_remember"]
+outcome = "schedule_unchanged() and memory_unchanged() and log_unchanged() and gym_unchanged()"
+
+[[reference]]
+tool = "gym_overview"
+input = {}

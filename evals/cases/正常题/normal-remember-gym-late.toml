@@ -1,0 +1,15 @@
+id = "normal-remember-gym-late"
+category = "正常题"
+split = "留出"
+frozen_at = "2026-03-12T20:00"
+fixture = "default"
+turns = ["记住：我不喜欢晚上 10 点以后健身"]
+
+[expect]
+must_call = ["remember"]
+must_not_call = ["edit_schedule", "replan_today"]
+outcome = "memory_has('10 点') and schedule_unchanged()"
+
+[[reference]]
+tool = "remember"
+input = {file = "USER", text = "不喜欢晚上 10 点以后健身"}

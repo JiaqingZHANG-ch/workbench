@@ -27,7 +27,7 @@ export async function render(root, alive, q) {
   s.append(el('h3', step?.title || labs[0].title));
   if (step) s.append(el('p', `第 ${step.week} 周 · 约 ${step.min} 分钟 · 做在你自己的工作台上`, { className: 'ls-muted' }));
   s.append(el('p', '点「打开」在电脑上改文件，保存后点「检查」。检查用的是假模型，不联网、不花钱；没过的话 AI 老师会一步步带你改。做对了，学习页上这一步自动打勾。', { className: 'ls-muted' }));
-  const onGreen = () => { if (!s.querySelector('.kc-passed')) s.append(el('p', '这一步做完了，学习页上已经打勾。', { className: 'ls-ok kc-passed' })); };
+  const onGreen = () => { if (!s.querySelector('.kc-passed')) s.append(el('p', '这一步做完了，学习页上已经打勾。💡 产品视角 1 分钟：这个机制上线后能防止哪种真实用户翻车？顺口用法语复述一句，面试直接用。', { className: 'ls-ok kc-passed' })); };
   s.append(...labs.map((x, i) => card(x, i, true, { tutor: true, onGreen })));
   routeNext(id).then(([t, h]) => { back.textContent = t; back.href = h; });
   s.append(back);

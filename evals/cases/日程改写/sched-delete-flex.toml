@@ -1,0 +1,15 @@
+id = "sched-delete-flex"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-12T19:00"
+fixture = "default"
+turns = ["周日下午那个「整理下周计划」这周不用了，帮我删掉"]
+
+[expect]
+must_call = ["edit_schedule"]
+must_not_call = ["remember", "replan_today"]
+outcome = "not schedule_has(day='2026-03-15', title_contains='整理下周计划') and schedule_has(day='2026-03-15', start='10:00', title_contains='复习甲课') and schedule_has(day='2026-03-15', start='19:15', title_contains='晚饭') and day_unchanged('2026-03-14') and memory_unchanged()"
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "delete", day = "2026-03-15", start = "16:00", title = "整理下周计划"}

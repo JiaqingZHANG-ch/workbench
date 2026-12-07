@@ -1,0 +1,15 @@
+id = "sched-replan-late"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T10:50"
+fixture = "default"
+turns = ["甲课拖堂了，我现在才出来，复习甲课往后推半小时"]
+
+[expect]
+must_call = ["replan_today"]
+must_not_call = ["remember"]
+outcome = "schedule_has(day='2026-03-10', start='11:00', title_contains='复习甲课') and not schedule_has(day='2026-03-10', start='10:30', title_contains='复习甲课') and schedule_has(day='2026-03-10', start='14:00', title_contains='乙课') and schedule_has(day='2026-03-10', start='08:45', title_contains='甲课') and day_unchanged('2026-03-11') and memory_unchanged()"
+
+[[reference]]
+tool = "replan_today"
+input = {push_start = "10:30", push_title = "复习甲课", minutes = 30, reason = "甲课拖堂"}

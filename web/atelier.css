@@ -1,0 +1,120 @@
+/* ===== Atelier Optique · 全局精工外壳与触感系统 =====
+   独立挂载（不碰 style.css，零冲突）：
+   1. 按当前板块自动切换顶部极轻环境光学气晕（静态纯渐变，0 CPU / 0 重绘）
+   2. 顶栏导航胶囊与左侧工具轨精工陶瓷化 + 弹簧滑块阻尼（cubic-bezier 轻过冲）
+   3. 指针微光扫边（Linear / Raycast 风格，单事件驱动 --px/--py，移动端与减少动效自动关闭）
+   4. 全局抽屉/弹窗与切页微入场（纯 GPU transform / opacity，不碰布局尺寸，严格保证 56/56 一屏） */
+
+/* 1. 分板块静态环境光（无模糊动画，零性能开销） */
+body{
+  --at-glow:rgba(8,145,178,.06);
+  --at-glow2:rgba(124,58,237,.045);
+}
+body[data-m=today]{--at-glow:rgba(8,145,178,.065);--at-glow2:rgba(124,58,237,.05)}
+body[data-m=week]{--at-glow:rgba(59,102,196,.06);--at-glow2:rgba(255,77,45,.04)}
+body[data-m=review],body[data-m=course]{--at-glow:rgba(15,157,138,.065);--at-glow2:rgba(45,212,191,.04)}
+body[data-m=gym],body[data-m=train]{--at-glow:rgba(255,77,45,.06);--at-glow2:rgba(31,169,207,.045)}
+body[data-m=learn],body[data-m=map]{--at-glow:rgba(124,58,237,.07);--at-glow2:rgba(8,145,178,.045)}
+body[data-m=fr]{--at-glow:rgba(37,99,235,.07);--at-glow2:rgba(56,189,248,.05)}
+body[data-m=code]{--at-glow:rgba(217,119,6,.065);--at-glow2:rgba(245,158,11,.04)}
+
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+  background:
+    radial-gradient(920px 440px at 18% -6%,var(--at-glow,rgba(8,145,178,.06)),transparent 68%),
+    radial-gradient(780px 400px at 84% -4%,var(--at-glow2,rgba(124,58,237,.045)),transparent 68%);
+}
+
+/* 2. 顶部胶囊导航：精密铣削陶瓷玻璃 + 弹簧滑块 */
+@media (min-width:821px){
+  .side-nav.glass-nav{
+    background:rgba(255,255,255,.86);
+    border:1px solid rgba(15,23,42,.08);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 10px 28px -18px rgba(15,23,42,.22),0 1px 3px rgba(15,23,42,.04);
+  }
+  .side-nav.ready .nav-ind{
+    transition:transform .42s cubic-bezier(.34,1.26,.64,1),width .38s cubic-bezier(.22,1,.36,1),height .32s cubic-bezier(.22,1,.36,1);
+  }
+  .side-nav .nav-ind{
+    background:linear-gradient(180deg,#242731 0%,#111319 100%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 18px -8px rgba(15,23,42,.55);
+  }
+  .side-nav a{transition:color .18s ease,transform .15s cubic-bezier(.22,1,.36,1)}
+  .side-nav a:not(.on):hover{color:var(--ink)}
+  .side-nav a:active{transform:scale(.96)}
+
+  /* 左侧工具窄轨：精工悬浮质感 + 状态呼吸点 + 精致悬停微提示 */
+  .rail.glass{
+    background:rgba(255,255,255,.86);
+    border:1px solid rgba(15,23,42,.075);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 12px 32px -22px rgba(15,23,42,.22);
+  }
+  .rail .rl-btn{position:relative;transition:transform .2s cubic-bezier(.22,1,.36,1),background-color .18s ease,color .18s ease}
+  .rail .rl-btn:hover{transform:scale(1.08)}
+  .rail .rl-btn:active{transform:scale(.94)}
+  .rail .rl-home b{box-shadow:0 0 0 3px rgba(255,77,45,.16);transition:transform .22s cubic-bezier(.34,1.4,.64,1)}
+  .rail .rl-home:hover b{transform:scale(1.16)}
+  .rail .rl-btn::after{
+    content:attr(aria-label);position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%) translateX(-4px);
+    padding:5px 9px;border-radius:8px;background:#14161D;color:#fff;font:600 11.5px/1 var(--font);white-space:nowrap;
+    opacity:0;pointer-events:none;box-shadow:0 8px 20px -8px rgba(15,23,42,.45);
+    transition:opacity .16s ease,transform .2s cubic-bezier(.22,1,.36,1);z-index:40;
+  }
+  .rail .rl-btn:hover::after{opacity:1;transform:translateY(-50%) translateX(0)}
+}
+
+/* 语言切换按钮精工化 */
+.tr-btn,.tr-wrap button{
+  transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .2s ease,border-color .2s ease;
+}
+@media (hover:hover){
+  .tr-btn:hover,.tr-wrap button:hover{transform:translateY(-1px)}
+}
+.tr-btn:active,.tr-wrap button:active{transform:scale(.96)}
+
+/* 3. 全局陶瓷卡面与指针追踪光学微光（Linear / Raycast 质感） */
+.solid,.fx-card,.ls-col{
+  border-color:rgba(15,23,42,.075);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.96),0 1px 2px rgba(15,23,42,.035),0 16px 34px -24px rgba(15,23,42,.18);
+}
+
+@media (hover:hover) and (pointer:fine){
+  .at-lit{position:relative}
+  .at-lit::before{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;
+    opacity:var(--at-o,0);transition:opacity .28s ease;
+    background:radial-gradient(280px circle at var(--px,50%) var(--py,0%),rgba(255,255,255,.55),rgba(148,163,184,.08) 42%,transparent 72%);
+    mix-blend-mode:soft-light;
+  }
+  /* 不覆盖自带 ::before 的卡片（如健身身体卡的环境橙晕） */
+  .gy-body.at-lit::before{mix-blend-mode:normal}
+}
+
+/* 4. 全局弹窗 / 抽屉精工升级 */
+.scrim.on #modal{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 28px 64px -24px rgba(15,23,42,.34);
+  border:1px solid rgba(15,23,42,.08);
+}
+#modal > .x, .cv-dr > .x, .ln-dr > .x{
+  transition:transform .24s cubic-bezier(.22,1,.36,1),background-color .18s ease;
+}
+@media (hover:hover){
+  #modal > .x:hover, .cv-dr > .x:hover, .ln-dr > .x:hover{transform:rotate(90deg) scale(1.06)}
+}
+
+/* 5. 切页丝滑入场（纯 GPU opacity + translate3d，240ms 干脆利落） */
+@keyframes atPageIn{
+  from{opacity:0;transform:translate3d(0,6px,0)}
+  to{opacity:1;transform:none}
+}
+#app > :first-child{animation:atPageIn .24s cubic-bezier(.22,1,.36,1) both}
+
+/* 6. Obsidian 同步灯微弱呼吸（纯 opacity，0 重绘） */
+@keyframes atLiveDot{0%,100%{opacity:1}50%{opacity:.48}}
+.sync.ok i{animation:atLiveDot 3.2s ease-in-out infinite}
+
+@media (prefers-reduced-motion:reduce){
+  #app > :first-child,.sync.ok i{animation:none!important}
+  .at-lit::before{display:none!important}
+  .side-nav.ready .nav-ind{transition:none!important}
+}

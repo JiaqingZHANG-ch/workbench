@@ -19,7 +19,24 @@ WEEK = re.compile(r"^## 第(\d+)周\s*[｜|]\s*(.+?)\s*[｜|]\s*(\d{4}-\d{2}-\d{
 GOAL = re.compile(r"^目标[：:]\s*(.+)$")
 STEP = re.compile(r"^- (code|ai|wf|iv):([A-Za-z0-9-]+)\s*(.*)$")  # 课号只认字母数字和横线，后面紧跟中文标点也不会粘上
 MINS = re.compile(r"[（(](\d+)[）)]\s*$")
+YT_LINK = re.compile(r"(?:https?://)?youtu\.be/([A-Za-z0-9_-]{11})")
+TS_START = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?\s*[–—-]")
 DEFAULT_MIN = {"code": 60, "ai": 25, "wf": 30, "iv": 30}
+BUDGET_WEEKDAY, BUDGET_WEEKEND, MAX_TODAY_STEPS = 60, 90, 3
+
+
+def _video_url(note: str) -> str:
+    """从 wf:vNN 说明里提取 YouTube 片段直达链接（含起始秒数），让学习页一键直达。"""
+    m = YT_LINK.search(note or "")
+    if not m:
+        return ""
+    vid = m.group(1)
+    t = TS_START.search(note)
+    if not t:
+        return f"https://youtu.be/{vid}"
+    a, b, c = int(t.group(1)), int(t.group(2)), int(t.group(3)) if t.group(3) is not None else None
+    sec = a * 3600 + b * 60 + c if c is not None else a * 60 + b
+    return f"https://youtu.be/{vid}?t={sec}" if sec > 0 else f"https://youtu.be/{vid}"
 
 
 def path(cfg) -> Path:
@@ -150,7 +167,10 @@ def status(cfg, exps: list[dict], today: date | None = None) -> dict:
                 s.update(ready=lab is not None, title=s["note"] or lid, min=s["min"] or DEFAULT_MIN[k],
                          done=lid in checked or bool(lab and lab.get("done") and not lab.get("redo")), href=f"#/project?id={lid}")
             else:
+                vurl = _video_url(s["note"]) if k == "wf" else ""
                 s.update(ready=True, title=s["note"] or lid, done=lid in checked, min=s["min"] or DEFAULT_MIN[k])
+                if vurl:
+                    s["video_url"] = vurl
         steps = w["steps"]
         w["done"], w["total"] = sum(s["done"] for s in steps), len(steps)
         w["min_plan"], w["min_done"] = sum(s["min"] for s in steps), sum(s["min"] for s in steps if s["done"])
@@ -160,9 +180,9 @@ def status(cfg, exps: list[dict], today: date | None = None) -> dict:
     for s in flat:
         s.pop("level", None)
     nxt, done = next((s for s in flat if s["ready"] and not s["done"]), None), sum(s["done"] for s in flat)
-    budget, plan, used = (240 if today.weekday() >= 5 else 120), [], 0
+    budget, plan, used = (BUDGET_WEEKEND if today.weekday() >= 5 else BUDGET_WEEKDAY), [], 0
     for s in flat[flat.index(nxt):] if nxt else []:
-        if used >= budget:
+        if len(plan) >= MAX_TODAY_STEPS or (plan and used >= budget):
             break
         if s["ready"] and not s["done"]:
             plan.append(s)

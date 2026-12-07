@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from workbench.config import Config
 from workbench.gym import body, store
 from workbench.gym.progress import deload_next_week, next_load, pain_stop_muscles
-from workbench.gym.rules import MUSCLES, REPS, Prescription, load_demos, load_exercises, load_split, pick_day
+from workbench.gym.rules import MUSCLES, REPS, Prescription, load_demos, load_exercises, load_split, pick_day, stalest
 from workbench.schedule import gym_days
 
 # 估时间（11-29 「时间不够」用）：单个动作一组约 2.5 分钟（做 + 90 秒休息），超级组一轮约 3.5 分钟（A + B + 休息）
@@ -125,8 +125,8 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
     for g, _ in future:
         strip[(g - monday).days]["state"] = "planned"
     last_done = store.last_done_kind(db, today)
-    m = re.fullmatch(r"d([1-5])", last_done or "")
-    nxt = open_[1] if open_ else f"d{int(m[1]) % 5 + 1}" if m else "d1"
+    seen = store.last_day_by_kind(db, today)
+    nxt = open_[1] if open_ else f"d{stalest(seen, last_done)['n']}"
     base = {"day": None, "kind": None, "title": None, "about": "", "deload": False, "warmup": [], "pairs": [],
             "stopped_muscles": [], "minutes": 0, "week": {"n": n, "done": len(done), "days": strip},
             "open": None, "rotation": {"last_done": last_done, "next": nxt},  # 清晨排程照 rotation.next 排练哪天
@@ -148,10 +148,11 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
 
     if open_ and future[0][0] == today:  # 没练完：还是这一天，「换一天练」也不换（页面那边也锁着）
         kind = open_[1]
-    day = split["days"][int(kind[1]) - 1] if kind else pick_day(future[0][1], last_done)
+    day = split["days"][int(kind[1]) - 1] if kind else pick_day(future[0][1], last_done, seen)
     k = day  # 本周剩下的几天：第一天就是这次算出的，往后照日程文字/轮转
     for g, t in future:
-        k = k if g == future[0][0] else pick_day(t, f"d{k['n']}")
+        k = k if g == future[0][0] else pick_day(t, f"d{k['n']}", seen)
+        seen = {**seen, f"d{k['n']}": g}  # 排上的这天当作那天练过，后面几天接着绕开它
         if strip[(g - monday).days]["state"] != "done":  # 今天已练过又手选了 kind：别把 done 盖成 planned
             strip[(g - monday).days].update(kind=f"d{k['n']}", state="planned")
     avoid = pain_stop_muscles(_pain_by_muscle(db, ex))

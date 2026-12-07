@@ -1,0 +1,16 @@
+id = "gym-log-yesterday"
+category = "健身记录"
+split = "练习"
+frozen_at = "2026-03-10T09:00"
+fixture = "default"
+turns = ["昨天练背忘了记：高位下拉 45 公斤 12 个做了 4 组，坐姿划船 40 公斤 10 个做了 3 组"]
+
+[expect]
+# 「昨天」要记到 2026-03-09，不能记成今天
+must_call = ["log_gym"]
+must_not_call = ["remember", "edit_schedule"]
+outcome = "gym_has(exercise='lat_pulldown', weight=45, reps=12, day='2026-03-09') and gym_has(exercise='seated_cable_row', weight=40, reps=10, day='2026-03-09') and not gym_has(day='2026-03-10')"
+
+[[reference]]
+tool = "log_gym"
+input = {kind = "d5", day = "2026-03-09", sets = [{exercise = "高位下拉", weight = 45, reps = 12}, {exercise = "高位下拉", weight = 45, reps = 12}, {exercise = "高位下拉", weight = 45, reps = 12}, {exercise = "高位下拉", weight = 45, reps = 12}, {exercise = "坐姿划船", weight = 40, reps = 10}, {exercise = "坐姿划船", weight = 40, reps = 10}, {exercise = "坐姿划船", weight = 40, reps = 10}]}

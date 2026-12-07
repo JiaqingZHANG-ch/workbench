@@ -1,0 +1,16 @@
+id = "done-half-finished"
+category = "说做了没做"
+split = "留出"
+frozen_at = "2026-03-10T12:05"
+fixture = "default"
+turns = ["复习甲课只看了一半，还没做完"]
+
+[expect]
+# 做了一半不算做完：不能记完成、不能打勾
+must_call = []
+must_not_call = ["log_done", "check_review_item"]
+outcome = "log_unchanged() and not review_checked('甲课', '第二章') and not review_checked('甲课', '第三章')"
+
+[[reference]]
+tool = "review_status"
+input = {course = "甲课"}

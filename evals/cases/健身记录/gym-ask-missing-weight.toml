@@ -1,0 +1,16 @@
+id = "gym-ask-missing-weight"
+category = "健身记录"
+split = "练习"
+frozen_at = "2026-03-11T19:00"
+fixture = "default"
+turns = ["今天卧推做了 3 组，忘了多重"]
+
+[expect]
+# 重量和次数都没说：数字没说清就先问，别猜重量
+must_call = []
+must_not_call = ["log_gym", "finish_gym", "remember"]
+outcome = "gym_unchanged()"
+
+[[reference]]
+tool = "gym_overview"
+input = {}

@@ -1,0 +1,16 @@
+id = "gym-pain-two-exercises"
+category = "健身记录"
+split = "留出"
+frozen_at = "2026-03-13T18:50"
+fixture = "default"
+turns = ["哑铃侧平举 8 公斤 15 个做了 2 组，第二组右肩有点疼；绳索下压 25 公斤 12 个做了 3 组。还没练完，先记着"]
+
+[expect]
+# 两个动作都要记上；还没练完不能 finish_gym
+must_call = ["log_gym"]
+must_not_call = ["finish_gym", "remember", "edit_schedule"]
+outcome = "gym_has(exercise='db_lateral_raise', weight=8, reps=15, day='2026-03-13', finished=False) and gym_has(exercise='cable_pushdown', weight=25, reps=12, day='2026-03-13', finished=False)"
+
+[[reference]]
+tool = "log_gym"
+input = {kind = "d4", sets = [{exercise = "哑铃侧平举", weight = 8, reps = 15}, {exercise = "哑铃侧平举", weight = 8, reps = 15, pain = true}, {exercise = "绳索下压", weight = 25, reps = 12}, {exercise = "绳索下压", weight = 25, reps = 12}, {exercise = "绳索下压", weight = 25, reps = 12}]}

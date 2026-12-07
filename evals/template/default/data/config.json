@@ -1,0 +1,11 @@
+{
+  "schedule_json": "daily/日程.json",
+  "planner_out_dir": "out",
+  "courses_dir": "vault/课程",
+  "db_path": "data/workbench.db",
+  "vault_name": "示例库",
+  "memory_dir": "memory",
+  "vault_dir": "vault",
+  "practice_dir": "practice",
+  "timezone": "Europe/Paris"
+}

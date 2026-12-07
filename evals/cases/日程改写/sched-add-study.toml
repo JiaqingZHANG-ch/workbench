@@ -1,0 +1,15 @@
+id = "sched-add-study"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-11T21:00"
+fixture = "default"
+turns = ["这周六下午一点半到两点半帮我加一段做乙课习题"]
+
+[expect]
+must_call = ["edit_schedule"]
+must_not_call = ["remember", "replan_today"]
+outcome = "schedule_has(day='2026-03-14', start='13:30', title_contains='乙课') and schedule_has(day='2026-03-14', start='10:00', title_contains='复习乙课') and schedule_has(day='2026-03-14', start='15:00', title_contains='自由时间') and day_unchanged('2026-03-13') and day_unchanged('2026-03-15')"
+
+[[reference]]
+tool = "edit_schedule"
+input = {op = "add", day = "2026-03-14", start = "13:30", end = "14:30", title = "做乙课习题", kind = "flex"}

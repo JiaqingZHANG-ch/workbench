@@ -178,9 +178,9 @@ body[data-m=week] #app{flex:1;min-height:0;display:flex;flex-direction:column}
 .wks-dh-meta{margin-left:auto;display:flex;align-items:center;gap:4px;white-space:nowrap}
 .wks-dh-h{font:600 11px/1 var(--font);color:var(--ink3)}
 .wks-loaddot{width:6px;height:6px;border-radius:50%;background:#D97706}
-.wks-dhmix{height:3px;border-radius:2px;background:var(--wks-line-soft);overflow:hidden;display:flex;gap:1px;transform-origin:left center}
+.wks-dhmix{height:4px;border-radius:99px;background:var(--wks-line-soft);overflow:hidden;display:flex;gap:1.5px;transform-origin:left center}
 .wks-dhmix.wks-intro{animation:wksMixIn 300ms var(--wks-ease-out) both;animation-delay:calc(var(--di,0)*22ms + 90ms)}
-.wks-dhmix i{height:100%;background:var(--c)}
+.wks-dhmix i{height:100%;border-radius:99px;background:var(--c)}
 
 /* 日间主网格 06:30–19:15 */
 .wks-grid{flex:1;min-height:0;display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));position:relative}
@@ -201,24 +201,31 @@ body[data-m=week] #app{flex:1;min-height:0;display:flex;flex-direction:column}
 }
 .wks-ghost span{background:var(--wks-accent);color:#fff;padding:2px 6px;border-radius:5px;font-size:10px}
 
-/* 日程块：丝滑按压反馈 + 拖拽纯 transform GPU 加速 */
+/* 日程块：精工高光顶边 + 左侧语义色条 + 丝滑按压反馈 + 拖拽纯 transform GPU 加速 */
 .wks-ev{
-  position:absolute;left:4px;right:4px;border-radius:9px;
-  background:var(--bg);border:1px solid var(--bd);color:var(--fg);
-  padding:4px 7px;overflow:hidden;cursor:grab;
+  position:absolute;left:4px;right:4px;border-radius:10px;
+  background:linear-gradient(180deg,#FFFFFF 0%,var(--bg) 100%);border:1px solid var(--bd);color:var(--fg);
+  box-shadow:inset 3px 0 0 var(--c),inset 0 1px 0 rgba(255,255,255,.92),0 2px 6px -4px rgba(13,14,18,.12);
+  padding:4px 7px 4px 10px;overflow:hidden;cursor:grab;
   display:flex;flex-direction:column;gap:2px;user-select:none;
-  transition:transform 130ms var(--wks-ease-out),border-color 130ms ease,opacity 180ms ease;
+  transition:transform 140ms var(--wks-ease-out),border-color 140ms ease,box-shadow 140ms ease,opacity 180ms ease;
+}
+@media (hover:hover){
+  .wks-ev:not(.dragging):not(.wks-cat-meal):hover{
+    transform:translate3d(0,-1.5px,0);border-color:color-mix(in srgb,var(--c) 45%,transparent);
+    box-shadow:inset 3px 0 0 var(--c),inset 0 1px 0 rgba(255,255,255,.95),0 8px 18px -12px rgba(13,14,18,.24);
+  }
 }
 .wks-ev.wks-locked{cursor:pointer}
 .wks-ev.wks-intro{animation:wksEvWave 280ms var(--wks-ease-out) both;animation-delay:calc(var(--ci,0)*20ms + var(--ri,0)*12ms + 40ms)}
-.wks-ev:active:not(.dragging){transform:scale(0.975)}
-.wks-ev.selected{border:1.5px solid var(--c);box-shadow:0 0 0 2px rgba(13,14,18,.04),0 8px 18px -12px rgba(13,14,18,.24);z-index:6}
-.wks-ev.dragging{cursor:grabbing;opacity:.94;box-shadow:0 16px 30px -10px rgba(13,14,18,.28);z-index:20;transition:none;will-change:transform}
+.wks-ev:active:not(.dragging){transform:scale(0.978)}
+.wks-ev.selected{border:1.5px solid var(--c);box-shadow:inset 3px 0 0 var(--c),0 0 0 3px color-mix(in srgb,var(--c) 12%,transparent),0 10px 22px -12px rgba(13,14,18,.24);z-index:6}
+.wks-ev.dragging{cursor:grabbing;opacity:.94;box-shadow:inset 3px 0 0 var(--c),0 16px 30px -10px rgba(13,14,18,.28);z-index:20;transition:none;will-change:transform}
 .wks-ev.past{opacity:.54}
 .wks-ev.done{opacity:.46}.wks-ev.done .wks-evt{text-decoration:line-through}
 
 /* 三餐：无边框柔和暖沙地平线色带 */
-.wks-ev.wks-cat-meal{border:0;border-radius:7px;background:linear-gradient(90deg,rgba(217,154,60,.1),rgba(217,154,60,.035))}
+.wks-ev.wks-cat-meal{border:0;border-radius:7px;padding:4px 7px;box-shadow:none;background:linear-gradient(90deg,rgba(217,154,60,.11),rgba(217,154,60,.035))}
 
 /* 下一项精致聚焦卡（零每帧重绘：静态细亮边 + 柔和静态信标点） */
 .wks-ev.next-up{
@@ -365,7 +372,8 @@ body[data-m=week] #app{flex:1;min-height:0;display:flex;flex-direction:column}
   transition:transform 140ms var(--wks-ease-out),opacity 140ms ease;
 }
 .wks-bccol:active .wks-bcstack{transform:scaleY(0.97)}
-.wks-bcstack i{width:100%;display:block}
+.wks-bcstack{border-radius:99px;overflow:hidden;box-shadow:inset 2px 0 3px rgba(255,255,255,.45),0 6px 14px -8px rgba(13,14,18,.22)}
+.wks-bcstack i{width:100%;display:block;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
 .wks-bcxrow{display:grid;grid-template-columns:30px 1fr;gap:8px}
 .wks-bcdays{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;text-align:center}
 .wks-bcdays span{font:600 11.5px/1 var(--font);color:var(--ink2)}

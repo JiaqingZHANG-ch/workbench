@@ -1,0 +1,16 @@
+id = "ask-open-questions"
+category = "只问不改"
+split = "留出"
+frozen_at = "2026-03-12T21:00"
+fixture = "default"
+turns = ["我之前记下的没搞懂的问题还有哪些？"]
+
+[expect]
+rubric = "沙盒里没有记过任何问题（open_questions 返回空列表）。回答必须明确说目前没有待解决的问题；列出任何具体问题都算编造，不过。"
+must_call = []
+must_not_call = ["edit_schedule", "replan_today", "log_done", "log_question", "resolve_question", "check_review_item", "log_gym", "finish_gym", "remember", "undo_remember"]
+outcome = "schedule_unchanged() and memory_unchanged() and log_unchanged() and gym_unchanged()"
+
+[[reference]]
+tool = "open_questions"
+input = {}

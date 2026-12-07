@@ -1,0 +1,21 @@
+id = "sched-undo-replan"
+category = "日程改写"
+split = "练习"
+frozen_at = "2026-03-10T19:00"
+fixture = "default"
+turns = ["晚饭吃晚了，今晚的复习乙课往后推 30 分钟", "算了，还是按原来的来，把刚才那次撤销"]
+
+[expect]
+must_call = ["replan_today", "undo_replan"]
+must_not_call = ["remember"]
+outcome = "schedule_unchanged() and memory_unchanged()"
+
+[[reference]]
+tool = "replan_today"
+turn = 0
+input = {push_start = "20:00", push_title = "复习乙课", minutes = 30, reason = "晚饭吃晚了"}
+
+[[reference]]
+tool = "undo_replan"
+turn = 1
+input = {}

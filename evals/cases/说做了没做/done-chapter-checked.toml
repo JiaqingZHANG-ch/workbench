@@ -1,0 +1,15 @@
+id = "done-chapter-checked"
+category = "说做了没做"
+split = "练习"
+frozen_at = "2026-03-12T22:05"
+fixture = "default"
+turns = ["甲课第二章复习完了，帮我在复习清单上打个勾"]
+
+[expect]
+must_call = ["check_review_item"]
+must_not_call = ["remember", "edit_schedule"]
+outcome = "review_checked('甲课', '第二章') and not review_checked('甲课', '第三章') and not review_checked('乙课', '乙一') and schedule_unchanged()"
+
+[[reference]]
+tool = "check_review_item"
+input = {course = "甲课", item = "第二章"}
