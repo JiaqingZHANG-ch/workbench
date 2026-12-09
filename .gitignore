@@ -14,3 +14,7 @@ docs/handoff/
 evals/results/
 # 上面的 data/ 也会把沙盒模板里的配置忽略掉，这里放回来
 !evals/template/*/data/
+
+# 微调：合成数据和训练产物都不进 git
+finetune/data/
+finetune/outputs/

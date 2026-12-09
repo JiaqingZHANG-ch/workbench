@@ -121,3 +121,79 @@ def test_reaction_coach_returns_pronunciation_and_two_examples(tmp_path):
         fl.reaction_coach(c, T, "gym-r5", "   ", client=f)
     with pytest.raises(KeyError):
         fl.reaction_coach(c, T, "bad-id", "salut", client=f)
+
+
+NEW_SC = {
+    "title_zh": "洗衣房 · 等烘干时和邻居闲聊",
+    "title_fr": "Discuter à la laverie",
+    "partner": "Inès（同楼的法国学生，22 岁，话多爱吐槽）",
+    "opener_fr": "Salut ! Toi aussi t'attends ton séchage ? Ça prend une éternité, non ?",
+    "opener_zh": "嗨！你也在等烘干？要等好久对吧？",
+    "goal_zh": "接住吐槽，聊聊住宿和周末，记得反问。",
+    "chunks": ["Grave, c'est trop long", "  ", "T'habites à quel étage ?", "On se capte plus tard", "Cinquième en trop", "Sixième coupé"],
+}
+
+
+def test_new_scenario_random_dedups_and_persists(tmp_path):
+    c = cfg(tmp_path)
+    f = Fake(NEW_SC)
+    out = fl.new_scenario(c, T, "daily", client=f)
+    sc = out["scenario"]
+    assert out["ok"] and sc["id"].startswith("dyn-") and len(sc["id"]) == 12 and sc["custom"] and sc["pack"] == "daily"
+    assert sc["chunks"] == ["Grave, c'est trop long", "T'habites à quel étage ?", "On se capte plus tard", "Cinquième en trop"]
+    sent = f.sent["messages"][0]["content"]
+    assert "避重列表" in sent and fl.SCENARIOS[0]["title_zh"] in sent and f.sent["max_tokens"] == 1500
+    # 第二次生成，避重列表里要带上第一次生成的
+    f2 = Fake(NEW_SC)
+    fl.new_scenario(c, T, "daily", client=f2)
+    assert NEW_SC["title_zh"] in f2.sent["messages"][0]["content"]
+    ov = fl.overview(c, T)
+    assert ov["scenarios"][1]["id"] == sc["id"] and len(ov["scenarios"]) == len(fl.SCENARIOS) + 2
+    keys = {"id", "pack", "title_zh", "title_fr", "partner", "opener_fr", "opener_zh", "goal_zh", "chunks"}
+    assert all(keys <= set(s) for s in ov["scenarios"])
+
+
+def test_new_scenario_custom_topic(tmp_path):
+    c = cfg(tmp_path)
+    f = Fake(NEW_SC)
+    assert fl.new_scenario(c, T, "custom", "  去面包店买可颂 ", client=f)["ok"]
+    sent = f.sent["messages"][0]["content"]
+    assert "去面包店买可颂" in sent and "避重列表" not in sent
+
+
+def test_dynamic_scenario_full_chat_and_recap(tmp_path):
+    c = cfg(tmp_path)
+    sid = fl.new_scenario(c, T, "gym", client=Fake(NEW_SC))["scenario"]["id"]
+    turn = Fake({k: "x" for k in fl.CHAT_SCHEMA["required"]})
+    assert fl.chat_turn(c, T, sid, [], "Ouais grave", client=turn)["ok"]
+    assert NEW_SC["partner"] in turn.sent["messages"][0]["content"]
+    fl.chat_turn(c, T, "gym-tourner", [], "Salut", client=turn)
+    assert fl.overview(c, T)["recent_chat_ids"] == ["gym-tourner", sid]
+    fl.chat_turn(c, T, sid, [], "Encore", client=turn)
+    assert fl.overview(c, T)["recent_chat_ids"] == [sid, "gym-tourner"]
+    rec = fl.chat_recap(c, T, sid, [{"role": "user", "text": "Ouais grave"}],
+                        client=Fake({"bravo": "棒", "fautes": [], "chunks": []}))
+    assert rec["ok"]
+
+
+def test_new_scenario_failure_and_bad_pack(tmp_path):
+    c = cfg(tmp_path)
+    out = fl.new_scenario(c, T, "gym", client=Fake({}, stop="refusal"))
+    assert out == {"ok": False, "why": "AI 伙伴没答上来"}
+    assert len(fl.overview(c, T)["scenarios"]) == len(fl.SCENARIOS)
+    with pytest.raises(ValueError):
+        fl.new_scenario(c, T, "space", client=Fake(NEW_SC))
+
+
+def test_new_scenario_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from workbench import api, chat
+    c = cfg(tmp_path)
+    monkeypatch.setattr(api, "load_config", lambda: c)
+    monkeypatch.setattr(chat, "structured", lambda *a, **k: (dict(NEW_SC), None))
+    tc = TestClient(api.app)
+    r = tc.post("/api/french/chat/new-scenario", json={"pack": "campus", "topic": "实习面试"})
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["scenario"]["pack"] == "campus"
+    assert tc.get("/api/french/packs").json()["scenarios"][0]["id"] == r.json()["scenario"]["id"]
+    assert tc.post("/api/french/chat/new-scenario", json={"pack": "bad"}).status_code == 422
+    assert tc.post("/api/french/chat/new-scenario", json={"topic": "x" * 201}).status_code == 422

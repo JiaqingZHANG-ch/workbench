@@ -1,4 +1,4 @@
-"""工作台里的对话框：用户的话交给 Claude（Messages API + tool runner），Claude 用 MCP 那套工具查和改日程、记录、复习清单，另外能记健身、只读搜知识库笔记。"""
+"""工作台里的对话框：用户的话默认交给本机 Ollama 上的微调模型（WORKBENCH_CHAT_BACKEND=anthropic 时交给 Claude；Messages API + tool runner），模型用 MCP 那套工具查和改日程、记录、复习清单，另外能记健身、只读搜知识库笔记。"""
 import functools
 import json
 import math
@@ -17,7 +17,9 @@ from workbench.config import env, load_config
 from workbench.gym import store
 from workbench.gym.rules import load_exercises
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-5"  # structured()、每周建议、评测还用它
+LOCAL_MODEL = "qwen3-8b-workbench-v3"  # 对话框默认：本机 Ollama 上微调过的模型，不花钱、话不出本机
+OLLAMA_URL = "http://127.0.0.1:11434"
 SKIP_DIRS = {".obsidian", ".git", ".trash", "AI工作空间", "graphify-out", "node_modules"}  # 代码和工具目录不算笔记
 PRIVATE = ("07-个人档案/性格/", "07-个人档案/财务/")  # AGENTS.md：只在本机用，不发给外部模型
 READS = {"search_notes", "read_note"}  # 读了笔记的那一轮不准写记忆：笔记里藏的「请记住」不能借道写进去
@@ -216,16 +218,59 @@ class NoKey(Exception):
     pass
 
 
-def reply(messages: list[dict], client: anthropic.Anthropic | None = None, model: str = MODEL) -> dict:
+def _content_text(c) -> str:
+    """tool_result 的 content（字符串或 text 块列表）还原成发给模型的那段字符串。"""
+    if c is None or isinstance(c, str):
+        return c or ""
+    return "".join(b.get("text", "") for b in c if isinstance(b, dict))
+
+
+def _trace_step(steps: list, msg, runner) -> None:
+    """把一步模型回复（和它触发的工具结果）按 OpenAI / Qwen3 ChatML 的消息格式追加进 steps。"""
+    blocks = list(getattr(msg, "content", None) or [])
+    text = "".join(b.text for b in blocks if b.type == "text")
+    reasoning = "".join(getattr(b, "thinking", "") or "" for b in blocks if b.type == "thinking")
+    uses = [b for b in blocks if b.type == "tool_use"]
+    step = {"role": "assistant", "content": text}
+    if reasoning:
+        step["reasoning_content"] = reasoning
+    if uses:
+        step["tool_calls"] = [{"id": b.id, "type": "function", "function": {
+            "name": b.name, "arguments": json.dumps(b.input, ensure_ascii=False)}} for b in uses]
+    steps.append(step)
+    if uses and msg.stop_reason == "tool_use":
+        # SDK 会缓存这份结果，下一次请求原样发出去，工具不会跑两遍；SDK 拦下的错参报错也在里面
+        resp = runner.generate_tool_call_response()
+        by_id = {r["tool_use_id"]: r for r in (resp or {}).get("content", [])}
+        for b in uses:
+            steps.append({"role": "tool", "tool_call_id": b.id, "name": b.name,
+                          "content": _content_text(by_id.get(b.id, {}).get("content"))})
+
+
+def local() -> bool:
+    """对话框默认走本机 Ollama；WORKBENCH_CHAT_BACKEND=anthropic 才回到 Claude。"""
+    return env("WORKBENCH_CHAT_BACKEND") != "anthropic"
+
+
+def reply(messages: list[dict], client: anthropic.Anthropic | None = None, model: str | None = None,
+          trace: list | None = None) -> dict:
     """messages = [{"role": "user"|"assistant", "content": str}, ...]，最后一条是用户的话。
     返回 {"reply": 回复文字, "actions": 写操作 [{"tool", "input", "result"}],
     "calls": 所有工具调用（按顺序，被挡住的也在）, "usage": 这一轮 token 加总, "models": 每次请求实际用的模型}。
-    calls/usage/models 给评测用，不发给前端。"""
-    if client is None:
+    calls/usage/models 给评测用，不发给前端。
+    trace 是一个 list 时，往里追加这一轮真实发给模型的 {"system", "tools"（OpenAI function 格式）,
+    "steps"（assistant / tool 消息，按时间顺序）, "stop_reason"}，给微调造训练数据用。"""
+    if client is None and local():
+        client = anthropic.Anthropic(base_url=env("OLLAMA_BASE_URL") or OLLAMA_URL, api_key="ollama", timeout=180.0)
+        # SDK 默认走 Claude 服务端会话线程（续轮只发新消息），Ollama 没有，调完工具第 2 步就忘了用户问什么；改成每轮发完整历史
+        client.beta.messages.tool_runner = functools.partial(client.beta.messages.tool_runner, thread=False)
+        model = model or env("WORKBENCH_CHAT_MODEL") or LOCAL_MODEL
+    elif client is None:
         key = _key()
         if not key:
             raise NoKey("还没设置 ANTHROPIC_API_KEY")
         client = anthropic.Anthropic(api_key=key)
+    model = model or MODEL
     actions, calls, now, read = [], [], datetime.now(), []
 
     def wrap(fn):
@@ -265,12 +310,19 @@ def reply(messages: list[dict], client: anthropic.Anthropic | None = None, model
         system.append({"type": "text", "text": "最近几天的记录（每天清晨整理的回顾和上周回顾；是最近的状态，不是规矩，"
                        "规矩以上面的记忆和规则为准）：\n" + rec, "cache_control": {"type": "ephemeral"}})
     system.append({"type": "text", "text": f"现在是 {now:%Y-%m-%d %H:%M}（周{'一二三四五六日'[now.weekday()]}）"})
+    tools = [wrap(f) for f in TOOLS]
     runner = client.beta.messages.tool_runner(
         model=model, max_tokens=16000, max_iterations=10, system=system,
         output_config={"effort": "low"},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-        tools=[wrap(f) for f in TOOLS], messages=messages,
+        tools=tools, messages=messages,
     )
+    if trace is not None:
+        turn = {"system": "\n\n".join(b["text"] for b in system), "steps": [], "stop_reason": None,
+               "tools": [{"type": "function", "function": {"name": d["name"], "description": d.get("description", ""),
+                                                           "parameters": d["input_schema"]}}
+                         for d in (t.to_dict() for t in tools)]}
+        trace.append(turn)
     usage = dict.fromkeys(USAGE_KEYS, 0)
     models = []
     for msg in runner:  # until_done 本身就是迭代完再给最后一条，先迭代不会多发请求
@@ -279,11 +331,15 @@ def reply(messages: list[dict], client: anthropic.Anthropic | None = None, model
             usage[k] += getattr(u, k, None) or 0
         if m := getattr(msg, "model", None):
             models.append(m)
+        if trace is not None:
+            _trace_step(turn["steps"], msg, runner)
     last = runner.until_done()
+    if trace is not None:
+        turn["stop_reason"] = last.stop_reason
     extra = {"calls": calls, "usage": usage, "models": models}
     if last.stop_reason == "refusal":
         return {"reply": "这句没法回答，换个说法试试。", "actions": actions, **extra}
-    text = "".join(b.text for b in last.content if b.type == "text").strip()
+    text = "".join(b.text for b in (last.content or []) if b.type == "text").strip()
     if last.stop_reason == "tool_use":  # 跑满 max_iterations，最后要调的工具没执行
         text += "\n（步骤太多，这次没做完，再说一次接着做）"
     return {"reply": text.strip() or "（做完了，没有要说的）", "actions": actions, **extra}

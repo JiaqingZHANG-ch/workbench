@@ -5,6 +5,8 @@
 - 个人语岛（ISLANDS）：每天讲 1–2 分钟真实生活小事，AI 先像朋友一样接茬，再生成 30 秒地道口语版供影子跟读。
 练习记录存入 data/french.db 的 life_log 表，与每周进度带打通。"""
 import json
+import random
+import uuid
 from contextlib import closing
 from datetime import date, timedelta
 
@@ -389,13 +391,49 @@ REACTION_COACH_SCHEMA = {
 }
 
 
+NEW_PACKS = {"gym": "健身房", "campus": "同学日常（学校里和法国同学）", "daily": "生活随聊（超市、修车、邻居、朋友聚会等）", "custom": "自由生活（任何法国年轻人日常场景）"}
+SC_KEYS = ("title_zh", "title_fr", "partner", "opener_fr", "opener_zh", "goal_zh")
+
+NEW_SCENARIO_SYS = """你为一位在法国读研、法语 B2 的中国留学生设计「真场景乒乓对聊」的口语练习场景。
+场景要是法国年轻人真实会遇到的日常对话，接地气、具体、有画面感，能自然来回聊 6–8 轮。
+- title_zh：「地点/关系 · 具体在聊什么」格式的中文标题；title_fr：对应的简短法语标题。
+- partner：法国对话角色（虚构法语名、年龄、身份、性格一句话），不要用真实人物。
+- opener_fr：这个角色开口的第一句，地道口语（用 tu，1–2 句，结尾带一个能接的问题）；opener_zh：它的中文翻译。
+- goal_zh：一句中文对话目标，提示学生该接什么、怎么把话题聊开、记得反问。
+- chunks：4 句这个场景里最实用的法语口语救命句块（短句，学生卡壳时能直接用）。
+不要写真实姓名、具体学校或城市名、任何个人隐私。"""
+
+NEW_SCENARIO_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": [*SC_KEYS, "chunks"],
+    "properties": {**{k: {"type": "string"} for k in SC_KEYS}, "chunks": {"type": "array", "items": {"type": "string"}}},
+}
+
+RECENT_CUSTOM = 12
+
+
 def _db(cfg):
     db = french_daily._db(cfg)
     db.execute(
         "CREATE TABLE IF NOT EXISTS life_log("
         "id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, words INTEGER NOT NULL)"
     )
+    db.execute("CREATE TABLE IF NOT EXISTS custom_scenarios(id TEXT PRIMARY KEY, pack TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL)")
     return db
+
+
+def _custom_scenarios(db, limit: int = RECENT_CUSTOM) -> list[dict]:
+    rows = db.execute("SELECT id, pack, data FROM custom_scenarios ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
+    return [{**json.loads(d), "id": i, "pack": p, "custom": True} for i, p, d in rows]
+
+
+def _find_scenario(cfg, scenario_id: str) -> dict | None:
+    sc = next((s for s in SCENARIOS if s["id"] == scenario_id), None)
+    if sc:
+        return sc
+    with closing(_db(cfg)) as db:
+        row = db.execute("SELECT pack, data FROM custom_scenarios WHERE id = ?", (scenario_id,)).fetchone()
+    return {**json.loads(row[1]), "id": scenario_id, "pack": row[0], "custom": True} if row else None
 
 
 def _log_life(cfg, today: date, kind: str, ref: str, words: int) -> None:
@@ -411,6 +449,9 @@ def overview(cfg, today: date) -> dict:
     with closing(_db(cfg)) as db:
         rows = db.execute("SELECT day, kind, ref, words FROM life_log WHERE day >= ?", (mon.isoformat(),)).fetchall()
         rev_days = {r[0] for r in db.execute("SELECT DISTINCT day FROM reviews WHERE day >= ?", (mon.isoformat(),))}
+        customs = _custom_scenarios(db)
+        recent = [r[0] for r in db.execute(
+            "SELECT ref FROM life_log WHERE kind = 'chat' GROUP BY ref ORDER BY MAX(id) DESC LIMIT 20")]
     life_days = {r[0] for r in rows}
     done_days = rev_days | life_days
     today_rows = [r for r in rows if r[0] == t]
@@ -420,7 +461,8 @@ def overview(cfg, today: date) -> dict:
     return {
         "packs": PACKS,
         "reactions": [{**r, "done": r["id"] in done_reactions} for r in REACTIONS],
-        "scenarios": SCENARIOS,
+        "scenarios": customs + SCENARIOS,
+        "recent_chat_ids": recent,
         "islands": ISLANDS,
         "today": {
             "reactions_done": len(done_reactions),
@@ -468,7 +510,7 @@ def reaction_coach(cfg, today: date, reaction_id: str, said: str, client=None) -
 
 
 def chat_turn(cfg, today: date, scenario_id: str, history: list[dict], user_text: str, client=None) -> dict:
-    sc = next((s for s in SCENARIOS if s["id"] == scenario_id), None)
+    sc = _find_scenario(cfg, scenario_id)
     if not sc:
         raise KeyError(scenario_id)
     text = " ".join(user_text.split())
@@ -493,7 +535,7 @@ def chat_turn(cfg, today: date, scenario_id: str, history: list[dict], user_text
 
 
 def chat_recap(cfg, today: date, scenario_id: str, history: list[dict], client=None) -> dict:
-    sc = next((s for s in SCENARIOS if s["id"] == scenario_id), None)
+    sc = _find_scenario(cfg, scenario_id)
     if not sc:
         raise KeyError(scenario_id)
     user_utts = [m.get("text", "").strip() for m in history if m.get("role") == "user" and m.get("text", "").strip()]
@@ -516,6 +558,32 @@ def chat_recap(cfg, today: date, scenario_id: str, history: list[dict], client=N
     with closing(log.connect(log.path_for(cfg))) as db:
         log.add(db, "done", CHAT_TITLE, today, note=f"{sc['title_zh']} · {len(user_utts)} 轮对聊")
     return {"ok": True, "logged": logged, **out}
+
+
+def new_scenario(cfg, today: date, pack: str = "gym", topic: str = "", client=None) -> dict:
+    """现场生成一个新对聊场景并存进 custom_scenarios；topic 为空就按 pack 随机出个没聊过的。"""
+    if pack not in NEW_PACKS:
+        raise ValueError(f"不认识的场景包：{pack}")
+    topic = " ".join(topic.split())
+    with closing(_db(cfg)) as db:
+        seen = [s["title_zh"] for s in _custom_scenarios(db) + SCENARIOS]
+    if topic:
+        prompt = f"【用户想聊的话题】{topic}\n严格围绕这个话题设计场景、法国人角色、开场白、对话目标和 4 个救命句块。"
+    else:
+        prompt = (f"【场景类型】{NEW_PACKS[pack]}\n随机想一个新鲜、具体、接地气的法国年轻人日常对话场景（随机种子 {random.randint(1, 10**6)}）。\n"
+                  "【避重列表：下面这些已经练过，别重复也别太像】\n" + "\n".join(f"- {t}" for t in seen))
+    out, err = chat.structured(NEW_SCENARIO_SYS, prompt, NEW_SCENARIO_SCHEMA, "AI 伙伴", client=client, max_tokens=1500)
+    if err:
+        return {"ok": False, "why": err}
+    data = {k: str(out.get(k) or "").strip() for k in SC_KEYS}
+    data["chunks"] = [c.strip() for c in out.get("chunks") or [] if isinstance(c, str) and c.strip()][:4]
+    if not data["opener_fr"] or len(data["chunks"]) < 3:
+        return {"ok": False, "why": "AI 伙伴没答上来"}
+    sid = f"dyn-{uuid.uuid4().hex[:8]}"
+    with closing(_db(cfg)) as db, db:
+        db.execute("INSERT INTO custom_scenarios(id, pack, day, data) VALUES(?,?,?,?)",
+                   (sid, pack, today.isoformat(), json.dumps(data, ensure_ascii=False)))
+    return {"ok": True, "scenario": {"id": sid, "pack": pack, "custom": True, **data}}
 
 
 def island_story(cfg, today: date, island_id: str, text: str, client=None) -> dict:

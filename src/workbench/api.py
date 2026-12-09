@@ -343,7 +343,9 @@ def api_chat(b: ChatBody):
     except anthropic.RateLimitError:
         raise HTTPException(503, "请求太频繁或额度用完了，过一会再试")
     except (anthropic.APIConnectionError, anthropic.APIStatusError) as e:
-        raise HTTPException(503, f"连不上 Claude：{getattr(e, 'message', e)}")
+        if chat.local() and type(e) is anthropic.APIConnectionError:  # 超时也是它的子类，那是模型太慢，不是没启动
+            raise HTTPException(503, "连不上本机助手（Ollama 没启动？运行 工具与运行环境/Ollama-启动.ps1 即可）")
+        raise HTTPException(503, f"连不上{'本机助手' if chat.local() else ' Claude'}：{getattr(e, 'message', e)}")
     memory.save_turn(load_config(), b.messages[-1].content, out["reply"], out["actions"], datetime.now())
     pages = {"edit_schedule": "schedule", "replan_today": "schedule", "undo_replan": "schedule", "log_gym": "gym",
              "check_review_item": "review"}  # 其余写的都是完成记录 / 问题 / 记忆
@@ -753,6 +755,22 @@ def api_french_chat_recap(b: FrChatRecap):
         raise HTTPException(400, str(e))
     except (OSError, sqlite3.Error):
         raise HTTPException(503, "没记上，稍后再试")
+
+
+class FrNewScenario(BaseModel):
+    pack: Literal["gym", "campus", "daily", "custom"] = "gym"
+    topic: str = Field(default="", max_length=200)
+
+
+@app.post("/api/french/chat/new-scenario")
+def api_french_new_scenario(b: FrNewScenario):
+    from workbench import french_life
+    try:
+        return french_life.new_scenario(load_config(), date.today(), b.pack, b.topic)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "没存上新话题，稍后再试")
 
 
 class FrIsland(BaseModel):

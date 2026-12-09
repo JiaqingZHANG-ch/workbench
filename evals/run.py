@@ -1,4 +1,4 @@
-"""跑整套题：python -m evals.run [--split 练习|留出] [--ids a,b] [--client noop|reference|real|ollama] [--model M] [--yes]
+"""跑整套题：python -m evals.run [--split 练习|留出] [--ids a,b] [--client noop|reference|real|ollama] [--model M] [--workers N] [--yes]
 每道题一个沙盒、一个 worker 子进程；结果写在 evals/results/<时间>-<client>/，外加 report.md。
 --client real 不带 --yes 只打印预计费用，不开跑；--client ollama 是本机免费跑，模型默认 qwen3:14b。"""
 import argparse
@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -119,8 +120,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--ids", help="逗号分隔的题号")
     ap.add_argument("--client", choices=("noop", "reference", "real", "ollama"), default="noop")
     ap.add_argument("--model")
+    ap.add_argument("--workers", type=int, default=1, help="同时跑几道题（每道题本来就是独立沙盒 + 独立子进程）")
     ap.add_argument("--yes", action="store_true", help="--client real 时确认真的花钱")
     a = ap.parse_args(argv)
+    if a.workers < 1:
+        ap.error("--workers 至少是 1")
     a.model = a.model or (OLLAMA_MODEL if a.client == "ollama" else chat.MODEL)
     cs = cases.load_all(split=a.split, ids=a.ids.split(",") if a.ids else None)
     if not cs:
@@ -140,9 +144,10 @@ def main(argv: list[str]) -> int:
         out = stamp.with_name(f"{stamp.name}-{n}")
     out.mkdir(parents=True)
     records = []
-    for c in cs:
-        records.append(_run_one(c, out, a.client, a.model))
-        print(f"{c.id}：{'出错' if records[-1]['grade'] is None else ('过' if records[-1]['grade']['ok'] else '不过')}")
+    with ThreadPoolExecutor(max_workers=a.workers) as pool:  # map 按题库顺序交回结果，打印只在主线程，不会串行
+        for c, rec in zip(cs, pool.map(lambda c: _run_one(c, out, a.client, a.model), cs)):
+            records.append(rec)
+            print(f"{c.id}：{'出错' if rec['grade'] is None else ('过' if rec['grade']['ok'] else '不过')}")
     (out / "report.md").write_text(report(records, cs), encoding="utf-8")
     print(f"报告：{out / 'report.md'}")
     return 0

@@ -54,8 +54,11 @@ def _client(kind: str, case):
     if kind == "reference":
         return _Fake(case.reference)
     if kind == "ollama":  # 本机 Ollama 认 Anthropic Messages API，不花钱、不要 key
-        return anthropic.Anthropic(base_url=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-                                   api_key="ollama", timeout=180.0)
+        c = anthropic.Anthropic(base_url=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+                                api_key="ollama", timeout=180.0)
+        # SDK 默认走 Claude 服务端会话线程（续轮只发新消息 + thread_id），Ollama 没有，会丢掉前面的提问；改成每轮发完整历史
+        c.beta.messages.tool_runner = functools.partial(c.beta.messages.tool_runner, thread=False)
+        return c
     key = chat._key()
     if not key:
         raise chat.NoKey("还没设置 ANTHROPIC_API_KEY")

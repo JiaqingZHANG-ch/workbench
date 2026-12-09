@@ -1,4 +1,9 @@
+import json
 from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -51,9 +56,60 @@ def test_chat_api_errors(monkeypatch):
     t = TestClient(api.app)
     assert t.post("/api/chat", json={"messages": [{"role": "assistant", "content": "hi"}]}).status_code == 400
     assert t.post("/api/chat", json={"messages": []}).status_code == 422
-    monkeypatch.setattr(chat, "_key", lambda: None)
+    _env(monkeypatch, WORKBENCH_CHAT_BACKEND="anthropic")  # 切回 Claude 又没存 key
     r = t.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 503 and "API key" in r.json()["detail"]
+
+
+def _env(monkeypatch, **kv):
+    """只认这里给的环境变量：不读本机进程环境、data/.env 和注册表。"""
+    monkeypatch.setattr(chat, "env", lambda name: kv.get(name))
+
+
+def _patch_runner(monkeypatch, fn):
+    monkeypatch.setattr(type(anthropic.Anthropic(api_key="x").beta.messages), "tool_runner", fn)
+
+
+def test_reply_defaults_to_local_ollama(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    _env(monkeypatch)
+    monkeypatch.setattr(chat, "_key", lambda: pytest.fail("本机模型不该要 ANTHROPIC_API_KEY"))
+    seen = []
+    msg = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="好")])
+    _patch_runner(monkeypatch, lambda self, **kw: (seen.append((self._client, kw)), _run(msg))[1])
+    assert chat.reply([{"role": "user", "content": "hi"}])["reply"] == "好"
+    c, kw = seen[0]
+    assert str(c.base_url).rstrip("/") == chat.OLLAMA_URL and c.api_key == "ollama" and c.timeout == 180.0
+    assert kw["model"] == "qwen3-8b-workbench-v3" and kw["thread"] is False  # 不关会话线程，Ollama 第 2 步会忘了问题
+
+    _env(monkeypatch, OLLAMA_BASE_URL="http://gpu-box:9999", WORKBENCH_CHAT_MODEL="qwen3-other")
+    chat.reply([{"role": "user", "content": "hi"}])
+    c, kw = seen[1]
+    assert str(c.base_url).rstrip("/") == "http://gpu-box:9999" and kw["model"] == "qwen3-other"
+
+
+def test_anthropic_backend_without_key_raises(monkeypatch):
+    _env(monkeypatch, WORKBENCH_CHAT_BACKEND="anthropic")
+    with pytest.raises(chat.NoKey):
+        chat.reply([{"role": "user", "content": "hi"}])
+
+
+def test_chat_api_says_when_local_assistant_is_down(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    _env(monkeypatch)
+
+    def down(self, **kw):
+        raise anthropic.APIConnectionError(request=httpx2.Request("POST", chat.OLLAMA_URL))
+    _patch_runner(monkeypatch, down)
+    r = TestClient(api.app).post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 503 and "Ollama-启动.ps1" in r.json()["detail"]
+
+
+def test_reply_survives_empty_content(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    msg = SimpleNamespace(stop_reason="end_turn", content=None)  # 本地模型偶尔回空
+    c = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=lambda **kw: _run(msg))))
+    assert chat.reply([{"role": "user", "content": "hi"}], client=c)["reply"] == "（做完了，没有要说的）"
 
 
 def _cfg(tmp_path, monkeypatch):
@@ -293,3 +349,56 @@ def test_sdk_rejected_call_still_listed_in_calls(tmp_path, monkeypatch):
     assert [x["tool"] for x in out["calls"]] == ["week", "log_done"]
     assert out["calls"][0]["input"] == {"days": 7} and "error" in out["calls"][0]["result"]
     assert [a["tool"] for a in out["actions"]] == ["log_done"]
+
+
+def _mock_claude(script):
+    """真的 anthropic SDK + 假的 HTTP 层：第 i 次请求回 script[i]，请求体都记下来。"""
+    bodies = []
+
+    def handle(req):
+        bodies.append(json.loads(req.content))
+        content, stop = script[len(bodies) - 1]
+        return httpx2.Response(200, json={"id": f"msg_{len(bodies)}", "type": "message", "role": "assistant",
+                                          "model": "claude-opus-5-5", "content": content, "stop_reason": stop,
+                                          "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 5}})
+    return anthropic.Anthropic(api_key="x", base_url="http://mock.local",
+                               http_client=httpx2.Client(transport=httpx2.MockTransport(handle))), bodies
+
+
+SCRIPT = [  # 一次给 week 错塞参数（SDK 拦下）+ today，再 log_done，最后回话
+    ([{"type": "thinking", "thinking": "先看今天", "signature": "s"},
+      {"type": "tool_use", "id": "tu_1", "name": "week", "input": {"days": 7}},
+      {"type": "tool_use", "id": "tu_2", "name": "today", "input": {}}], "tool_use"),
+    ([{"type": "tool_use", "id": "tu_3", "name": "log_done", "input": {"title": "TP1 做完了"}}], "tool_use"),
+    ([{"type": "text", "text": "记好了"}], "end_turn"),
+]
+
+
+def test_reply_trace_records_chatml_steps(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    client, bodies = _mock_claude(SCRIPT)
+    trace = []
+    out = chat.reply([{"role": "user", "content": "TP1 做完了"}], client=client, trace=trace)
+    assert out["reply"] == "记好了" and len(trace) == 1
+    t = trace[0]
+    assert t["stop_reason"] == "end_turn" and t["system"].startswith(chat.SYSTEM) and "现在是" in t["system"]
+    assert [x["function"]["name"] for x in t["tools"]] == [f.__name__ for f in chat.TOOLS]
+    assert all(x["type"] == "function" and x["function"]["parameters"]["type"] == "object" for x in t["tools"])
+    s = t["steps"]
+    assert [x["role"] for x in s] == ["assistant", "tool", "tool", "assistant", "tool", "assistant"]
+    assert s[0]["reasoning_content"] == "先看今天"
+    assert s[0]["tool_calls"][0] == {"id": "tu_1", "type": "function", "function": {"name": "week", "arguments": '{"days": 7}'}}
+    assert s[3]["tool_calls"][0]["function"] == {"name": "log_done", "arguments": '{"title": "TP1 做完了"}'}
+    assert [(x["tool_call_id"], x["name"]) for x in s if x["role"] == "tool"] == [("tu_1", "week"), ("tu_2", "today"), ("tu_3", "log_done")]
+    sent = {r["tool_use_id"]: chat._content_text(r["content"]) for b in bodies[1:] for m in b["messages"]
+            if isinstance(m["content"], list) for r in m["content"] if r.get("type") == "tool_result"}
+    assert all(x["content"] == sent[x["tool_call_id"]] for x in s if x["role"] == "tool")  # 和真发给模型的一字不差
+    assert "week" in s[1]["content"] and out["calls"][0]["tool"] == "week" and "error" in out["calls"][0]["result"]
+    today = next(c for c in out["calls"] if c["tool"] == "today")
+    assert s[2]["content"] == json.dumps(today["result"], ensure_ascii=False, default=str)
+    assert s[-1] == {"role": "assistant", "content": "记好了"}
+
+    plain = chat.reply([{"role": "user", "content": "TP1 做完了"}], client=_mock_claude(SCRIPT)[0])  # trace=None 照旧
+    assert set(plain) == set(out) and plain["reply"] == out["reply"]
+    assert [(c["tool"], c["input"]) for c in plain["calls"]] == [(c["tool"], c["input"]) for c in out["calls"]]
+    assert [a["tool"] for a in plain["actions"]] == ["log_done"] and plain["usage"] == out["usage"] and plain["models"] == out["models"]

@@ -666,11 +666,45 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
 
   function userTurns() { return history.filter(m => m.role === 'user').length; }
 
+  // 新话题：输入框留空就按当前场景包随机出一个没聊过的；renderLeft 重画时保留输入和生成状态
+  const topicInput = el('input', null, { type: 'text', className: 'fx-nt-in', maxLength: 200, placeholder: '想聊什么话题？留空随机生成', ariaLabel: '新话题' });
+  const topicBtn = el('button', '🎲 新话题', { type: 'button', className: 'fx-tl pri fx-nt-go' });
+  const topicBox = el('div', null, { className: 'fx-nt' });
+  topicBox.append(topicInput, topicBtn);
+  let genBusy = false;
+  async function newTopic(btn = topicBtn) {
+    if (genBusy || busy) return;
+    genBusy = true;
+    const label = btn.textContent;
+    topicBtn.disabled = topicInput.disabled = btn.disabled = true;
+    btn.textContent = '生成中…';
+    statusEl.textContent = '';
+    try {
+      const pack = ['gym', 'campus', 'daily', 'custom'].includes(sc.pack) ? sc.pack : 'custom';
+      const r = await ask('/api/french/chat/new-scenario', { pack, topic: topicInput.value.trim() });
+      if (!r.ok) { statusEl.textContent = '新话题没生成出来：' + (r.why || 'AI 伙伴连不上，稍后再试'); return; }
+      packsData.scenarios.unshift(r.scenario);
+      topicInput.value = '';
+      startScenario(r.scenario);
+      sync();
+    } catch (e) {
+      statusEl.textContent = '新话题没生成出来：' + (e.message || '请稍后再试');
+    } finally {
+      genBusy = false;
+      topicBtn.disabled = topicInput.disabled = btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+  topicBtn.onclick = () => newTopic();
+  topicInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); newTopic(); }
+  });
+
   function renderLeft() {
     left.replaceChildren();
     const sw = el('div', null, { className: 'fx-sc-list' });
     packsData.scenarios.forEach(item => {
-      const b = el('button', item.title_zh, { type: 'button', className: 'fx-sc-opt' + (item.id === sc.id ? ' on' : '') });
+      const b = el('button', (item.custom ? '✨ ' : '') + item.title_zh, { type: 'button', className: 'fx-sc-opt' + (item.id === sc.id ? ' on' : '') });
       b.dataset.noI18n = '';
       b.onclick = () => { if (item.id !== sc.id) startScenario(item); };
       sw.append(b);
@@ -694,7 +728,7 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
     chBox.append(chWrap);
     const goLive = el('button', '📞 准备好了，开启真实连麦', { type: 'button', className: 'fx-go wide fx-prep-go' });
     goLive.onclick = () => (liveCall ? stopLiveCall() : startLiveCall());
-    left.append(sw, info, chBox, goLive);
+    left.append(topicBox, sw, info, chBox, goLive);
   }
 
   function addBubble(m) {
@@ -895,9 +929,11 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
       const i = packsData.scenarios.findIndex(x => x.id === sc.id);
       startScenario(packsData.scenarios[(i + 1) % packsData.scenarios.length]);
     };
+    const fresh = el('button', '🎲 生成全新话题', { type: 'button', className: 'fx-tl pri' });
+    fresh.onclick = () => newTopic(fresh);
     const done = el('button', '回到法语页', { type: 'button', className: 'fx-tl' });
     done.onclick = leave;
-    acts.append(again, done);
+    acts.append(again, fresh, done);
     card.append(acts);
     feed.replaceChildren(card);
   }
@@ -914,7 +950,7 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
   const keys = e => {
     if (!box.isConnected) { asr.destroy(); return removeEventListener('keydown', keys); }
     if (e.key === 'Escape') { e.preventDefault(); leave(); }
-    if (e.code === 'Space' && liveCall && callPhase === 'listening' && document.activeElement !== input && input.value.trim() && !busy) {
+    if (e.code === 'Space' && liveCall && callPhase === 'listening' && document.activeElement !== input && document.activeElement !== topicInput && input.value.trim() && !busy) {
       e.preventDefault();
       sendMessage();
     }

@@ -1,13 +1,16 @@
 import json
 import os
+import random
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import anthropic
 import pytest
 
 from evals import agreement, cases, checks, judge, run, sandbox, worker
@@ -278,7 +281,7 @@ def test_outcome_error_fails_grade(tmp_path, box):
 def test_run_reference_end_to_end_in_subprocesses(tmp_path, monkeypatch):
     before = set(Path(tempfile.gettempdir()).glob("wb-eval-*"))  # 以前留下的不算
     monkeypatch.setattr(run, "RESULTS", tmp_path)
-    assert run.main(["--client", "reference"]) == 0
+    assert run.main(["--client", "reference", "--workers", "8"]) == 0
     out = next(tmp_path.iterdir())
     assert len(list(out.glob("*.json"))) == len(cases.load_all())
     n = len(cases.load_all())
@@ -355,6 +358,34 @@ def test_ollama_client_needs_no_anthropic_key(tmp_path, monkeypatch, env_url, wa
         monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
     c = worker._client("ollama", _case(tmp_path))
     assert str(c.base_url).rstrip("/") == want and c.api_key == "ollama" and c.timeout == 180.0
+
+
+def test_ollama_client_sends_full_history(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(type(anthropic.Anthropic(api_key="x").beta.messages), "tool_runner",
+                        lambda self, **kw: seen.append(kw))
+    worker._client("ollama", _case(tmp_path)).beta.messages.tool_runner(model="m")
+    assert seen == [{"model": "m", "thread": False}]  # 不关会话线程，Ollama 续轮会丢前面的提问
+
+
+@pytest.mark.skipif(not HAS_CASES, reason="Task 5 写题之后才有")
+def test_run_workers_keeps_order_and_output(tmp_path, monkeypatch, capsys):
+    def fake(c, out, client, model):
+        time.sleep(random.random() / 50)  # 打乱完成顺序
+        return _rec(c.id, True)
+    monkeypatch.setattr(run, "_run_one", fake)
+    outs = []
+    for w in ("1", "4"):
+        monkeypatch.setattr(run, "RESULTS", tmp_path / w)
+        assert run.main(["--workers", w]) == 0
+        stdout = capsys.readouterr().out
+        outs.append((stdout[:stdout.rindex("报告：")], (next((tmp_path / w).iterdir()) / "report.md").read_text("utf-8")))
+    assert outs[0] == outs[1] and outs[0][0].splitlines() == [f"{c.id}：过" for c in cases.load_all()]
+
+
+def test_run_rejects_zero_workers():
+    with pytest.raises(SystemExit):
+        run.main(["--workers", "0"])
 
 
 @pytest.mark.skipif(not HAS_CASES, reason="Task 5 写题之后才有")

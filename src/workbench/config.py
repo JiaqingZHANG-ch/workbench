@@ -34,9 +34,29 @@ def load_config(path: Path = Path("data/config.json")) -> Config:
     return Config(**raw)
 
 
+ENV_FILE = Path(__file__).resolve().parents[2] / "data" / ".env"
+
+
+def _dotenv(name: str, path: Path | None = None) -> str | None:
+    """工作台私有的本地密钥文件 data/.env（不进 git，避免污染全局环境变量）。"""
+    try:
+        text = (ENV_FILE if path is None else path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == name:
+            v = v.strip().strip('"').strip("'")
+            return v or None
+    return None
+
+
 def env(name: str) -> str | None:
-    """环境变量；Windows 上用户用 SetEnvironmentVariable(..., 'User') 刚存的，已经在跑的服务进程看不到，就直接读注册表。"""
-    v = os.environ.get(name)
+    """环境变量：先看进程环境，再看工作台私有 data/.env，最后读 Windows 用户注册表。"""
+    v = os.environ.get(name) or _dotenv(name)
     if v or os.name != "nt":
         return v
     import winreg
