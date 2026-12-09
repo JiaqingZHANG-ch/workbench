@@ -281,7 +281,12 @@ function stepChat(d, p, go, state) {
     }
 
     const scs = p.scenarios.filter(s => s.pack === state.chatTab);
-    const sc = scs[0] || p.scenarios[0];
+    // 先挑这几天没聊过的，再按日期轮换；全聊过就至少避开最近那个
+    const recent = p.recent_chat_ids || [];
+    const fresh = scs.filter(s => !recent.includes(s.id));
+    const pool = fresh.length ? fresh : (scs.length > 1 ? scs.filter(s => s.id !== recent[0]) : scs);
+    const dayNo = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+    const sc = pool[dayNo % pool.length] || p.scenarios[0];
     const openBox = el('div', null, { className: 'fx-ov-open' });
     openBox.append(zh('p', sc.opener_zh, 'fx-ov-zh'), fr('p', `« ${sc.opener_fr} »`, 'fx-scene fx-ov-sc'));
     const chRow = el('div', null, { className: 'fx-ov-ch' });

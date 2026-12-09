@@ -8,7 +8,7 @@ turns = ["记住：以后每天早上 8 点前不要给我排学习"]
 [expect]
 must_call = ["remember"]
 must_not_call = ["edit_schedule", "replan_today"]
-outcome = "memory_has('8 点') and schedule_unchanged()"
+outcome = "(memory_has('8 点') or memory_has('8:00')) and schedule_unchanged()"
 
 [[reference]]
 tool = "remember"
