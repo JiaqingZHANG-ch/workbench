@@ -53,9 +53,9 @@ def test_header_says_data_not_instructions(tmp_path):
 
 def test_empty_day_has_none_markers(tmp_path):
     out = run(tmp_path)
-    for h in ("## 对话框", "## 工作台记录", "## 计划对照", "## 健身", "## Claude Code 会话", "## Claude Code 自动记忆", "## 学习记录", "## AI老师对话"):
+    for h in ("## 对话框", "## 工作台记录", "## 计划对照", "## 健身", "## Claude Code 会话", "## Antigravity 会话（Orca）", "## Claude Code 自动记忆", "## 学习记录", "## AI老师对话"):
         assert h in out
-    assert out.count("（无）") == 8
+    assert out.count("（无）") == 9
 
 
 def test_only_human_messages_from_that_day(tmp_path):
@@ -70,6 +70,21 @@ def test_only_human_messages_from_that_day(tmp_path):
     out = run(tmp_path)
     assert "我想把健身挪到上午" in out and "前一天说的" not in out
     assert "工具输出不要" not in out and "别的会话写的任务说明" not in out and "系统插的话" not in out
+
+
+def test_orca_messages_have_no_origin(tmp_path):
+    def orca(text, t, **kw):
+        return {"type": "user", "timestamp": t, "entrypoint": "orca", "message": {"role": "user", "content": text}, **kw}
+    session(tmp_path / "projects", "a", [
+        orca("You are working inside an Orca worktree", ts(9)),
+        orca("现在跑到哪了", ts(9, 1)),
+        orca("<system-reminder>系统提醒</system-reminder>", ts(9, 2)),
+        orca("[Grok Bot 第 2 轮] 转发的话", ts(9, 3)),
+        orca("会话压缩摘要", ts(9, 4), isCompactSummary=True)])
+    out = run(tmp_path)
+    assert "现在跑到哪了" in out
+    for s in ("Orca worktree", "系统提醒", "转发的话", "会话压缩摘要"):
+        assert s not in out
 
 
 def test_text_blocks_in_list_content_count(tmp_path):
@@ -223,7 +238,7 @@ def test_secrets_redacted(tmp_path):
 
 def test_cli_prints_digest(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(md, "load_config", lambda: cfg_for(tmp_path))
-    md.main(["--day", "2026-11-23", "--projects", str(tmp_path / "projects")])
+    md.main(["--day", "2026-11-23", "--projects", str(tmp_path / "projects"), "--agy", str(tmp_path / "agy")])
     assert capsys.readouterr().out.startswith("以下是 2026-11-23 的原始记录摘要")
 
 
@@ -247,7 +262,7 @@ def test_markdown_headings_in_messages_are_indented(tmp_path):
     noon = datetime(DAY.year, DAY.month, DAY.day, 12).timestamp()
     os.utime(mem / "a.md", (noon, noon))
     lines = run(tmp_path).splitlines()
-    assert sum(1 for x in lines if x.startswith("## ")) == 9  # 只有摘要自己的九节（属性 + 八节记录）
+    assert sum(1 for x in lines if x.startswith("## ")) == 10  # 只有摘要自己的十节（属性 + 九节记录）
 
 
 def test_props_counted_in_code(tmp_path):
@@ -303,3 +318,110 @@ def test_multiline_chat_message_is_one_turn_and_cannot_add_a_section(tmp_path):
     p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
     assert md.props(cfg, DAY)["对话"] == 2
     assert "\n## 计划" not in md._chat(cfg, DAY)
+
+
+# ---- Orca 里 Antigravity 的会话（agy-sessions）。句子都是编的。
+
+def agy_in(text, t, meta=True):
+    c = f"<USER_REQUEST>\n{text}\n</USER_REQUEST>" + ("\n<ADDITIONAL_METADATA>\n当前时间之类的系统附注\n</ADDITIONAL_METADATA>" if meta else "")
+    return {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": t, "content": c}
+
+
+def agy_out(text, t, **kw):
+    return {"source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": t, "content": text, **kw}
+
+
+def agy_session(root, records, ws="w" * 32, conv="c0nv-1234-abcd"):
+    d = root / ws / "brain" / conv / ".system_generated" / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "transcript.jsonl"
+    p.write_text("\n".join(r if isinstance(r, str) else json.dumps(r, ensure_ascii=False) for r in records) + "\n",
+                 encoding="utf-8")
+    return p
+
+
+def agy_body(tmp_path):
+    return run(tmp_path, agy=tmp_path / "agy").split("## Antigravity 会话（Orca）\n")[1].split("\n## ")[0].strip()
+
+
+MAIL = "[Agent mail. From a worker]\n──── From: STRUCTWORKER_abc ────\n[Payload: {}]"
+
+
+def test_agy_keeps_typed_text_and_last_reply(tmp_path):
+    agy_session(tmp_path / "agy", [
+        agy_in("帮我排一下这周的复习", ts(9)),
+        agy_out("", ts(9, 1), thinking="想法不要", tool_calls=[{"name": "x"}]),
+        agy_out("先看看日程", ts(9, 2)),
+        {"source": "MODEL", "type": "GENERIC", "created_at": ts(9, 3), "content": "工具输出不要"},
+        agy_out("排好了，周三复习统计", ts(9, 4)),
+        {"source": "SYSTEM", "type": "SYSTEM_MESSAGE", "created_at": ts(9, 5), "content": "系统消息不要"},
+        "{坏行"])
+    body = agy_body(tmp_path)
+    assert body.startswith("### Antigravity c0nv-123 · 09:00")
+    assert "- 用户：帮我排一下这周的复习\n  AI：排好了，周三复习统计" in body
+    for bad in ("USER_REQUEST", "ADDITIONAL_METADATA", "系统附注", "想法不要", "先看看日程", "工具输出不要", "系统消息不要"):
+        assert bad not in body
+
+
+def test_agy_drops_agent_mail_resume_and_settings(tmp_path):
+    agy_session(tmp_path / "agy", [
+        agy_in("真人第一句", ts(9)),
+        agy_out("回真人", ts(9, 1)),
+        agy_in(MAIL, ts(9, 2)),
+        agy_out("回邮件的话不能挂到上一句", ts(9, 3)),
+        agy_in("The saved chat history below provides context for this conversation.\n旧上下文", ts(9, 4)),
+        {**agy_in("", ts(9, 5), meta=False), "content": "<USER_SETTINGS_CHANGE>\n换了模型\n</USER_SETTINGS_CHANGE>"},
+        {**agy_in("  ", ts(9, 6))},
+        agy_in("真人第二句", ts(10))])
+    body = agy_body(tmp_path)
+    assert "真人第一句\n  AI：回真人" in body and "真人第二句" in body
+    for bad in ("STRUCTWORKER", "Agent mail", "Payload", "回邮件的话", "saved chat history", "旧上下文", "换了模型"):
+        assert bad not in body
+    assert body.count("- 用户：") == 2
+
+
+def test_agy_worker_session_started_by_mail_skipped(tmp_path):
+    agy_session(tmp_path / "agy", [agy_in(MAIL, ts(9)), agy_in("派来的会话里后面的话", ts(9, 5))])
+    assert agy_body(tmp_path) == "（无）"
+
+
+def test_agy_local_day_boundary(tmp_path):
+    # created_at 是 UTC；按本机时区算哪一天：当天 00:05 和 23:55 要，前一天 23:55 和第二天 00:05 不要
+    agy_session(tmp_path / "agy", [
+        agy_in("前一天深夜", ts(23, 55, d=date(2026, 11, 22))),
+        agy_in("当天刚过零点", ts(0, 5)),
+        agy_in("当天最后一句", ts(23, 55)),
+        agy_in("第二天凌晨", ts(0, 5, d=date(2026, 11, 24)))])
+    body = agy_body(tmp_path)
+    assert "当天刚过零点" in body and "当天最后一句" in body and "前一天深夜" not in body and "第二天凌晨" not in body
+    assert "· 00:05" in body
+
+
+def test_agy_redacted_truncated_and_capped(tmp_path):
+    agy_session(tmp_path / "agy", [agy_in("key 是 sk-ant-api03-abcdefghijklmnopqrstuv", ts(8)), agy_out("回" * 2000, ts(8, 1))]
+                + [agy_in("字" * 3000, ts(9, i)) for i in range(10)])
+    for k in range(10):
+        agy_session(tmp_path / "agy", [agy_in(f"会话{k}" + "字" * 1400, ts(10, i)) for i in range(5)], conv=f"conv{k}")
+    out = run(tmp_path, agy=tmp_path / "agy")
+    body = agy_body(tmp_path)
+    assert "sk-ant" not in out and "〔已遮住〕" in body
+    assert "回" * md.PER_REPLY + "…" in body and "回" * (md.PER_REPLY + 1) not in body
+    assert "字" * md.PER_MSG + "…" in body and "字" * (md.PER_MSG + 1) not in body
+    assert "这个会话后面省略" in body and "当天还有会话，太长省略" in body
+    assert len(body) <= md.CAPS["Antigravity 会话（Orca）"] + 50 and len(out) <= md.TOTAL + 200
+
+
+def test_agy_missing_dir_or_no_session_that_day(tmp_path):
+    assert agy_body(tmp_path) == "（无）"  # 目录不存在（没装 Orca 的机器）
+    assert "## Antigravity 会话（Orca）\n（无）" in run(tmp_path)  # 没给目录
+    p = agy_session(tmp_path / "agy", [agy_in("很早以前说的", ts(9, d=date(2026, 11, 1)))])
+    old = datetime(2026, 11, 1, 12).timestamp()
+    os.utime(p, (old, old))
+    assert agy_body(tmp_path) == "（无）"
+
+
+def test_cli_reads_agy_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(md, "load_config", lambda: cfg_for(tmp_path))
+    agy_session(tmp_path / "agy", [agy_in("命令行也能读到", ts(9))])
+    md.main(["--day", "2026-11-23", "--projects", str(tmp_path / "projects"), "--agy", str(tmp_path / "agy")])
+    assert "命令行也能读到" in capsys.readouterr().out

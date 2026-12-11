@@ -15,7 +15,8 @@ block=data/publish-blocklist.txt
 [ -s "$block" ] || { echo "缺个人信息名单 $block，补上再推"; exit 1; }
 pat=$(mktemp); trap 'rm -f "$pat"' EXIT
 grep -v -e '^[[:space:]]*$' -e '^#' "$block" > "$pat"  # 空行会匹配所有内容，必须去掉
-hits=$( { git grep -n -I -i -w -F -f "$pat" HEAD -- || true; git grep -n -I -E 'C:[\\/]+Users[\\/]+[A-Za-z0-9_.-]+' HEAD -- || true; } )
+hits=$( { git grep -n -I -i -w -F -f "$pat" HEAD -- || true; git grep -n -I -E 'C:[\\/]+Users[\\/]+[A-Za-z0-9_.-]+' HEAD -- || true;
+  git grep -n -I -E '(^|[^0-9.])([4-9][0-9]|1[0-4][0-9]) ?(→|->) ?([4-9][0-9]|1[0-4][0-9]) ?kg' HEAD -- || true; } )  # 12-11 加：「起点→目标 kg」这种写法名单拦不住
 if [ -n "$hits" ]; then echo "这些地方有个人信息，换成示例值再推："; echo "$hits"; exit 1; fi
 if [ "$(git rev-parse 'origin/main^{tree}')" = "$tree" ]; then echo "GitHub 上已经是这一版"; exit 0; fi
 msg="${1:-同步工作台} （本地 $(git rev-parse --short HEAD)）
