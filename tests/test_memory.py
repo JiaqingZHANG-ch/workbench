@@ -172,6 +172,18 @@ def test_context_skips_history_and_orders_files(tmp_path):
     assert "啰嗦" not in ctx and "# SOUL.md" in ctx and "MEMORY.md" not in ctx  # 不存在的文件不出现
 
 
+def test_context_adds_teaching_section(tmp_path):
+    cfg = cfg_for(tmp_path)
+    write(cfg, "SOUL.md", "# SOUL\n- 说话短\n")
+    assert "讲课口径" not in memory.context(cfg)  # 没配知识库就不带
+    skill = tmp_path / "vault" / ".claude/skills/teaching/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: teaching\n---\n## 讲法\n- 编号小步\n\n## TP\n- 最小一格\n", encoding="utf-8")
+    cfg.vault_dir = tmp_path / "vault"
+    ctx = memory.context(cfg)
+    assert "# 讲课口径\n- 编号小步" in ctx and "最小一格" not in ctx
+
+
 def test_size_counts_live_part(tmp_path):
     cfg = cfg_for(tmp_path)
     write(cfg, "SOUL.md", "abc\n## 改过的\n" + "x" * 100)

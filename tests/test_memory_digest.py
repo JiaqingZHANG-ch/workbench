@@ -80,9 +80,10 @@ def test_orca_messages_have_no_origin(tmp_path):
         orca("现在跑到哪了", ts(9, 1)),
         orca("<system-reminder>系统提醒</system-reminder>", ts(9, 2)),
         orca("[Grok Bot 第 2 轮] 转发的话", ts(9, 3)),
-        orca("会话压缩摘要", ts(9, 4), isCompactSummary=True)])
+        orca("会话压缩摘要", ts(9, 4), isCompactSummary=True),
+        orca("[Image #1] 看这张图", ts(9, 5))])
     out = run(tmp_path)
-    assert "现在跑到哪了" in out
+    assert "现在跑到哪了" in out and "看这张图" in out
     for s in ("Orca worktree", "系统提醒", "转发的话", "会话压缩摘要"):
         assert s not in out
 

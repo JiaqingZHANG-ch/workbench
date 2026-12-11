@@ -49,6 +49,11 @@ def context(cfg) -> str:
         body = _live(_read_text(d / name)).strip()
         if body:
             parts.append(f"# {name}\n{body}")
+    # 讲课口径 12-11 从 SOUL 挪进了 Claude 的 teaching 技能；对话框也要按它讲题，只带「讲法」一节
+    vault = getattr(cfg, "vault_dir", None)
+    teach = _section(_read_text(Path(vault) / ".claude/skills/teaching/SKILL.md"), "讲法") if vault else ""
+    if teach:
+        parts.append(f"# 讲课口径\n{teach}")
     return "\n\n".join(parts)
 
 

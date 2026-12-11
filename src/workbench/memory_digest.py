@@ -77,7 +77,8 @@ def _human_text(rec: dict) -> str | None:
         t = c
     elif isinstance(c, list) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
         t = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text") or None
-    if t is not None and orca and t.lstrip().startswith(_ORCA_NOT_HUMAN):
+    # 贴图的消息以 [Image #1] 开头，是用户亲手打的
+    if t is not None and orca and t.lstrip().startswith(_ORCA_NOT_HUMAN) and not t.lstrip().startswith("[Image #"):
         return None
     return t
 

@@ -18,7 +18,8 @@ def run(src, out, *extra):
 def test_export_rows_and_format(tmp_path):
     out = tmp_path / "日程.json"
     r = run(HTML, out, "--today", "2026-03-06")
-    assert r.returncode == 0, r.stderr
+    assert r.returncode == 2, r.stderr  # 写了，但 7 天里只有 2 天
+    assert "03-08 没有安排" in r.stderr and "03-06 有课但课前没有出门" in r.stderr
     data = json.loads(out.read_text(encoding="utf-8"))
     assert datetime.fromisoformat(data["updated"]).tzinfo is not None
     assert set(data["days"]) == {"2026-03-06", "2026-03-07"}  # 03-20 超出 7 天
@@ -47,7 +48,7 @@ def test_missing_input_keeps_old_output(tmp_path):
 def test_year_rollover_keeps_january(tmp_path):
     out = tmp_path / "日程.json"
     r = run(HTML, out, "--today", "2026-12-29")
-    assert r.returncode == 0, r.stderr
+    assert r.returncode == 2, r.stderr
     days = json.loads(out.read_text(encoding="utf-8"))["days"]
     assert sorted(days) == ["2026-12-29", "2027-01-01", "2027-01-03"]  # 01-20 超出 7 天
 
@@ -67,3 +68,8 @@ def test_bad_days_rejected(tmp_path, n):
     r = run(HTML, out, "--today", "2026-03-06", "--days", n)
     assert r.returncode == 1
     assert out.read_text(encoding="utf-8") == "OLD"
+
+
+def test_clean_day_no_warning(tmp_path):
+    r = run(HTML, tmp_path / "日程.json", "--today", "2026-03-07", "--days", "1")
+    assert r.returncode == 0 and "警告" not in r.stderr, r.stderr
