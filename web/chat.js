@@ -1,6 +1,7 @@
 // 右下角「问 Claude」：每页都在。打字或点话筒说话，交给 /api/chat；Claude 记了什么、改了什么列在回复下面。
 // 对话只存在这个标签页（sessionStorage），关掉就清空
 import { el, postJson } from './ui.js';
+import { createFrenchRecognizer } from './french-voice.js';
 
 const KEY = 'wb-chat';
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -229,7 +230,6 @@ const MIC_ERR = {
   'service-not-allowed': '这个浏览器不提供语音识别，请换 Edge 打开 http://127.0.0.1:8790。',
   'network': '语音识别要联网，现在连不上它的服务。Edge 最稳；Chrome 有时也连不上。',
   'audio-capture': '没找到麦克风，看看耳机或麦克风有没有插好、Windows 设置里有没有关掉。',
-  'no-speech': '没听到声音，再点一次话筒，靠近一点说。',
   'language-not-supported': '这个浏览器不支持中文语音识别，请换 Edge。',
 };
 if (!SR) mic.hidden = true;
@@ -237,18 +237,18 @@ else {
   let rec = null;
   mic.onclick = () => {
     if (rec) return rec.stop();
-    rec = new SR();
-    rec.lang = 'zh-CN';
-    rec.interimResults = true;
-    rec.continuous = true;
-    const before = input.value; // 浏览器自己断了再点一次，接着框里已有的字往后写
-    rec.onresult = e => { input.value = before + [...e.results].map(r => r[0].transcript).join(''); };
-    rec.onerror = e => {
-      if (e.error === 'aborted') return;
-      msgs.push({ role: 'assistant', error: true, content: MIC_ERR[e.error] || '语音出错了（' + e.error + '），再点一次话筒试试' });
-      draw();
-    };
-    rec.onend = () => { rec = null; mic.classList.remove('on'); input.focus(); };
+    const before = input.value; // 再点一次话筒，接着框里已有的字往后写
+    // 共享识别器：浏览器每段识别自己结束后自动续上，说长了不会断、字不丢
+    rec = createFrenchRecognizer({
+      lang: 'zh-CN',
+      onUpdate({ full }) { input.value = before + full; },
+      onStatus(msg, kind, err) {
+        if (kind !== 'error') return;
+        msgs.push({ role: 'assistant', error: true, content: MIC_ERR[err] || msg });
+        draw();
+      },
+      onStop() { rec = null; mic.classList.remove('on'); input.focus(); },
+    });
     mic.classList.add('on');
     rec.start();
   };

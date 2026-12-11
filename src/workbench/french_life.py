@@ -6,6 +6,8 @@
 练习记录存入 data/french.db 的 life_log 表，与每周进度带打通。"""
 import json
 import random
+import threading
+import time
 import uuid
 from contextlib import closing
 from datetime import date, timedelta
@@ -411,6 +413,28 @@ NEW_SCENARIO_SCHEMA = {
 
 RECENT_CUSTOM = 12
 
+# ---- 每天 AI 出的新接话句（用户 12-11 定）：三个包各 2 句新的；再把今天该复习的自己的句子（开口卡组，1/3/7/14/30 天）改写成接话题，放进「我的句子」包 ----
+MINE = {"id": "mine", "icon": "🔁", "zh": "我的句子", "fr": "Mes phrases", "desc": "你自己说过的表达和错句，按 1/3/7/14/30 天回来"}
+FRESH_PER_PACK, MINE_MAX = 2, 4
+DAILY_SYS = """你给一位在法国读研、法语 B2 的中国留学生出「5 秒听觉接话」练习：法国年轻人对他说一句话，他要 5 秒内用法语接上。
+每道题：
+- ctx：一句中文，交代在哪、谁在跟他说话（具体、有画面）。
+- prompt_fr：法国人说的那句话，地道口语（用 tu，1–2 句，最好带一个问题，好接）；prompt_zh：中文翻译。
+- replies：2 个自然的接法，每个 fr（地道口语，短）+ zh（中文意思）。
+- chunks：2 个这道题最好用的短句块，fr + zh。
+fresh：给 gym（健身房）、campus（学校里和法国同学）、daily（超市、邻居、朋友、办事）每个包各出 2 道，pack 写包名。要新鲜、具体，别和避重列表里的像。
+mine：给你的每一句「学生自己的句子」各出 1 道，card 写那句的编号。设计法国人的那句话，让学生最自然的回答正好要用上这句表达（或这条改法）；replies 的第 1 个就是用上它的那句。
+不要写真实姓名、具体学校或城市名、任何个人隐私。"""
+_QA = {"ctx": {"type": "string"}, "prompt_fr": {"type": "string"}, "prompt_zh": {"type": "string"},
+       **{k: {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["fr", "zh"],
+                                          "properties": {"fr": {"type": "string"}, "zh": {"type": "string"}}}} for k in ("replies", "chunks")}}
+DAILY_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["fresh", "mine"], "properties": {
+    "fresh": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["pack", *_QA],
+                                          "properties": {"pack": {"type": "string", "enum": [p["id"] for p in PACKS]}, **_QA}}},
+    "mine": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["card", *_QA],
+                                         "properties": {"card": {"type": "integer"}, **_QA}}}}}
+_gen_lock, _gen_tried = threading.Lock(), {}
+
 
 def _db(cfg):
     db = french_daily._db(cfg)
@@ -419,7 +443,79 @@ def _db(cfg):
         "id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, words INTEGER NOT NULL)"
     )
     db.execute("CREATE TABLE IF NOT EXISTS custom_scenarios(id TEXT PRIMARY KEY, pack TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS daily_reactions(day TEXT PRIMARY KEY, data TEXT NOT NULL)")
     return db
+
+
+def _daily(db, day: str) -> list[dict]:
+    row = db.execute("SELECT data FROM daily_reactions WHERE day = ?", (day,)).fetchone()
+    return json.loads(row[0]) if row else []
+
+
+def _find_reaction(cfg, rid: str) -> dict | None:
+    item = next((r for r in REACTIONS if r["id"] == rid), None)
+    if item or not rid.startswith("ai-"):
+        return item
+    with closing(_db(cfg)) as db:  # id 是 ai-YYYY-MM-DD-n，旧日子的题也认（前端可能开着昨天的页面）
+        return next((r for r in _daily(db, rid[3:13]) if r["id"] == rid), None)
+
+
+def _clean_qa(x: dict) -> dict | None:
+    pairs = lambda k: [{"fr": p["fr"].strip(), "zh": p["zh"].strip()} for p in x.get(k) or [] if p.get("fr", "").strip()][:2]
+    out = {"ctx": x.get("ctx", "").strip(), "prompt_fr": x.get("prompt_fr", "").strip(), "prompt_zh": x.get("prompt_zh", "").strip(),
+           "replies": pairs("replies"), "chunks": pairs("chunks")}
+    return out if out["ctx"] and out["prompt_fr"] and out["replies"] else None
+
+
+def generate_daily(cfg, today: date, client=None) -> list[dict]:
+    """调一次 AI 出今天的题，存进 daily_reactions；已经有了就直接返回。失败返回 []，页面照用内置的题。"""
+    t = today.isoformat()
+    with closing(_db(cfg)) as db:
+        have = _daily(db, t)
+        if have:
+            return have
+        seen = [r["prompt_fr"] for (d,) in db.execute("SELECT data FROM daily_reactions ORDER BY day DESC LIMIT 7") for r in json.loads(d)]
+    cards = french_daily.today(cfg, today)["cards"][:MINE_MAX]
+    lines = ["【避重列表：最近出过的，别重复也别太像】", *(f"- {s}" for s in seen + [r["prompt_fr"] for r in REACTIONS])]
+    if cards:
+        lines.append("【学生自己的句子】")
+        lines += [f"{i}. 表达：「{c['front']}」→ {c['back']}" if c["kind"] == "x" else f"{i}. 他说错过：{c['front']} → 改成 {c['back']}"
+                  for i, c in enumerate(cards)]
+    out, _ = chat.structured(DAILY_SYS, "\n".join(lines), DAILY_SCHEMA, "AI 伙伴", client=client, max_tokens=6000)
+    if out is None:
+        return []
+    items, n = [], 0
+    for x in out.get("fresh") or []:
+        qa = _clean_qa(x)
+        if qa and x.get("pack") in {p["id"] for p in PACKS} and sum(i["pack"] == x["pack"] for i in items) < FRESH_PER_PACK:
+            items.append({"id": f"ai-{t}-{(n := n + 1)}", "pack": x["pack"], "fresh": True, **qa})
+    used = set()
+    for x in out.get("mine") or []:
+        qa, k = _clean_qa(x), x.get("card")
+        if qa and isinstance(k, int) and 0 <= k < len(cards) and k not in used:
+            used.add(k)
+            items.append({"id": f"ai-{t}-{(n := n + 1)}", "pack": MINE["id"], "card": cards[k]["id"], **qa})
+    if items:
+        with closing(_db(cfg)) as db, db:
+            db.execute("INSERT OR IGNORE INTO daily_reactions(day, data) VALUES(?,?)", (t, json.dumps(items, ensure_ascii=False)))
+    return items
+
+
+def _kick(cfg, today: date) -> bool:
+    """后台出今天的题（AI 要十几秒，不能卡住页面）。失败了 10 分钟后才再试。返回是不是正在出。"""
+    t = today.isoformat()
+    with _gen_lock:
+        if time.time() - _gen_tried.get(t, 0) < 600:
+            return _gen_tried.get(t + "#run", False)
+        _gen_tried[t], _gen_tried[t + "#run"] = time.time(), True
+
+    def run():
+        try:
+            generate_daily(cfg, today)
+        finally:
+            _gen_tried[t + "#run"] = False
+    threading.Thread(target=run, daemon=True).start()
+    return True
 
 
 def _custom_scenarios(db, limit: int = RECENT_CUSTOM) -> list[dict]:
@@ -443,7 +539,7 @@ def _log_life(cfg, today: date, kind: str, ref: str, words: int) -> None:
         french_coach._record(cfg, today, words)
 
 
-def overview(cfg, today: date) -> dict:
+def overview(cfg, today: date, auto: bool = True) -> dict:
     t = today.isoformat()
     mon = today - timedelta(days=today.weekday())
     with closing(_db(cfg)) as db:
@@ -452,15 +548,26 @@ def overview(cfg, today: date) -> dict:
         customs = _custom_scenarios(db)
         recent = [r[0] for r in db.execute(
             "SELECT ref FROM life_log WHERE kind = 'chat' GROUP BY ref ORDER BY MAX(id) DESC LIMIT 20")]
+        last = dict(db.execute("SELECT ref, MAX(day) FROM life_log WHERE kind = 'reaction' GROUP BY ref"))
+        daily = _daily(db, t)
+    generating = not daily and auto and _kick(cfg, today)
     life_days = {r[0] for r in rows}
     done_days = rev_days | life_days
     today_rows = [r for r in rows if r[0] == t]
     done_reactions = {r[2] for r in today_rows if r[1] == "reaction"}
     chat_turns = sum(1 for r in today_rows if r[1] == "chat")
     islands_done = sum(1 for r in today_rows if r[1] == "island")
+    # 今天 AI 出的排最前，内置的按最久没练的在前：每天打开不再是同一句
+    reactions = daily + sorted(REACTIONS, key=lambda r: last.get(r["id"], ""))
+    packs = ([MINE] if any(r["pack"] == MINE["id"] for r in daily) else []) + PACKS
+    # 默认打开：「我的句子」还有没练的就先它，否则最久没练的那个包
+    todo = [p for p in packs if any(r["pack"] == p["id"] and r["id"] not in done_reactions for r in reactions)] or packs
+    start = min(todo, key=lambda p: max((last.get(r["id"], "") for r in reactions if r["pack"] == p["id"]), default="") if p is not MINE else "")
     return {
-        "packs": PACKS,
-        "reactions": [{**r, "done": r["id"] in done_reactions} for r in REACTIONS],
+        "packs": packs,
+        "start_pack": start["id"],
+        "generating": bool(generating),
+        "reactions": [{**r, "done": r["id"] in done_reactions} for r in reactions],
         "scenarios": customs + SCENARIOS,
         "recent_chat_ids": recent,
         "islands": ISLANDS,
@@ -474,17 +581,23 @@ def overview(cfg, today: date) -> dict:
 
 
 def record_reaction(cfg, today: date, reaction_id: str, said: str = "") -> dict:
-    item = next((r for r in REACTIONS if r["id"] == reaction_id), None)
+    item = _find_reaction(cfg, reaction_id)
     if not item:
         raise KeyError(reaction_id)
     words = len(" ".join(said.split()).split()) if said.strip() else 0
     _log_life(cfg, today, "reaction", reaction_id, words)
+    if item.get("card"):  # 「我的句子」接上了，就算那张卡今天复习过：升一档
+        # shortcut: 接上就算「会了」，没看接的对不对；要更准就拿 reaction_coach 的 fautes 判「又错了」
+        try:
+            french_daily.grade(cfg, item["card"], "good", today)
+        except KeyError:
+            pass  # 笔记里那句被删了
     return {"ok": True, "id": reaction_id, "words": words}
 
 
 def reaction_coach(cfg, today: date, reaction_id: str, said: str, client=None) -> dict:
     """5 秒听觉接话即时纠偏：基于听写反推发音标准 + 表达改错 + 按学生原意生成 2 句法国人正常回答范例。"""
-    item = next((r for r in REACTIONS if r["id"] == reaction_id), None)
+    item = _find_reaction(cfg, reaction_id)
     if not item:
         raise KeyError(reaction_id)
     clean = " ".join(said.split())

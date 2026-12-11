@@ -197,3 +197,56 @@ def test_new_scenario_api(tmp_path, monkeypatch):
     assert tc.get("/api/french/packs").json()["scenarios"][0]["id"] == r.json()["scenario"]["id"]
     assert tc.post("/api/french/chat/new-scenario", json={"pack": "bad"}).status_code == 422
     assert tc.post("/api/french/chat/new-scenario", json={"topic": "x" * 201}).status_code == 422
+
+
+def qa(prompt, **kw):
+    return {"ctx": "健身房里旁边的人问你", "prompt_fr": prompt, "prompt_zh": "问句",
+            "replies": [{"fr": "Ouais, vas-y !", "zh": "行啊"}, {"fr": "  ", "zh": "空的不要"}], "chunks": [{"fr": "Vas-y", "zh": "来吧"}], **kw}
+
+
+def test_daily_ai_reactions_fresh_and_mine(tmp_path):
+    from test_french_daily import ex
+    from workbench import french_daily as fd
+    c = cfg(tmp_path, [ex(i, "2026-12-03", zh=f"我们周末去爬山好不好呀{'啊' * i}") for i in range(3)])
+    f = Fake({"fresh": [qa("Tu fais quoi ce soir ?", pack="gym"), qa("Et toi ?", pack="gym"), qa("Trop ?", pack="gym"),
+                        qa("T'as cours demain ?", pack="campus"), qa("", pack="daily")],
+              "mine": [qa("On fait quoi ce week-end ?", card=0), qa("Doublon ?", card=0), qa("Hors liste ?", card=99), qa("Tu viens ?", card=1)]})
+    items = fl.generate_daily(c, T, client=f)
+    sent = f.sent["messages"][0]["content"]
+    assert "我们周末去爬山好不好呀" in sent and fl.REACTIONS[0]["prompt_fr"] in sent  # 自己的句子 + 避重列表
+    assert [(i["pack"], i["prompt_fr"]) for i in items] == [("gym", "Tu fais quoi ce soir ?"), ("gym", "Et toi ?"), ("campus", "T'as cours demain ?"),
+                                                            ("mine", "On fait quoi ce week-end ?"), ("mine", "Tu viens ?")]
+    assert items[0]["id"] == "ai-2026-12-04-1" and items[0]["fresh"] and len(items[0]["replies"]) == 1
+    assert items[3]["card"].startswith("x:")
+    f2 = Fake({"fresh": [], "mine": []})
+    assert fl.generate_daily(c, T, client=f2) == items and f2.sent is None  # 一天只出一次
+
+    ov = fl.overview(c, T)
+    assert ov["packs"][0]["id"] == "mine" and ov["start_pack"] == "mine" and not ov["generating"]
+    assert [r["id"] for r in ov["reactions"][:5]] == [i["id"] for i in items]
+    # 接上「我的句子」= 那张卡今天复习过
+    fl.record_reaction(c, T, items[3]["id"], "On pourrait aller randonner")
+    assert fd.today(c, T)["done"] == 1
+    assert fl.overview(c, T)["start_pack"] == "mine"  # 还有一句没接
+    fl.record_reaction(c, T, items[4]["id"], "Oui")
+    assert fl.overview(c, T)["start_pack"] != "mine"
+    # 第二天：昨天的题还能记，但不再显示；也不再有「我的句子」包（今天还没出）
+    nxt = date(2026, 12, 5)
+    assert fl.record_reaction(c, nxt, items[0]["id"])["ok"]
+    ov2 = fl.overview(c, nxt)
+    assert ov2["packs"][0]["id"] == "gym" and not any(r["id"].startswith("ai-") for r in ov2["reactions"])
+
+
+def test_daily_ai_failure_keeps_builtin(tmp_path):
+    c = cfg(tmp_path)
+    assert fl.generate_daily(c, T, client=Fake({"fresh": [], "mine": []}, stop="max_tokens")) == []
+    ov = fl.overview(c, T)
+    assert [p["id"] for p in ov["packs"]] == ["gym", "campus", "daily"] and len(ov["reactions"]) == len(fl.REACTIONS)
+
+
+def test_overview_rotates_builtin_reactions(tmp_path):
+    c = cfg(tmp_path)
+    fl.record_reaction(c, date(2026, 12, 3), "gym-r1")
+    ov = fl.overview(c, T)
+    gym = [r["id"] for r in ov["reactions"] if r["pack"] == "gym"]
+    assert gym[-1] == "gym-r1" and ov["start_pack"] == "campus"  # 昨天练过的排最后；最久没练的包先开

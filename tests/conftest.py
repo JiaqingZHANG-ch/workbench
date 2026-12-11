@@ -87,3 +87,10 @@ def forbid_real_vault_writes(monkeypatch):
 
     yield
     assert not violations, "\n".join(violations)
+
+
+@pytest.fixture(autouse=True)
+def no_background_ai(monkeypatch):
+    """法语页打开时会在后台叫 AI 出今天的新句；测试里不许真的去调（会花钱、还会在测试结束后写临时目录）。"""
+    from workbench import french_life
+    monkeypatch.setattr(french_life, "_kick", lambda cfg, today: False)

@@ -94,7 +94,8 @@ export async function render(root, alive) {
   if (!alive()) return;
   const band = el('section', null, { className: 'fx-band', ariaLabel: '本周进度' }), main = el('div', null, { className: 'fx-main' });
   page.append(band, main);
-  const state = { first: true, reactPack: 'gym', chatTab: 'gym', islandId: 'sport' };
+  // 默认打开后端挑的包（「我的句子」没练完就先它，否则最久没练的）；语岛按日期轮换
+  const state = { first: true, reactPack: p.start_pack || 'gym', chatTab: 'gym', islandId: p.islands[new Date().getDate() % p.islands.length].id };
   const refresh = async () => {
     try { [d, p] = await Promise.all([getJson('/api/french/today'), getJson('/api/french/packs')]); } catch { /* 留着旧的 */ }
   };
@@ -115,6 +116,14 @@ export async function render(root, alive) {
   paintBand(band, d, p);
   main.append(...overview(d, p, go, state));
   state.first = false;
+  // AI 正在后台出今天的新句：过一会儿再拉一次，还停在总览就换上
+  if (p.generating) setTimeout(async () => {
+    if (!alive() || page.classList.contains('staged')) return;
+    await refresh();
+    if (p.generating || !alive() || page.classList.contains('staged')) return;
+    state.reactPack = p.start_pack || state.reactPack;
+    home();
+  }, 30000);
 }
 
 // ---- 一周进度带 ----
@@ -214,7 +223,7 @@ function stepReaction(d, p, go, state) {
     bindCardSheen(top, 5);
 
     const q = el('p', null, { className: 'fx-q' });
-    q.append(el('b', `${pack.zh} · ${items.length} 个高频场景`), el('small', pack.desc));
+    q.append(el('b', `${pack.zh} · ${items.length} ${pack.id === 'mine' ? '句到期' : '个高频场景'}`), el('small', pack.desc));
     const acts = el('div', null, { className: 'fx-ov-acts' });
     if (d.cards.length) {
       const oldBtn = el('button', `旧错句 (${d.cards.length})`, { type: 'button', className: 'fx-tl ghost fx-old-btn', title: '复习以前记下的错句与表达卡' });
@@ -244,7 +253,7 @@ function stepChat(d, p, go, state) {
   const sayBox = el('div', null, { className: 'fx-say' });
 
   const tabItems = [
-    ...p.packs.map(pk => ({ id: pk.id, label: `${pk.icon} ${pk.zh}` })),
+    ...p.packs.filter(pk => pk.id !== 'mine').map(pk => ({ id: pk.id, label: `${pk.icon} ${pk.zh}` })), // 「我的句子」只有接话题，没有对聊场景
     { id: 'island', label: '🏝️ 今日语岛' },
   ];
 

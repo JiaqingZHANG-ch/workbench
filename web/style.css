@@ -109,6 +109,9 @@ body[data-m=code] .rl-code,body[data-m=fr] .rl-fr{background:rgba(10,10,10,.06);
  .top h1 .lb{display:none}.top h1 .lb-s{display:inline}
 }
 /* 电脑上一级页面不放大标题行（导航里已经亮着），标题只留给读屏；二级页面照旧「← 返回 + 标题」 */
+/* 底栏（≤820）加一格法语；手机（≤700）只管日常：主页、周计划、健身、法语、Claude，课程和 AI 学习只在 iPad / 电脑上（页面本身还能从链接进） */
+@media (min-width:821px){.side-nav .m-only{display:none}}
+@media (max-width:700px){.side-nav a:is([data-r=review],[data-r=learn]){display:none}}
 @media (min-width:821px){.top:not(.sub){position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}}
 /* 小笔记本、半屏：日期缩成「30/11」，导航用短名字，胶囊放在剩下的地方中间 */
 @media (min-width:821px) and (max-width:1180px){

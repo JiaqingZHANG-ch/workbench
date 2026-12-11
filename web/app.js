@@ -88,7 +88,9 @@ async function route() {
   const name = routes[path];
   // AI 课和编码课都算在「学习」下面
   const sec = name === 'train' ? 'gym' : name === 'lesson' || name === 'code' || name === 'project' || name === 'french' ? 'learn' : name === 'note' ? 'review' : name;
-  side.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.r === sec));
+  // 底栏（≤820）有自己的法语格，法语页亮它；更宽时法语算在「学习」下面
+  const on = name === 'french' && matchMedia('(max-width:820px)').matches ? 'french' : sec;
+  side.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.r === on));
   placeInd(routed);
   routed = true;
   // 第二层才有「返回」：上课页、编码课的一课和路线图回学习页，编码课的一级回路线图
