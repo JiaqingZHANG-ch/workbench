@@ -1,6 +1,7 @@
 import { el, getJson } from '../ui.js';
 import { parseSteps } from '../steps.js';
 import { card } from '../practice-card.js';
+import { createFrenchRecognizer } from '../french-voice.js';
 
 // #/lesson?id=w2d3：一课 = 讲给十岁的你 → 流程图 → AI 替你做了什么 / 常在哪跑偏 / 你要做的判断 → 有空再看视频 → 点选过关
 // 「跟着 Claude 搭工作台」的课多一块「跟着做」：必看视频在上，动手步骤在下，换掉「有空再看视频」
@@ -53,7 +54,7 @@ const steps = t => parseSteps(t).map(b => {
 
 export async function render(root, alive, q) {
   if (!document.querySelector('link[href="/lesson.css"]')) document.head.append(el('link', null, { rel: 'stylesheet', href: '/lesson.css' }));
-  const box = el('div', null, { className: 'ls' });
+  const box = el('div', null, { className: 'ls ls-lesson' });
   root.append(box);
   const id = q.get('id') || '';
   let l;
@@ -73,77 +74,153 @@ export async function render(root, alive, q) {
   const upgraded = !!(l.predict || l.feynman);
   const videoFirst = !!(upgraded && l.video && !l.follow);
   head.append(el('span', (l.week ? `第 ${l.week} 周` : (l.topic || '工作台实战')) + (l.done ? ' · 已过关' : ''), { className: 'ls-tag' + (l.done ? ' done' : '') }), el('h2', l.title));
-  if (videoFirst) head.append(loopBar());
   const flow = el('div', null, { className: 'ls-flow' });
   const judge = sec('你要做的判断', list(l.judge, 'ls-judge'));
   judge.classList.add('key');
   const bodyWrap = el('div', null, { className: 'ls-body' + (l.predict && !l.done && !videoFirst ? ' gated' : '') });
-  bodyWrap.append(sec(upgraded ? '② 看完速查 · 核心机制与真实边界' : '讲给十岁的你', ...(upgraded ? steps(l.kid) : paras(l.kid))), sec('流程图', flow),
-    sec('AI 替你做了什么', ...paras(l.ai_does)), sec('AI 常在哪跑偏', list(l.drifts, 'ls-drift')), judge);
-  if (l.follow) bodyWrap.append(follow(l));
-  else if (l.video && !videoFirst) bodyWrap.append(video(l.video));
-  bodyWrap.append(quiz(l, { title: upgraded ? '③ 高仿真诊断题 · 闭卷检验' : '过关题' }));
-  if (l.feynman) bodyWrap.append(feynmanCard(l));
-  if (upgraded) bodyWrap.append(reviewPlanCard(l));
+  const kid = sec(upgraded ? '② 看完速查 · 核心机制与真实边界' : '讲给十岁的你', ...(upgraded ? steps(l.kid) : paras(l.kid)));
+  const flowSec = sec('流程图', flow);
+  // 宽屏把短的、相关的块并排（CSS 只在 ≥1180 / ≥1440 时排开），窄屏照旧一列
+  const wrap = (cls, ...kids) => { const d = el('div', null, { className: cls }); d.append(...kids); return d; };
+  const drift = sec('AI 常在哪跑偏', list(l.drifts, 'ls-drift'));
+  drift.classList.add('warn');
+  bodyWrap.append(wrap('ls-pair ls-pair-flow', kid, flowSec), wrap('ls-trio', sec('AI 替你做了什么', ...paras(l.ai_does)), drift, judge));
+  const extra = l.follow ? follow(l) : l.video && !videoFirst ? video(l.video) : null;
+  if (extra) bodyWrap.append(extra);
+  const qz = quiz(l, { title: upgraded ? '③ 高仿真诊断题 · 闭卷检验' : '过关题' });
+  bodyWrap.append(l.feynman ? wrap('ls-pair ls-pair-test', qz, feynmanCard(l)) : qz);
+  const end = upgraded ? finale(l) : null;
+  if (end) bodyWrap.append(end);
 
   col.append(head);
-  if (videoFirst) col.append(videoHero(l.video));
+  const hero = videoFirst ? videoHero(l.video) : null;
+  let pre = null;
   if (l.predict) {
     const unlock = () => bodyWrap.classList.remove('gated');
-    col.append(predictCard(l.predict, unlock, l.done || videoFirst, videoFirst));
+    pre = predictCard(l.predict, unlock, l.done || videoFirst, videoFirst);
   }
+  if (hero && pre) col.append(wrap('ls-intro', hero, pre)); // 视频和「带着这个问题看」本来就是一对
+  else if (hero || pre) col.append(hero || pre);
   col.append(bodyWrap);
-  box.replaceChildren(col);
-  labs(l, upgraded).then(s => s && alive() && bodyWrap.append(s));
+
+  // 本课流程：宽屏是右边一列跟着滚的导航，窄屏是标题下一行；点了跳过去，滚到哪亮哪，过关后全打勾
+  const v = l.video;
+  const stages = upgraded
+    ? [[videoFirst ? '看视频' : '先猜后看', videoFirst && v.start ? `从 ${Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')} 起` : '带着问题进来', hero || pre || kid],
+      ['速查复盘', '机制 · 流程图 · 判断', kid],
+      ['诊断 + 费曼', `${l.quiz.length} 道题${l.feynman ? ` · ${l.feynman.rubric.length} 个判定点` : ''}`, qz],
+      ['实战 & 复习', 'D+1 到 D+30 自动回测', end]]
+    : [['讲解', '讲给十岁的你', kid], ['流程图', '', flowSec], ['你要做的判断', '', judge],
+      ...(extra ? [[l.follow ? '跟着做' : '视频', l.follow ? '' : '有空再看', extra]] : []), ['过关题', `${l.quiz.length} 道`, qz]];
+  const toc = outline(stages, l.done);
+  head.append(toc.bar);
+  box.replaceChildren(col, toc.side);
+  box.addEventListener('ls-pass', () => {
+    toc.done();
+    if (end) { end.classList.add('on'); end.querySelector('.ls-sr-tag').textContent = '已排进回测队列'; }
+  });
+
+  labs(l, upgraded).then(x => {
+    if (!x || !alive()) return;
+    if (end) end.querySelector('.ls-lab-slot').append(...x);
+    else { bodyWrap.append(x); toc.add('动手练', '可选', x); }
+  });
   drawFlow(flow, l.flow);
 }
 
-// 顶部 4 步学习闭环指示条
-function loopBar() {
-  const nav = el('div', null, { className: 'ls-loop' });
-  ['① 看名校视频', '② 速查复盘', '③ 诊断 + 费曼', '④ 实战 & D+1 复习'].forEach((t, i) => {
-    if (i) nav.append(el('span', '→', { className: 'ls-loop-arr' }));
-    nav.append(el('span', t, { className: 'ls-loop-step' + (i === 0 ? ' active' : '') }));
-  });
-  return nav;
+// 本课流程：同一份数据画两处（窄屏标题下一行胶囊、宽屏右栏竖排），CSS 按宽度只露一处
+function outline(stages, done) {
+  const bar = el('nav', null, { className: 'ls-loop', ariaLabel: '本课流程' });
+  const side = el('aside', null, { className: 'ls-side', ariaLabel: '本课流程' });
+  const list = el('ol', null, { className: 'ls-steps' });
+  side.append(el('p', '本课流程', { className: 'ls-side-hd' }), list);
+  const items = [];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const add = (t, sub, node) => {
+    const n = items.length + 1;
+    const go = () => { pin = n - 1; spy(); node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' }); };
+    const a = el('button', null, { type: 'button', className: 'ls-loop-step' + (done ? ' done' : '') });
+    a.append(el('i', String(n)), el('span', t));
+    const b = el('button', null, { type: 'button', className: 'ls-step' + (done ? ' done' : '') });
+    b.append(el('i', String(n)), el('b', t));
+    if (sub) b.append(el('small', sub));
+    a.onclick = b.onclick = go;
+    bar.append(a);
+    const li = el('li');
+    li.append(b);
+    list.append(li);
+    items.push({ node, btns: [a, b] });
+  };
+  for (const [t, sub, node] of stages) if (node) add(t, sub, node);
+  // 滚到哪亮哪：最后一个顶边过了视口 35% 的那段
+  let raf = 0, pin = -1;
+  const spy = () => {
+    raf = 0;
+    if (!side.isConnected) { for (const t of UNPIN) removeEventListener(t, unpin); return removeEventListener('scroll', onScroll, true); }
+    const y = innerHeight * 0.35;
+    let cur = 0;
+    const tops = items.map(it => it.node.getBoundingClientRect().top);
+    tops.forEach((t, i) => { if (t < y && !(i && Math.abs(t - tops[i - 1]) < 4)) cur = i; }); // 并排的两块顶边一样高，算前一块
+    // 最后一段在页底、顶边到不了那条线：它整段露出来就算到了
+    if (items.length && items.at(-1).node.getBoundingClientRect().bottom <= innerHeight + 2) cur = items.length - 1;
+    if (pin >= 0) cur = pin; // 刚点过的那步先亮着，页面短滚不到位也不跳
+    items.forEach((it, i) => it.btns.forEach(x => (i === cur ? x.setAttribute('aria-current', 'step') : x.removeAttribute('aria-current'))));
+  };
+  const onScroll = () => { raf ||= requestAnimationFrame(spy); };
+  addEventListener('scroll', onScroll, { passive: true, capture: true });
+  const UNPIN = ['wheel', 'touchstart', 'keydown'], unpin = () => { pin = -1; };
+  for (const t of UNPIN) addEventListener(t, unpin, { passive: true });
+  requestAnimationFrame(spy);
+  return { bar, side, add, done: () => items.forEach(it => it.btns.forEach(x => x.classList.add('done'))) };
 }
 
 // 置顶主视频卡：名校/一线权威视频 + 精准片段提示 + 页内播放 & YouTube 直达外链
 function videoHero(v) {
   const s = sec('① 先看权威教学视频');
   s.classList.add('ls-vidhero');
-  if (v.ch) s.append(el('span', v.ch, { className: 'ls-vh-ch' }));
+  const from = v.start ? `从 ${Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')} 起` : '';
+  const slot = el('div', null, { className: 'ls-vh-slot' });
+  // 缩略图就是播放键：YouTube 官方封面（hqdefault 是 4:3 带黑边，16:9 框里 cover 正好裁掉）；没网就剩渐变底
+  const playBtn = el('button', null, { type: 'button', className: 'ls-vh-thumb', ariaLabel: `页内播放${from ? `（${from}）` : ''}` });
+  const img = el('img', null, { src: `https://i.ytimg.com/vi/${encodeURIComponent(v.yt)}/hqdefault.jpg`, alt: '', decoding: 'async' });
+  img.onerror = () => img.remove();
+  playBtn.append(img, el('span', null, { className: 'ls-vh-play' }), el('span', `页内播放${from ? ' · ' + from : ''}`, { className: 'ls-vh-chip' }));
+  slot.append(playBtn);
+  s.append(slot);
   if (v.title) s.append(el('p', v.title, { className: 'ls-vh-title' }));
   if (v.seg) s.append(el('p', v.seg, { className: 'ls-vh-seg' }));
-  const slot = el('div', null, { className: 'ls-vh-slot' });
   const acts = el('div', null, { className: 'ls-vh-acts' });
-  const playBtn = el('button', `▶ 页内播放${v.start ? `（从 ${Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')} 起）` : ''}`, { type: 'button', className: 'ls-btn primary' });
   const ytUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(v.yt)}${v.start ? `&t=${v.start}s` : ''}`;
   const extLink = el('a', '↗ 去 YouTube 全屏/倍速看', { href: ytUrl, target: '_blank', rel: 'noopener noreferrer', className: 'ls-btn' });
   playBtn.onclick = () => {
     const f = el('iframe', null, {
-      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.yt)}?start=${v.start || 0}&rel=0`,
+      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.yt)}?start=${v.start || 0}&rel=0&autoplay=1`, // 是点了缩略图才放进来的，直接播
       title: v.title || '教学视频',
-      allow: 'encrypted-media; picture-in-picture; fullscreen',
+      allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
       referrerPolicy: 'strict-origin-when-cross-origin',
       className: 'ls-video',
     });
     slot.replaceChildren(f);
-    playBtn.remove();
   };
-  acts.append(playBtn, extLink);
-  s.append(slot, acts);
+  acts.append(...(v.ch ? [el('span', v.ch, { className: 'ls-vh-ch' })] : []), extLink); // 出处和外链一行，卡不至于比旁边的先猜卡高一截
+  s.append(acts);
   return s;
 }
 
-// 复习计划闭环卡：明确告诉用户本课的间隔重复安排，过关自动入库
-function reviewPlanCard(l) {
-  const s = sec('④ 间隔复习计划 · 防止 48 小时遗忘');
-  s.classList.add('ls-srplan');
-  const badge = el('span', l.done ? '✓ 本课已纳入 D+1 / D+3 / D+7 / D+14 / D+30 回测队列' : '过关后自动纳入 D+1 / D+3 / D+7 / D+14 / D+30 回测队列', { className: 'ls-sr-tag' + (l.done ? ' on' : '') });
-  const desc = el('p', '答错的诊断题 + 本课核心费曼考点都会自动进入每日 10 分钟跨章混考，不需要手工做闪卡。', { className: 'ls-muted' });
-  const go = el('a', '🔁 去「学习」页打开今日回测', { href: '#/learn', className: 'ls-btn' });
-  s.append(badge, desc, go);
+// ④ 收尾：先动手微实验（练习场的卡异步插进 .ls-lab-slot），再是间隔复习的 5 个节点；过关时整段加 .on，节点亮起
+function finale(l) {
+  const s = sec('④ 实战 & 复习');
+  s.classList.add('ls-finale');
+  if (l.done) s.classList.add('on');
+  const plan = el('div', null, { className: 'ls-srplan' });
+  const top = el('div', null, { className: 'ls-sr-top' });
+  top.append(el('h4', '间隔复习'), el('span', l.done ? '已排进回测队列' : '过关后自动排进', { className: 'ls-sr-tag' }));
+  const track = el('ol', null, { className: 'ls-sr-track' });
+  track.append(...['D+1', 'D+3', 'D+7', 'D+14', 'D+30'].map(d => el('li', d)));
+  plan.append(top, track,
+    el('p', '答错的诊断题和本课的费曼考点，会按这 5 个间隔进每天 10 分钟的跨章混考，不用自己做闪卡。', { className: 'ls-sr-desc' }),
+    el('a', '打开今日回测 →', { href: '#/learn', className: 'ls-btn' }));
+  s.append(el('div', null, { className: 'ls-lab-slot' }), plan);
   return s;
 }
 
@@ -224,7 +301,7 @@ function feynmanCard(l) {
   let busy = false;
 
   let rec = null;
-  const stopMic = () => { if (rec) { try { rec.stop(); } catch { /* ignore */ } } };
+  const stopMic = () => rec?.stop();
 
   const syncModeUI = () => {
     if (!history.length) {
@@ -401,7 +478,6 @@ function feynmanCard(l) {
     'service-not-allowed': '当前浏览器不支持语音识别，请换 Edge 打开 http://127.0.0.1:8790。',
     'network': '语音识别需要联网，Edge 最稳。',
     'audio-capture': '没检测到麦克风，检查耳机/麦克风和 Windows 隐私设置。',
-    'no-speech': '没听到声音，再点一次「语音回答」，靠近麦克风说。',
   };
   if (SR) {
     const langs = [['zh-CN', '中文'], ['fr-FR', '法语'], ['en-US', '英语']];
@@ -417,36 +493,39 @@ function feynmanCard(l) {
     micBtn.onclick = () => {
       if (rec) return stopMic();
       const [code, label] = langs[li];
-      rec = new SR();
-      rec.lang = code;
-      rec.interimResults = true;
-      rec.continuous = true;
+      const listening = `正在听（${label}）…停顿思考不会自动提交，说完点「停止录音」`;
       const base = ta.value;
       const sep = base && !/[\s\n]$/.test(base) ? '\n' : '';
-      rec.onresult = e => {
-        const spoken = [...e.results].map(r => r[0].transcript).join('');
-        ta.value = base + (spoken ? sep + spoken : '');
-        ta.scrollTop = ta.scrollHeight;
-      };
-      rec.onerror = e => {
-        if (e.error === 'aborted') return;
-        micMsg.className = 'ls-mic-msg bad';
-        micMsg.textContent = MIC_ERR[e.error] || `语音出错（${e.error}），再点一次重试`;
-      };
-      rec.onend = () => {
-        rec = null;
-        micBtn.classList.remove('on');
-        micBtn.textContent = '🎙 语音回答';
-        removeEventListener('hashchange', cleanupNav);
-        if (!micMsg.classList.contains('bad')) micMsg.textContent = '';
-        ta.focus();
-      };
+      // 共享识别器：浏览器每段识别自己结束（长句、静音、Edge/Chrome 会话上限）后自动续上，已说的字不丢
+      rec = createFrenchRecognizer({
+        lang: code,
+        isAlive: () => ta.isConnected,
+        onUpdate({ full }) {
+          ta.value = base + (full ? sep + full : '');
+          ta.scrollTop = ta.scrollHeight;
+        },
+        onStatus(msg, kind, err) {
+          if (kind === 'error') {
+            micMsg.className = 'ls-mic-msg bad';
+            micMsg.textContent = MIC_ERR[err] || msg;
+          } else if (kind === 'warn') micMsg.textContent = msg;
+          else if (kind === 'listening') micMsg.textContent = listening;
+        },
+        onStop() {
+          rec = null;
+          micBtn.classList.remove('on');
+          micBtn.textContent = '🎙 语音回答';
+          removeEventListener('hashchange', cleanupNav);
+          if (!micMsg.classList.contains('bad')) micMsg.textContent = '';
+          ta.focus();
+        },
+      });
       micBtn.classList.add('on');
       micBtn.textContent = '⏹ 停止录音';
       micMsg.className = 'ls-mic-msg on';
-      micMsg.textContent = `正在听（${label}）…停顿思考不会自动提交，说完点「停止录音」`;
+      micMsg.textContent = listening;
       addEventListener('hashchange', cleanupNav, { once: true });
-      try { rec.start(); } catch { rec = null; micBtn.classList.remove('on'); micBtn.textContent = '🎙 语音回答'; }
+      rec.start();
     };
     bar.append(micBtn, langBtn);
   }
@@ -465,13 +544,16 @@ function follow(l) {
 }
 
 // 练习场里 课: 写了这课号，或课笔记 frontmatter 写了 labs: pj03-1, pj03-2 的实验；没有就不放这一节
+// 新版课返回放进 ④ 的几个节点，旧版课返回一整节
 async function labs(l, upgraded = false) {
   const want = l.labs || [];
   const mine = (await getJson('/api/practice').catch(() => [])).filter(x =>
     x.lesson === l.id || want.some(p => x.id === p || x.id.startsWith(p + '-')));
   if (!mine.length) return null;
-  const s = sec(upgraded ? '动手微实验 · 练习场实战' : '可选：动手练', el('p', upgraded ? '把刚学的原理亲手跑通、看测试变绿，才能把认知落成肌肉记忆' : '做不做都不影响过关，做对了算进编码能力', { className: 'ls-muted' }));
-  s.append(...mine.map((x, i) => card(x, i, false, { tutor: true })));
+  const cards = mine.map((x, i) => card(x, i, false, { tutor: true }));
+  if (upgraded) return [el('h4', '动手微实验', { className: 'ls-sub' }), el('p', '在练习场里亲手跑通、看测试变绿，刚学的原理才落得下来。点开一个开始。', { className: 'ls-muted' }), ...cards];
+  const s = sec('可选：动手练', el('p', '做不做都不影响过关，做对了算进编码能力', { className: 'ls-muted' }));
+  s.append(...cards);
   return s;
 }
 
@@ -558,6 +640,7 @@ export function quiz(l, { title = '过关题', pass = w => lessonPass(l, w), bac
     try {
       line.textContent = await pass(wrong);
       l.done = l.recorded = true;
+      s.dispatchEvent(new CustomEvent('ls-pass', { bubbles: true })); // 上课页的流程导航和复习节点跟着亮
       setNext();
     } catch (e) {
       line.className = 'ls-bad';

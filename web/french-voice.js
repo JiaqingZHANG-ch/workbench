@@ -140,15 +140,14 @@ export async function openMicMeter(node, onLevel) {
 }
 
 // ---- 高韧性法语语音识别器（解决 Windows 抢麦 / 停顿假死 / interim 丢词 / 双击冲突） ----
-const joinParts = (...xs) => xs.map(x => (x || '').trim()).filter(Boolean).join(' ');
-
 export function createFrenchRecognizer({
+  lang = 'fr-FR',
   continuous = true,
   useMeter = false,
   meterNode = null,
   isAlive = () => true,
   onUpdate,   // ({ full, confirmed, interim })
-  onStatus,   // (msg, kind: 'idle'|'connecting'|'listening'|'speech'|'warn'|'error')
+  onStatus,   // (msg, kind: 'idle'|'connecting'|'listening'|'speech'|'warn'|'error', errorCode?)
   onEnergy,   // (0..1)
   onStop,     // ({ full, reason })
 } = {}) {
@@ -158,6 +157,9 @@ export function createFrenchRecognizer({
   let gen = 0, errStreak = 0, restartT = 0, pulseT = 0;
 
   const supported = () => !!SR_CTOR();
+  // 中日韩不用空格分词，接段落时加空格会把一句话断开
+  const gap = /^(zh|ja|ko)/i.test(lang) ? '' : ' ';
+  const joinParts = (...xs) => xs.map(x => (x || '').trim()).filter(Boolean).join(gap);
 
   function pulseOrb(lvl = 0.55) {
     if (meter) return;
@@ -186,15 +188,15 @@ export function createFrenchRecognizer({
     const SR = SR_CTOR();
     if (!on || gen !== myGen || !SR || !isAlive()) return;
     const r = new SR();
-    r.lang = 'fr-FR';
+    r.lang = lang;
     r.continuous = continuous;
     r.interimResults = true;
     r.maxAlternatives = 1;
     rec = r;
 
     r.onstart = () => {
+      // errStreak 只在 onresult 清零：断网时 onstart 照样会触发，在这清零会无限重连、永远不报错
       if (gen !== myGen || !on) return;
-      errStreak = 0;
       onStatus?.(continuous ? '在听……直接说法语就行，停顿不会断；说完点话筒暂停。' : '在听……直接读出这句法语，说完再点一下停止。', 'listening');
       pulseOrb(0.24);
     };
@@ -211,8 +213,8 @@ export function createFrenchRecognizer({
         const seg = e.results[k];
         const tr = (seg[0]?.transcript || '').trim();
         if (!tr) continue;
-        if (seg.isFinal) fin += (fin ? ' ' : '') + tr;
-        else intr += (intr ? ' ' : '') + tr;
+        if (seg.isFinal) fin = joinParts(fin, tr);
+        else intr = joinParts(intr, tr);
       }
       instFinal = fin;
       interimText = intr;
@@ -227,7 +229,7 @@ export function createFrenchRecognizer({
         return;
       }
       if (code === 'not-allowed' || code === 'service-not-allowed') {
-        onStatus?.('浏览器不让用麦克风：请在地址栏左边允许麦克风后重试。', 'error');
+        onStatus?.('浏览器不让用麦克风：请在地址栏左边允许麦克风后重试。', 'error', code);
         stop('permission');
         return;
       }
@@ -237,7 +239,7 @@ export function createFrenchRecognizer({
         if (errStreak <= 3 && on) {
           onStatus?.('麦克风抖动，正在自动重连…', 'warn');
         } else {
-          onStatus?.('麦克风被系统占用或中断，刚说的话已保留；可再点话筒重试。', 'error');
+          onStatus?.('麦克风被系统占用或中断，刚说的话已保留；可再点话筒重试。', 'error', code);
           stop('error');
         }
         return;
@@ -247,14 +249,14 @@ export function createFrenchRecognizer({
         if (errStreak <= 1 && on) {
           onStatus?.('语音识别网络抖动，正在重试…', 'warn');
         } else {
-          onStatus?.('浏览器语音识别网络连不上，已保留文字；可检查网络后重试。', 'error');
+          onStatus?.('浏览器语音识别网络连不上，已保留文字；可检查网络后重试。', 'error', code);
           stop('error');
         }
         return;
       }
       errStreak++;
       if (errStreak > 2) {
-        onStatus?.(`语音识别中断（${code || '未知'}），已保留文字；可再点话筒重试。`, 'error');
+        onStatus?.(`语音识别中断（${code || '未知'}），已保留文字；可再点话筒重试。`, 'error', code);
         stop('error');
       }
     };
