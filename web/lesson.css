@@ -137,9 +137,9 @@
 
 /* 编码课一屏（11-28 体检，11-29 电脑手机都不滑）：白纸最高占满标题下面剩下的地方，路线、一级的课、一课的那一块在自己框里滚 */
 .kc.fit{display:flex;flex-direction:column}
-.kc.fit>.ls-col{display:flex;flex-direction:column;width:100%;min-height:0;max-height:100%}
-.kc.fit>.ls-col>*{flex:none}
-.kc.fit>.ls-col>.kc-path,.kc.fit>.ls-col>.kc-lessons,.kc.fit>.ls-col>.kc-pane{flex:0 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;padding-right:4px}
+.kc.fit .ls-col{display:flex;flex-direction:column;width:100%;min-height:0;max-height:100%}
+.kc.fit .ls-col>*{flex:none}
+.kc.fit .ls-col>.kc-path,.kc.fit .ls-col>.kc-lessons,.kc.fit .ls-col>.kc-pane{flex:0 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;padding-right:4px}
 .kc-lv.soon .kc-bar{display:none}
 /* 一级：学完能做到 / 和项目的关系，手机上做成左右滑的两张卡，下面两个点 */
 .kc-lessons{position:relative}
@@ -156,19 +156,11 @@
  .kc-lvnav{padding-right:64px}
  .kc-hero h2{font-size:18px;margin:6px 0 0}
  .kc-stats{gap:8px;margin-top:-6px}.kc-stats>div{padding:8px 10px}.kc-stats b{font-size:16px;white-space:nowrap}.kc-stats small{font-size:11px}
- .kc-hero p{display:none}.kc.fit>.ls-col{padding-bottom:16px}.kc-hero{padding-bottom:12px}.kc-next{margin-top:12px;padding:12px 14px}.kc-next b{font-size:15px}
+ .kc-hero p{display:none}.kc.fit .ls-col{padding-bottom:16px}.kc-hero{padding-bottom:12px}.kc-next{margin-top:12px;padding:12px 14px}.kc-next b{font-size:15px}
 }
-/* 一课：上面一排圈（第几块），中间这一块，下面上一步 / 下一步。白纸占满，换块时上下不跳 */
+/* 一课：流程栏（第几块，见文件末尾），中间这一块，下面上一步 / 下一步。白纸占满，换块时上下不跳 */
 .kc-one{height:100%}
 .kc-one>.ls-head{margin-bottom:0}
-.kc-steps{position:relative;align-self:flex-start;width:fit-content;display:flex;gap:10px;margin:14px 0 4px;padding:4px 0}
-.kc-steps:before{content:"";position:absolute;left:15px;right:15px;top:50%;height:2px;background:var(--line-soft)}
-.kc-steps>button{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%;border:2px solid var(--line);background:var(--surface);color:var(--ink3);font:800 13px/1 var(--font);cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.kc-steps>button:hover{border-color:var(--m-code);color:var(--m-code)}
-.kc-steps>button.seen{border-color:var(--m-code);color:var(--m-code)}
-.kc-steps>button[aria-current]{background:var(--m-code);border-color:var(--m-code);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--m-code) 18%,transparent)}
-.kc-steps>button:focus-visible{outline:2px solid var(--m-code);outline-offset:3px}
-.kc.fit>.ls-col.kc-one>.kc-pane{flex:1 1 0;margin-top:6px;border-top:1px solid var(--line-soft)}
 .kc-pane>.ls-sec{margin-top:16px}
 .kc-foot{display:flex;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .kc-foot .ls-btn.primary{margin-top:0;background:var(--m-code)}
@@ -176,15 +168,15 @@
 .kc-foot .ls-btn:disabled{opacity:.4;cursor:default}
 .kc-foot .ls-btn[hidden]{display:none}
 .kc-foot .ls-btn>span{white-space:pre}
-@media (max-width:820px){.kc-steps{gap:6px;margin-top:10px}.kc-foot{justify-content:flex-start;padding-right:64px}.kc-foot .ls-btn{min-height:42px;padding:0 14px;font-size:14px}.kc-foot .ls-btn>span{display:none}}
-@media (prefers-reduced-motion:reduce){.kc-steps>button,.kc-dots>i{transition:none}}
+@media (max-width:820px){.kc-foot{justify-content:flex-start;padding-right:64px}.kc-foot .ls-btn{min-height:42px;padding:0 14px;font-size:14px}.kc-foot .ls-btn>span{display:none}}
+@media (prefers-reduced-motion:reduce){.kc-dots>i{transition:none}}
 
 /* 11-30 动效整理：去掉 11-29 的流光、绕星和往外亮的光圈；过关、答对、学完用颜色和勾表达，正在学的那级是静态的浅色外圈（.kc-lv.now）。
    课程页（review.js）的进度条进页时从左长出一次 */
 /* 路线那段自己滚（overflow 会裁掉左边的浅色外圈）：左边让出 14px；竖线改画成跟着内容滚的背景，伪元素只有框那么高 */
-.kc.fit>.ls-col>.kc-path{margin-left:-14px;padding-left:14px;background:linear-gradient(var(--line-soft),var(--line-soft)) 35px 34px/2px calc(100% - 64px) no-repeat local}
+.kc.fit .ls-col>.kc-path{margin-left:-14px;padding-left:14px;background:linear-gradient(var(--line-soft),var(--line-soft)) 35px 34px/2px calc(100% - 64px) no-repeat local}
 .kc.fit .kc-path:before{display:none}
-@media (max-width:640px){.kc.fit>.ls-col>.kc-path{background-position:31px 34px}}
+@media (max-width:640px){.kc.fit .ls-col>.kc-path{background-position:31px 34px}}
 
 /* 破冰预测 & 费曼反诘（2026-12-02 深度学习闭环） */
 .ls-predict{border:1.5px solid color-mix(in srgb,var(--m-learn,#6D5DF6) 28%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--m-learn,#6D5DF6) 5%,#fff),#fff);border-radius:18px;padding:18px 20px}
@@ -384,3 +376,53 @@
 .ls-finale.on .ls-sr-track li:nth-child(5):before{transition-delay:180ms}
 .ls-sr-desc{margin:0 0 14px;font-size:14px;line-height:1.7;color:var(--ink2)}
 @media (prefers-reduced-motion:reduce){.ls-loop-step,.ls-step,.ls-sr-track:before,.ls-sr-track li:before{transition:none}.ls-btn:active,:is(.ls-loop-step,.ls-step):active{transform:none}}
+
+/* ===== AI 学习各页照上课页排（用户 12-12）：编码课一课、项目步、路线图、一级都是「白纸 + 右栏」，右栏标出这一页在整条线上的哪儿（pages/code.js rail） ===== */
+a:is(.ls-step,.ls-loop-step){text-decoration:none}
+/* 编码课用自己的橙色（项目步不在 .kc 里，跟上课页用紫色） */
+.kc :is(.ls-loop-step,.ls-step)[aria-current] i{background:var(--m-code)}
+.kc .ls-step[aria-current]{background:color-mix(in srgb,var(--m-code) 8%,transparent)}
+.kc .ls-step[aria-current] b,.kc .ls-loop-step[aria-current]{color:#A15C07}
+.kc .ls-loop-step[aria-current]{border-color:color-mix(in srgb,var(--m-code) 40%,transparent);background:color-mix(in srgb,var(--m-code) 7%,var(--surface))}
+.kc :is(.ls-loop-step,.ls-step):focus-visible{outline-color:var(--m-code)}
+/* 一屏的两页（路线图、一级）：外框占满标题下剩下的高，白纸和右栏各在自己框里滚 */
+.kc.fit>.ls-lesson{flex:1 1 0;min-height:0;width:100%}
+@media (min-width:1180px){
+ .kc.fit>.ls-lesson{grid-template-rows:minmax(0,1fr)}
+ .kc.fit .ls-side{position:static;max-height:100%;overflow:auto;scrollbar-width:thin}
+ .ls-lesson .kc-hero h2{font:700 30px/1.3 var(--font);letter-spacing:-.01em}
+ .kc.fit .ls-col>.px-redo{display:none}
+}
+/* 标题折两行时圈顶住第一行，竖线才接得上圈底（上课页的步骤都是一行，不受影响） */
+.ls-rail .ls-step i{align-self:start}
+.kc-redo{margin:14px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft)}
+.kc-redo a{display:flex;align-items:flex-start;padding:7px 8px;border-radius:10px;color:var(--ink2);font:500 13.5px/1.45 var(--font);text-decoration:none}
+.kc-redo a:before{content:"";flex:none;width:6px;height:6px;margin:7px 8px 0 0;border-radius:50%;background:var(--warn)}
+@media (hover:hover){.kc-redo a:hover{background:var(--well);color:var(--ink)}}
+
+/* 流程图（flowsteps.js 读懂的）：编号步骤线，和右栏「本课流程」一个画法；菱形是判断，绿勾是终点 */
+:is(.ls-flow,.nt-flow).fl-on{padding:18px 20px;text-align:left}
+.fl{list-style:none;margin:0;padding:0}
+.fl li{margin:0}
+.fl>.fl-s{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:12px;padding-bottom:18px}
+.fl>.fl-s:last-child{padding-bottom:0}
+.fl>.fl-s:not(:last-child):after{content:"";position:absolute;left:12px;top:13px;bottom:-13px;width:2px;border-radius:1px;background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.fl>.fl-s>i{position:relative;z-index:1;isolation:isolate;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2);font:700 12px/1 var(--num);font-style:normal;font-variant-numeric:tabular-nums}
+.fl>.fl-s>p{margin:2px 0 0;font:500 15px/1.5 var(--font);color:var(--ink);text-wrap:pretty}
+.fl>.fl-s.q>i{background:none;box-shadow:none;color:#5B33C6}
+.fl>.fl-s.q>i:before{content:"";position:absolute;inset:4px;z-index:-1;border-radius:4px;transform:rotate(45deg);background:color-mix(in srgb,var(--m-ai) 16%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--m-ai) 30%,transparent)}
+.fl>.fl-s.q>p{font-weight:700}
+.fl>.fl-s.goal>i{background:var(--success);box-shadow:none;color:transparent}
+.fl>.fl-s.goal>i:after{content:"";position:absolute;width:9px;height:5px;margin-top:-2px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.fl>.fl-s.goal>p{font-weight:700}
+.fl .fl-br{grid-column:2;display:grid;gap:6px;list-style:none;margin:10px 0 0;padding:0}
+.fl .fl-br li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:9px 12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1px var(--line);font:400 14px/1.5 var(--font);color:var(--ink2)}
+.fl .fl-br li.main>span{flex:none}
+.fl .fl-br li.main{padding:2px 12px;background:none;box-shadow:none;color:var(--ink3)}
+.fl .fl-br b{flex:none;padding:0 8px;border-radius:999px;background:color-mix(in srgb,var(--m-ai) 11%,transparent);color:#5B33C6;font:600 12.5px/1.7 var(--font)}
+.fl .fl-br li>span{flex:1 1 10em;min-width:0}
+.fl>.fl-s em{font:500 12.5px/1.7 var(--font);font-style:normal;color:var(--ink3);white-space:nowrap}
+.fl>.fl-s>em{grid-column:2;margin-top:4px}
+/* 交回 Mermaid 画的：节点圆角、判断淡紫 */
+:is(.ls-flow,.nt-flow) svg .node rect{rx:10px;ry:10px}
+:is(.ls-flow,.nt-flow) svg .node polygon{fill:#F1ECFE;stroke:#D9CCFA}
