@@ -696,6 +696,24 @@ def api_french_reaction_done(b: FrReactionDone):
         raise HTTPException(503, "没记上，稍后再试")
 
 
+class FrChunk(BaseModel):
+    fr: str = Field(min_length=1, max_length=300)
+    zh: str = Field(min_length=1, max_length=300)
+    ctx: str = Field(default="", max_length=300)
+
+
+@app.post("/api/french/chunk")
+def api_french_chunk(b: FrChunk):
+    """「收下」：练习里看到的好说法进卡组，过几天在「我的句子」里回来。"""
+    from workbench import french_daily
+    try:
+        return french_daily.keep(load_config(), b.fr, b.zh, b.ctx, date.today())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except sqlite3.Error:
+        raise HTTPException(503, "没收下，稍后再试")
+
+
 @app.post("/api/french/reaction/coach")
 def api_french_reaction_coach(b: FrReactionDone):
     from workbench import french_life

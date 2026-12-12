@@ -1,5 +1,6 @@
 """法语每日练习：每天挑新卡、积压时不加新的、自评后排期、换一句、本周重点规则。内容都是编的。"""
 import json
+import pytest
 from datetime import date
 
 from workbench import french_daily as fd
@@ -113,3 +114,21 @@ def test_grade_wrong_resets_rule(tmp_path):
     fd.grade(c, fid, "again", T)
     r = {x["regle"]: x for x in french.stats(c, T)["rules"]}["genre-des-noms"]
     assert r["level"] == 1 and r["next"] == "2026-12-01"
+
+
+def test_keep_chunk_comes_back_tomorrow_once(tmp_path):
+    c = cfg(tmp_path)
+    cid = fd.keep(c, "Ça fait un bail !", "好久不见！", "对聊 · 遇到老朋友", T)["id"]
+    assert cid.startswith("c:") and fd.keep(c, "ça  fait un BAIL", "好久不见", "", T)["id"] == cid  # 同一句收两次不重复
+    assert cid not in [x["id"] for x in fd.today(c, T)["cards"]]  # 今天刚见过，明天再来
+    card = next(x for x in fd.today(c, date(2026, 12, 5))["cards"] if x["id"] == cid)
+    assert (card["kind"], card["front"], card["back"], card["new"]) == ("c", "好久不见！", "Ça fait un bail !", False)
+    assert fd.grade(c, cid, "good", date(2026, 12, 5))["due"] == "2026-12-08"
+    with pytest.raises(ValueError):
+        fd.keep(c, "  ", "空的", "", T)
+
+
+def test_used_checks_content_words_not_accents(tmp_path):
+    assert fd.used("Ah ca fait un bail, mec !", "Ça fait un bail !")
+    assert not fd.used("Bonjour, ça va ?", "Ça fait un bail !")
+    assert not fd.used("", "Ça fait un bail !") and not fd.used("je le", "Je le")  # 全是虚词的目标不算

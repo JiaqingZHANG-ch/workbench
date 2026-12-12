@@ -9,6 +9,7 @@ const P = {
   ok: 'M5 12.5l4.5 4.5L19 7.5',
   send: 'M4 12l16-8-5 16-3-6-8-2z',
   spark: 'M12 3l2.2 6.2L20 11l-5.8 2.2L12 20l-2.2-6.8L4 11l5.8-1.8z',
+  plus: 'M12 5v14M5 12h14',
 };
 const ic = (name, cls = 'fx-i') => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -26,6 +27,21 @@ const ask = async (url, body) => {
   return r.json();
 };
 const say = (text, btn, rate = 0.94, onEnd = null) => speakFrench(text, { rate, btn, onEnd });
+
+// 「收下」：把这句收进卡组，过几天在「我的句子」里回来。这一页里收过的不再显示可点
+const kept = new Set();
+function keepBtn(c, ctx) {
+  const b = el('button', null, { type: 'button', className: 'fx-tl fx-f-spk fx-keep', title: '收进卡组，过几天在「我的句子」里考你' });
+  const set = (on, label) => { b.replaceChildren(ic(on ? 'ok' : 'plus'), el('span', label || (on ? '已收下' : '收下'))); b.disabled = on; b.classList.toggle('on', on); };
+  set(kept.has(c.fr));
+  b.onclick = async () => {
+    set(true);
+    try { await ask('/api/french/chunk', { fr: c.fr, zh: c.zh, ctx: ctx || '' }); kept.add(c.fr); }
+    catch { set(false, '没收下，再点'); }
+  };
+  return b;
+}
+const btnRow = (...bs) => { const d = el('div', null, { className: 'fx-pron-btns' }); d.append(...bs); return d; };
 
 function backBtn(fn) {
   const b = el('button', null, { type: 'button', className: 'fx-back', ariaLabel: '回到法语页（Esc）', title: '回到法语页（Esc）' });
@@ -51,6 +67,7 @@ export function reactionStage(packsData, initialPack, home, sync) {
   let list = [];
   let idx = 0, revealed = false, showText = false, timer = 0, leftMs = 5000, saidText = '', doneCount = 0;
   let coachKey = '', coachState = null, coachSeq = 0; // { loading, data, err }
+  let flash = null; // 上一句「我的句子」的判分，画在下一张卡顶上
 
   const box = el('section', null, { className: 'fx-stage fx-react', tabIndex: -1, ariaLabel: '5 秒听觉接话' });
   const top = el('header', null, { className: 'fx-stop' });
@@ -172,7 +189,8 @@ export function reactionStage(packsData, initialPack, home, sync) {
     window.speechSynthesis?.cancel();
     if (item) {
       try {
-        await ask('/api/french/reaction/done', { id: item.id, said: saidText });
+        const res = await ask('/api/french/reaction/done', { id: item.id, said: saidText });
+        flash = res.grade ? res : null;
         item.done = true;
         doneCount += 1;
         sync();
@@ -196,6 +214,7 @@ export function reactionStage(packsData, initialPack, home, sync) {
     err.textContent = '';
 
     const card = el('div', null, { className: 'fx-rcard' });
+    if (flash) card.append(flashNote());
     const ctx = zh('p', item.ctx, 'fx-rctx');
 
     // 听觉区：先磨耳朵听法国人说，不逼你先看中文翻译
@@ -321,7 +340,7 @@ export function reactionStage(packsData, initialPack, home, sync) {
               const sp2 = el('button', null, { type: 'button', className: 'fx-tl fx-f-spk' });
               sp2.append(ic('spk'), el('span', '慢速'));
               sp2.onclick = () => say(ex.fr, sp2, 0.75);
-              btns.append(sp1, sp2);
+              btns.append(sp1, sp2, keepBtn(ex, item.ctx));
               row.append(txt, btns);
               eSec.append(row);
             });
@@ -340,7 +359,7 @@ export function reactionStage(packsData, initialPack, home, sync) {
         const sp = el('button', null, { type: 'button', className: 'fx-tl pri fx-f-spk' });
         sp.append(ic('spk'), el('span', '听'));
         sp.onclick = () => say(r.fr, sp, 0.94);
-        row.append(txt, sp);
+        row.append(txt, btnRow(sp, keepBtn(r, item.ctx)));
         ans.append(row);
       });
       if (item.chunks?.length) {
@@ -349,7 +368,9 @@ export function reactionStage(packsData, initialPack, home, sync) {
           const b = el('button', null, { type: 'button', className: 'fx-chunk' });
           b.append(fr('b', c.fr), zh('span', c.zh));
           b.onclick = () => say(c.fr, b, 0.92);
-          ch.append(b);
+          const w = el('span', null, { className: 'fx-chunkw' });
+          w.append(b, keepBtn(c, item.ctx));
+          ch.append(w);
         });
         ans.append(ch);
       }
@@ -365,7 +386,7 @@ export function reactionStage(packsData, initialPack, home, sync) {
       foot.replaceChildren(revBtn);
     } else {
       const nxtBtn = el('button', null, { type: 'button', className: 'fx-go wide' });
-      nxtBtn.append(el('span', idx + 1 < list.length ? '记住句块 · 下一句 →' : '完成本组 ✓'));
+      nxtBtn.append(el('span', idx + 1 < list.length ? '下一句 →' : '完成本组 ✓'));
       nxtBtn.onclick = nextCard;
       foot.replaceChildren(nxtBtn);
     }
@@ -375,9 +396,19 @@ export function reactionStage(packsData, initialPack, home, sync) {
     }
   }
 
+  function flashNote() {  // 上一句「我的句子」的判分：用上了那句才算会
+    const ok = flash.grade === 'good';
+    const n = el('p', null, { className: 'fx-note fx-mine' + (ok ? ' good' : ''), role: 'status' });
+    n.append(ic(ok ? 'ok' : 'spark'), zh('span', ok ? `上一句用上了 · ${flash.days} 天后再考你` : '上一句没用上要练的那句，明天再来：'));
+    if (!ok) n.append(fr('b', flash.target));
+    flash = null;
+    return n;
+  }
+
   function paintFinish() {
     stopTimer();
     const t = el('div', null, { className: 'fx-fin' });
+    if (flash) t.append(flashNote());
     const n = el('div', null, { className: 'fx-finn' });
     n.append(el('b', String(doneCount || list.length)), el('span', ' 句接话完成'));
     const acts = el('div', null, { className: 'fx-acts' });
@@ -885,6 +916,12 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
   function paintRecap(r) {
     const card = el('div', null, { className: 'fx-recap' });
     card.append(zh('p', r.bravo, 'fx-note good'));
+    if (r.used?.length) {  // 这几天在练的句子，聊天里自己用出来了：算复习过一次
+      const u = el('div', null, { className: 'fx-note fx-mine good', role: 'status' });
+      u.append(ic('ok'), zh('span', `你自己用上了 ${r.used.length} 句在练的表达，算复习过：`));
+      r.used.forEach(c => u.append(fr('b', c.fr)));
+      card.append(u);
+    }
 
     // 3 句法国年轻人地道金句
     if (r.chunks?.length) {
@@ -897,7 +934,7 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
         const sp = el('button', null, { type: 'button', className: 'fx-tl pri fx-f-spk' });
         sp.append(ic('spk'), el('span', '听'));
         sp.onclick = () => say(c.fr, sp, 0.92);
-        row.append(txt, sp);
+        row.append(txt, btnRow(sp, keepBtn(c, `${sc.title_zh} · ${c.when}`)));
         list.append(row);
       });
       card.append(list);
@@ -1134,6 +1171,22 @@ export function islandStage(packsData, initialIslandId, home, sync) {
         ul.append(li);
       });
       right.append(ul);
+    }
+
+    if (r.chunks?.length) {
+      right.append(zh('h3', '值得收下的说法'));
+      const list = el('div', null, { className: 'fx-rc-list' });
+      r.chunks.forEach(c => {
+        const row = el('div', null, { className: 'fx-rrep' });
+        const txt = el('div');
+        txt.append(zh('p', c.zh, 'fx-rrep-zh'), fr('p', c.fr, 'fx-rrep-fr'));
+        const sp = el('button', null, { type: 'button', className: 'fx-tl pri fx-f-spk' });
+        sp.append(ic('spk'), el('span', '听'));
+        sp.onclick = () => say(c.fr, sp, 0.92);
+        row.append(txt, btnRow(sp, keepBtn(c, island.zh)));
+        list.append(row);
+      });
+      right.append(list);
     }
 
     const acts = el('div', null, { className: 'fx-acts' });

@@ -1,9 +1,12 @@
 """法语每日练习（用户 11-30 定，方案见知识库 05-产品开发/个人工作台/调研/2026-11-30｜调研｜法语每日学习页.md）。
 每天约 15 分钟：① 开口卡片：先出声说，再翻开，自己点「又错了 / 差一点 / 会了」；② 今日一说在 Claude Code 里说（revision-francais 技能）。
-卡片两种：x = 表达本里的一句中文 → 说法语；f = 纠错本里自己说错的一句 → 说出改法。
+卡片三种：x = 表达本里的一句中文 → 说法语；f = 纠错本里自己说错的一句 → 说出改法；c = 练习里点「收下」的句块（12-11 加）。
 每天新进卡组：表达本 5 句 + 本周重点规则的错句 2 句；到期的积压超过 MAX_DUE 张就不再加新的（Anki 的做法）。
 排期沿用规则复习的阶梯 1/3/7/14/30 天。卡片和每次自评记在 data/french.db（正本），笔记不动。"""
+import hashlib
 import math
+import re
+import unicodedata
 from contextlib import closing
 from datetime import date, timedelta
 
@@ -38,6 +41,7 @@ def _db(cfg):
     # level：LEVELS 的下标，-1 = 用户点了「换一句」，以后不再出；last：上次自评的日期，None = 还没练过的新卡
     db.execute("CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, kind TEXT NOT NULL, added TEXT NOT NULL, level INTEGER NOT NULL, due TEXT NOT NULL, last TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS reviews(id TEXT NOT NULL, day TEXT NOT NULL, grade TEXT NOT NULL, was_new INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS chunks(id TEXT PRIMARY KEY, fr TEXT NOT NULL, zh TEXT NOT NULL, ctx TEXT NOT NULL, day TEXT NOT NULL)")
     return db
 
 
@@ -53,7 +57,39 @@ def _sources(cfg) -> dict[str, dict]:
             r = x["regle"]
             out[f"f:{d}|{x['faux']}"] = {"kind": "f", "date": d, "front": x["faux"], "back": x["correct"], "why": x["why"],
                                          "rule": {"regle": r, **names.get(r, {"fr": r, "zh": r})} if r else None}
+    with closing(_db(cfg)) as db:
+        for i, f, z, ctx, d in db.execute("SELECT id, fr, zh, ctx, day FROM chunks"):
+            out["c:" + i] = {"kind": "c", "date": d, "front": z, "back": f, "ctx": ctx}
     return out
+
+
+def keep(cfg, fr: str, zh: str, ctx: str, today: date) -> dict:
+    """「收下」一个句块：直接进卡组，明天第一次回来（今天刚见过，算练过一次）。同一句收两次不重复。"""
+    fr, zh, ctx = " ".join(fr.split()), " ".join(zh.split()), " ".join(ctx.split())
+    if not fr or not zh:
+        raise ValueError("句块是空的")
+    cid = hashlib.sha1(" ".join(_toks(fr, stop=False)).encode()).hexdigest()[:12]
+    t = today.isoformat()
+    with closing(_db(cfg)) as db, db:
+        db.execute("INSERT OR IGNORE INTO chunks VALUES(?,?,?,?,?)", (cid, fr, zh, ctx, t))
+        db.execute("INSERT OR IGNORE INTO cards VALUES(?,?,?,?,?,?)", ("c:" + cid, "c", t, 0, (today + timedelta(days=LEVELS[0])).isoformat(), t))
+    return {"id": "c:" + cid}
+
+
+# 判「用上了没有」时不算的小词：只看实词有没有说出来
+_STOP = set("je j tu il elle on nous vous ils elles le la les l un une des de du d a au aux et ou en y ne n pas que qu qui ce c ca est me m te t se s mon ma mes ton ta tes son sa ses pour par sur dans avec".split())
+
+
+def _toks(s: str, stop: bool = True) -> list[str]:
+    """小写、去重音、按字母切词（听写常把 é 写成 e，不能因为这个算没说）。"""
+    s = "".join(ch for ch in unicodedata.normalize("NFD", s.lower()) if not unicodedata.combining(ch))
+    return [w for w in re.findall(r"[a-zœæ]+", s) if not (stop and w in _STOP)]
+
+
+def used(said: str, target: str, need: float = 0.6) -> bool:
+    """说的话里有没有用上目标表达：目标的实词至少 6 成说出来了。只比文字，不管发音。"""
+    want = set(_toks(target))
+    return bool(want) and len(want & set(_toks(said))) / len(want) >= need
 
 
 def _everyday(x: dict) -> bool:
@@ -104,8 +140,8 @@ def _fill(db, src: dict, rules: list[str], today: date) -> None:
 
 
 def _mix(ids: list[str], src: dict) -> list[str]:
-    """两种卡交替出（规则混着练比一种练完再练另一种记得牢）。"""
-    xs, fs = [i for i in ids if src[i]["kind"] == "x"], [i for i in ids if src[i]["kind"] == "f"]
+    """表达（x、c）和错句（f）交替出（规则混着练比一种练完再练另一种记得牢）。"""
+    xs, fs = [i for i in ids if src[i]["kind"] != "f"], [i for i in ids if src[i]["kind"] == "f"]
     out = []
     while xs or fs:
         for q in (xs, fs):

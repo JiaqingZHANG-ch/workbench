@@ -271,7 +271,8 @@ CHAT_SYS = """你扮演一个真实的法国年轻人，在和一位住在法国
 6. 旁白教练字段（显示在用户气泡下方的小条里，绝不写进 reply_fr）：
    - fix_fr：把用户刚才那句改成法国年轻人最自然地道的口语说法；如果用户那句已经地道且无真实语法错误，返回空字符串 ""（明显同音听写小误差或口语省 ne 不算错）。
    - fix_why：一句极短中文说明最关键的 1–2 个改法原因（无错返回 ""）。
-   - pron_tip：挑他刚说或改法里最值得留意的 1 个发音/连诵点（带 IPA 音标，如 "vas-y /va.zi/ 要连诵"）；没有明显难点返回 ""。"""
+   - pron_tip：挑他刚说或改法里最值得留意的 1 个发音/连诵点（带 IPA 音标，如 "vas-y /va.zi/ 要连诵"）；没有明显难点返回 ""。
+7. 如果给了【他这几天在练的表达】：顺着聊的时候，自然地制造能让他用上这些表达的话头（问到相关的事、给出相关的情境）。绝不提示、不点名、不让他「试试用某句」，他用不用都照常聊。"""
 
 CHAT_SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -479,7 +480,7 @@ def generate_daily(cfg, today: date, client=None) -> list[dict]:
     lines = ["【避重列表：最近出过的，别重复也别太像】", *(f"- {s}" for s in seen + [r["prompt_fr"] for r in REACTIONS])]
     if cards:
         lines.append("【学生自己的句子】")
-        lines += [f"{i}. 表达：「{c['front']}」→ {c['back']}" if c["kind"] == "x" else f"{i}. 他说错过：{c['front']} → 改成 {c['back']}"
+        lines += [f"{i}. 表达：「{c['front']}」→ {c['back']}" if c["kind"] != "f" else f"{i}. 他说错过：{c['front']} → 改成 {c['back']}"
                   for i, c in enumerate(cards)]
     out, _ = chat.structured(DAILY_SYS, "\n".join(lines), DAILY_SCHEMA, "AI 伙伴", client=client, max_tokens=6000)
     if out is None:
@@ -586,13 +587,19 @@ def record_reaction(cfg, today: date, reaction_id: str, said: str = "") -> dict:
         raise KeyError(reaction_id)
     words = len(" ".join(said.split()).split()) if said.strip() else 0
     _log_life(cfg, today, "reaction", reaction_id, words)
-    if item.get("card"):  # 「我的句子」接上了，就算那张卡今天复习过：升一档
-        # shortcut: 接上就算「会了」，没看接的对不对；要更准就拿 reaction_coach 的 fautes 判「又错了」
-        try:
-            french_daily.grade(cfg, item["card"], "good", today)
-        except KeyError:
-            pass  # 笔记里那句被删了
-    return {"ok": True, "id": reaction_id, "words": words}
+    out = {"ok": True, "id": reaction_id, "words": words}
+    card = french_daily._sources(cfg).get(item.get("card") or "")
+    if card:  # 「我的句子」：真用上了那句才算会（升一档），没用上明天再来（检索练习：只看一遍不算记住）
+        # shortcut: 只比文字里有没有那句的实词，不看用得对不对；要更准再拿 reaction_coach 的 fautes 判「又错了」
+        g = "good" if french_daily.used(said, card["back"]) else "hard"
+        due = date.fromisoformat(french_daily.grade(cfg, item["card"], g, today)["due"])
+        out.update(grade=g, days=(due - today).days, target=card["back"])
+    return out
+
+
+def _practicing(cfg, today: date) -> list[dict]:
+    """这几天在练的表达：今天卡组里到期的前 3 张表达卡和收下的句块（错句卡是改法，不往对聊里塞）。"""
+    return [c for c in french_daily.today(cfg, today)["cards"] if c["kind"] != "f"][:3]
 
 
 def reaction_coach(cfg, today: date, reaction_id: str, said: str, client=None) -> dict:
@@ -633,8 +640,10 @@ def chat_turn(cfg, today: date, scenario_id: str, history: list[dict], user_text
         f"【你的角色】{sc['partner']}",
         f"【场景】{sc['title_fr']}（{sc['title_zh']}）",
         f"【开场白】{sc['opener_fr']}",
-        "【此前对话】",
     ]
+    if pr := _practicing(cfg, today):
+        lines += ["【他这几天在练的表达】", *(f"- {c['back']}（{c['front']}）" for c in pr)]
+    lines.append("【此前对话】")
     for m in history[-16:]:
         who = "你（法国朋友）" if m.get("role") == "ai" else "对方（学生）"
         lines.append(f"- {who}：{m.get('text', '')}")
@@ -666,6 +675,11 @@ def chat_recap(cfg, today: date, scenario_id: str, history: list[dict], client=N
     if err:
         return {"ok": False, "why": err}
     out["fautes"] = (out.get("fautes") or [])[:3]
+    # 在练的表达这次聊天里用上了：算复习过一次（没用上不扣分）
+    hit = [c for c in _practicing(cfg, today) if any(french_daily.used(u, c["back"]) for u in user_utts)]
+    for c in hit:
+        french_daily.grade(cfg, c["id"], "good", today)
+    out["used"] = [{"fr": c["back"], "zh": c["front"]} for c in hit]
     joined = " ".join(user_utts)
     logged = french_coach._log_fautes(cfg, joined, {"naturel": " / ".join(c["fr"] for c in out.get("chunks") or []), "fautes": out["fautes"]})
     with closing(log.connect(log.path_for(cfg))) as db:

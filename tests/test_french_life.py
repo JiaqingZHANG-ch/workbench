@@ -224,11 +224,13 @@ def test_daily_ai_reactions_fresh_and_mine(tmp_path):
     ov = fl.overview(c, T)
     assert ov["packs"][0]["id"] == "mine" and ov["start_pack"] == "mine" and not ov["generating"]
     assert [r["id"] for r in ov["reactions"][:5]] == [i["id"] for i in items]
-    # 接上「我的句子」= 那张卡今天复习过
-    fl.record_reaction(c, T, items[3]["id"], "On pourrait aller randonner")
+    # 接「我的句子」= 那张卡今天复习过；没用上那句只算「差一点」，明天再来
+    r = fl.record_reaction(c, T, items[3]["id"], "On pourrait aller randonner")
+    assert (r["grade"], r["days"], r["target"]) == ("hard", 1, "On va faire les courses ?")
     assert fd.today(c, T)["done"] == 1
     assert fl.overview(c, T)["start_pack"] == "mine"  # 还有一句没接
-    fl.record_reaction(c, T, items[4]["id"], "Oui")
+    said = "Bah " + fd._sources(c)[items[4]["card"]]["back"]  # 第二句是错句卡（表达、错句交替出）：说出改对的那句就算会
+    assert fl.record_reaction(c, T, items[4]["id"], said)["grade"] == "good"
     assert fl.overview(c, T)["start_pack"] != "mine"
     # 第二天：昨天的题还能记，但不再显示；也不再有「我的句子」包（今天还没出）
     nxt = date(2026, 12, 5)
@@ -250,3 +252,31 @@ def test_overview_rotates_builtin_reactions(tmp_path):
     ov = fl.overview(c, T)
     gym = [r["id"] for r in ov["reactions"] if r["pack"] == "gym"]
     assert gym[-1] == "gym-r1" and ov["start_pack"] == "campus"  # 昨天练过的排最后；最久没练的包先开
+
+
+def test_chat_steers_to_practice_and_recap_counts_use(tmp_path):
+    from test_french_daily import ex
+    from workbench import french_daily as fd
+    c = cfg(tmp_path, [ex(1, "2026-12-03")])
+    f = Fake({"reply_fr": "Ah ouais ? Tu fais quoi ce soir ?", "reply_zh": "是吗？你今晚干嘛？", "hint_reply_fr": "", "hint_reply_zh": "",
+              "fix_fr": "", "fix_why": "", "pron_tip": ""})
+    fl.chat_turn(c, T, "gym-tourner", [], "Salut", client=f)
+    sent = f.sent["messages"][0]["content"]
+    assert "【他这几天在练的表达】" in sent and "On va faire les courses ?" in sent and "绝不提示" in f.sent["system"]
+    rec = fl.chat_recap(c, T, "gym-tourner", [{"role": "user", "text": "Je sais pas, on va faire les courses je crois"}],
+                        client=Fake({"bravo": "好", "fautes": [], "chunks": []}))
+    assert rec["used"] == [{"fr": "On va faire les courses ?", "zh": "今天我们去超市买菜吧"}] and fd.today(c, T)["done"] == 1
+    rec2 = fl.chat_recap(c, T, "gym-tourner", [{"role": "user", "text": "Bonjour"}], client=Fake({"bravo": "好", "fautes": [], "chunks": []}))
+    assert rec2["used"] == []
+
+
+def test_keep_chunk_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from workbench import api
+    c = cfg(tmp_path)
+    monkeypatch.setattr(api, "load_config", lambda: c)
+    tc = TestClient(api.app)
+    r = tc.post("/api/french/chunk", json={"fr": "Carrément !", "zh": "必须的", "ctx": "5 秒接话"})
+    assert r.status_code == 200 and r.json()["id"].startswith("c:")
+    assert tc.post("/api/french/chunk", json={"fr": "  ", "zh": "空"}).status_code == 400
+    assert tc.post("/api/french/chunk", json={"fr": "x" * 301, "zh": "长"}).status_code == 422
