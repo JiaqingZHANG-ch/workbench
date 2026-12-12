@@ -476,6 +476,16 @@
 .fx-chunk{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--blue-t);cursor:pointer;font-size:12.5px;transition:filter .15s}
 .fx-chunk b{color:var(--blue-d);font-weight:700}.fx-chunk span{color:var(--ink2)}
 .fx-chunk:hover{filter:brightness(.96)}
+/* 「收下」进卡组 + 「我的句子」判分（12-11） */
+.fx-chunkw{display:inline-flex;align-items:center;gap:4px}
+.fx-keep{position:relative}
+.fx-keep::after{content:"";position:absolute;inset:-8px -3px}/* 手指点的区域补到 44px，按钮本身不变大 */
+.fx-keep.on,.fx-keep.on:disabled{opacity:1;color:var(--success);background:transparent;box-shadow:none}
+.fx-mine{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:#F7F9FD;box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}
+.fx-rrep>.fx-pron-btns{flex:none}/* 按钮组别跟句子平分宽度 */
+@media (max-width:600px){.fx-rrep:has(>.fx-pron-btns){flex-direction:column;align-items:stretch;gap:8px}.fx-rrep>.fx-pron-btns{justify-content:flex-end}}
+.fx-mine .fx-i{width:16px;height:16px;flex:none}
+.fx-mine b{font-weight:700;color:var(--ink)}
 
 /* 5 秒接话 AI 发音纠偏 + 2 句定制法国人范例（2026-12-05） */
 .fx-rcoach{display:flex;flex-direction:column;gap:12px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#F5F9FF,#FFFFFF);box-shadow:inset 0 0 0 1px #D6E4FF}

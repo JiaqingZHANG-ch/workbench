@@ -596,27 +596,27 @@ function cardsStage(d, home, synced, next) {
   function face(c, back) {
     const f = el('div', null, { className: 'fx-face ' + (back ? 'back' : 'front') });
     const tag = el('div', null, { className: 'fx-dkh' });
-    tag.append(el('span', (c.kind === 'x' ? '中 → 法 · 说出来' : '把这句改对') + (c.again ? ' · 再来一次' : c.new ? ' · 新' : ''), { className: 'fx-tag' }), el('span', `${Math.min(i + 1, total)} / ${total}`));
+    tag.append(el('span', (c.kind !== 'f' ? '中 → 法 · 说出来' : '把这句改对') + (c.again ? ' · 再来一次' : c.new ? ' · 新' : ''), { className: 'fx-tag' }), el('span', `${Math.min(i + 1, total)} / ${total}`));
     f.append(tag);
     if (!back) {
-      f.append(c.kind === 'x' ? zh('p', c.front, 'fx-q1') : fr('p', c.front, 'fx-q1 faux'));
+      f.append(c.kind !== 'f' ? zh('p', c.front, 'fx-q1') : fr('p', c.front, 'fx-q1 faux'));
       if (asr.supported()) {
         const vb = el('div', null, { className: 'fx-cv-box' });
         const mBtn = el('button', null, { type: 'button', className: 'fx-tl voice' });
         mBtn.append(ic('mic'), el('span', '开口说法语'));
         mBtn.onclick = e => { e.stopPropagation(); toggleFrontSpeak(); };
         const said = el('div', null, { className: 'fx-cv-said' });
-        said.append(el('span', c.kind === 'x' ? '点左边开口说出法语（快捷键 V），说完自动翻面纠正' : '点左边直接说出正确的法语，说完自动翻面纠正', { className: 'ph' }));
+        said.append(el('span', c.kind !== 'f' ? '点左边开口说出法语（快捷键 V），说完自动翻面纠正' : '点左边直接说出正确的法语，说完自动翻面纠正', { className: 'ph' }));
         vb.append(mBtn, said);
         frontMicBtn = mBtn;
         frontSaidEl = said;
         f.append(vb);
       } else {
-        f.append(el('p', c.kind === 'x' ? '先出声说一遍，再翻面' : '划线这句是你以前说错的，说出对的', { className: 'fx-hint' }));
+        f.append(el('p', c.kind !== 'f' ? '先出声说一遍，再翻面' : '划线这句是你以前说错的，说出对的', { className: 'fx-hint' }));
       }
       return f;
     }
-    f.append(c.kind === 'x' ? zh('p', c.front, 'fx-q2') : fr('p', c.front, 'fx-q2 faux'));
+    f.append(c.kind !== 'f' ? zh('p', c.front, 'fx-q2') : fr('p', c.front, 'fx-q2 faux'));
     const ans = fr('p', c.back, 'fx-ans');
     backAnsEl = ans;
     f.append(ans);
