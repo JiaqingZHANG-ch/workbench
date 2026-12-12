@@ -161,6 +161,8 @@ export const EXACT = {
   // 学习页（11-28）
   '学习': 'Apprendre', '小时': 'h', '分': 'min', '分钟': 'min', '级': 'niveaux', '先猜输出再看讲解': 'Deviner, puis vérifier', '没有视频就跳过': 'Pas de vidéo, on saute', '视频片段': 'Extrait vidéo', '讲给十岁的你 + 流程图': 'Expliqué simplement + schéma', '练习场里做': 'Dans le bac à sable', '这周没有安排': 'Rien de prévu cette semaine', '← 学习': '← Apprendre', '可选：动手练': 'Facultatif : pratiquer', '做不做都不影响过关，做对了算进编码能力': 'Facultatif pour valider la leçon ; une réussite compte dans le niveau en code', '编码': 'Code', '原理': 'Théorie', '面试': 'Entretien', '看视频': 'Regarder la vidéo', '先猜后看': 'Deviner puis voir', '做实验': 'Faire les exercices', '读讲解': "Lire l'explication", '还没写好': 'Pas encore écrite', '全部课': 'Toutes les leçons', '不在 8 周路线里的课也从这里进': 'Les leçons hors du parcours de 8 semaines sont aussi ici', '读不到课程目录，稍后会自动再试': 'Impossible de lire la liste des leçons, nouvel essai automatique bientôt', '读不到学习路线，稍后会自动再试': 'Impossible de lire le parcours, nouvel essai automatique bientôt', '下一步': 'Prochaine étape', '剩下的课还没写好': 'Les leçons suivantes ne sont pas encore écrites', '还没写好的：': 'Pas encore écrites :', '8 周走完了': 'Les 8 semaines sont bouclées', '开始 →': 'Commencer →', '做完了 ✓': "C'est fait ✓", '这周': 'Cette semaine', '这周要做的': 'À faire cette semaine', '8 周': '8 semaines', '到': "jusqu'au", '下周': 'Semaine prochaine', '编码能力': 'Niveau en code', '看编码课全部各级': 'Voir tous les niveaux de code', 'Wayfinder 这周要长出的': 'Au programme de Wayfinder cette semaine', '这周没有 Wayfinder 的步': "Pas d'étape Wayfinder cette semaine", '没打上勾，稍后再试': 'Pas coché, réessaie plus tard', '面试题型': "Question d'entretien", '工作台这周要做的': 'Au programme du workbench cette semaine', '这周没有项目的步': "Pas d'étape projet cette semaine", '这一步的实验还没写好，写好了会自动出现在学习页。': "L'exercice de cette étape n'est pas encore écrit ; il apparaîtra tout seul dans Apprendre.", '点「打开」在电脑上改文件，保存后点「检查」。检查用的是假模型，不联网、不花钱；没过的话 AI 老师会一步步带你改。做对了，学习页上这一步自动打勾。': "Clique « Ouvrir » pour modifier le fichier sur l'ordi, enregistre, puis « Vérifier ». La vérification utilise un faux modèle : pas de réseau, rien à payer. Si ça ne passe pas, le prof IA te guide pas à pas. Une fois réussi, l'étape se coche toute seule dans Apprendre.", '这一步做完了，学习页上已经打勾。': "Étape terminée, elle est cochée dans Apprendre.",
   // 编码课路线页（11-28 体检）
+  '往下走 ↓': 'On continue ↓',
+  '三段路线': 'Trois étapes', '这个项目': 'Ce projet', '动手做': 'À toi de faire', '该重写的实验': 'Exos à refaire',
   'Python 编码路线': 'Parcours Python', '级学完': 'niveaux finis', '课过关': 'leçons validées', '接着学': 'On continue',
   '股市项目线': 'Projet bourse', 'AI 岗位线': 'Métiers de l’IA', '没开始': 'Pas commencé', '先猜后看过了': 'Quiz fait', '过关': 'Validé',
   '前五级练的是股市项目里真用到的代码，接着是实习笔试题型，最后按 AI 岗位往上爬。一级学完再开下一级。':
@@ -201,6 +203,7 @@ export const EXACT = {
 
 // 带数字的句子：{} 是可变部分，原样搬过去（是中文词的再查一次 EXACT）。越具体的放越前面。
 export const TEMPLATES = [
+  ['↩ 回到第 {} 步', '↩ retour à l’étape {}'], ['↪ 接第 {} 步', '↪ suite à l’étape {}'], // 12-12 流程图步骤线（要排在「{} 步」前面）
   // 12-01 审核：自重动作的额外重量
   ["负重 {} kg", "Lest {} kg"], 
   // 12-01 审核：主页手机清单、法语卡、单数
@@ -315,6 +318,8 @@ const DATES = [
   [new RegExp(`^(\\d\\d:\\d\\d – \\d\\d:\\d\\d) · ${KINDS}$`), (t, k) => `${t} · ${EXACT[k]}`, (t, k) => `${t} · ${EN[k]}`],
   [new RegExp(`^${KINDS} ([\\d.,]+) 小时$`), (k, h) => `${EXACT[k]} ${h} h`, (k, h) => `${EN[k]} ${h} h`],
   [/^进行中 · 还剩 ([\d:]+)$/, t => 'En cours · reste ' + t, t => `In progress · ${t} left`],
+  [/^第 (\d+)–(\d+) 级 · (\d+)\/(\d+) 级学完$/, (a, b, d, n) => `Niveaux ${a}–${b} · ${d}/${n} finis`, (a, b, d, n) => `Levels ${a}–${b} · ${d}/${n} done`], // 编码路线右栏
+  [/^约 (\d+) 分钟$/, m => `~${m} min`, m => `~${m} min`], // 项目步右栏
   [/^还剩 ([\d:]+)$/, t => 'Reste ' + t, t => `${t} left`],
   [/^(\d+) 小时 (\d+) 分钟后$/, (h, m) => `dans ${h} h ${m.padStart(2, '0')}`, (h, m) => `in ${h} h ${m.padStart(2, '0')}`], // 4 h 09，不写 4 h 9
 ];

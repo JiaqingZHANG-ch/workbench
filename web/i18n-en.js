@@ -152,6 +152,8 @@ export const EN = {
   // 学习页（11-28）
   '学习': 'Learn', '小时': 'h', '分': 'min', '分钟': 'min', '级': 'levels', '先猜输出再看讲解': 'Guess, then check why', '没有视频就跳过': 'No video: skip ahead', '视频片段': 'Video clip', '讲给十岁的你 + 流程图': 'Explained simply + diagram', '练习场里做': 'In the playground', '这周没有安排': 'Nothing planned this week', '← 学习': '← Learn', '可选：动手练': 'Optional: hands-on practice', '做不做都不影响过关，做对了算进编码能力': "Doing it or not doesn't affect passing; correct runs count toward coding skills", '编码': 'Coding', '原理': 'Theory', '面试': 'Interview', '看视频': 'Watch the video', '先猜后看': 'Guess, then check', '做实验': 'Do the labs', '读讲解': 'Read the explanation', '还没写好': 'Not written yet', '全部课': 'All lessons', '不在 8 周路线里的课也从这里进': 'Lessons outside the 8-week path are here too', '读不到课程目录，稍后会自动再试': "Can't read the lesson list, retrying automatically soon", '读不到学习路线，稍后会自动再试': "Can't read the learning path, retrying automatically soon", '下一步': 'Next step', '剩下的课还没写好': "The next lessons aren't written yet", '还没写好的：': 'Not written yet:', '8 周走完了': 'All 8 weeks done', '开始 →': 'Start →', '做完了 ✓': 'Done ✓', '这周': 'This week', '这周要做的': 'To do this week', '8 周': '8 weeks', '到': 'until', '下周': 'Next week', '编码能力': 'Coding skills', '看编码课全部各级': 'See all coding levels', 'Wayfinder 这周要长出的': 'What Wayfinder gains this week', '这周没有 Wayfinder 的步': 'No Wayfinder step this week', '没打上勾，稍后再试': 'Not checked, try again later', '面试题型': 'Interview question', '工作台这周要做的': "This week's workbench work", '这周没有项目的步': 'No project step this week', '这一步的实验还没写好，写好了会自动出现在学习页。': "This step's exercise isn't written yet; it will show up in Learn by itself.", '点「打开」在电脑上改文件，保存后点「检查」。检查用的是假模型，不联网、不花钱；没过的话 AI 老师会一步步带你改。做对了，学习页上这一步自动打勾。': "Click Open to edit the file on your computer, save, then Check. The check uses a fake model: no network, nothing to pay. If it fails, the AI tutor guides you step by step. Once it passes, the step is ticked in Learn.", '这一步做完了，学习页上已经打勾。': 'Step done, it is ticked in Learn.',
   // 编码课路线页（11-28 体检）
+  '往下走 ↓': 'Keep going ↓',
+  '三段路线': 'Three stages', '这个项目': 'This project', '动手做': 'Your turn', '该重写的实验': 'Labs to redo',
   'Python 编码路线': 'Python path', '级学完': 'levels done', '课过关': 'lessons passed', '接着学': 'Keep going',
   '股市项目线': 'Stock project', 'AI 岗位线': 'AI jobs', '没开始': 'Not started', '先猜后看过了': 'Quiz done', '过关': 'Passed',
   '前五级练的是股市项目里真用到的代码，接着是实习笔试题型，最后按 AI 岗位往上爬。一级学完再开下一级。':
@@ -191,6 +193,7 @@ export const EN = {
 
 // 带数字的句子：{} 是可变部分
 export const EN_TPL = {
+  '↩ 回到第 {} 步': '↩ back to step {}', '↪ 接第 {} 步': '↪ joins step {}',
   // 12-01 审核：自重动作的额外重量
   "负重 {} kg": "{} kg added", 
   // 12-01 审核：主页手机清单、法语卡、单数

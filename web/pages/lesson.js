@@ -2,6 +2,7 @@ import { el, getJson } from '../ui.js';
 import { parseSteps } from '../steps.js';
 import { card } from '../practice-card.js';
 import { createFrenchRecognizer } from '../french-voice.js';
+import { flowSteps } from '../flowsteps.js';
 
 // #/lesson?id=w2d3：一课 = 讲给十岁的你 → 流程图 → AI 替你做了什么 / 常在哪跑偏 / 你要做的判断 → 有空再看视频 → 点选过关
 // 「跟着 Claude 搭工作台」的课多一块「跟着做」：必看视频在上，动手步骤在下，换掉「有空再看视频」
@@ -10,11 +11,38 @@ const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.mi
 let mermaid = null; // 第一次画图才加载
 let seq = 0;
 
+// 课里的图大多是「几步动作 + 判断 + 回到第几步」：画成和右栏一样的编号步骤线；读不懂的（数据流、判断套判断）才交给 Mermaid
+function stepLine(steps) {
+  const ol = el('ol', null, { className: 'fl' });
+  steps.forEach((s, i) => {
+    const li = el('li', null, { className: 'fl-s' + (s.q ? ' q' : '') + (s.goal ? ' goal' : '') });
+    li.append(el('i', String(i + 1), { ariaHidden: 'true' }), el('p', s.q && !/[？?]$/.test(s.text) ? s.text + '？' : s.text));
+    const jump = to => el('em', to <= i + 1 ? `↩ 回到第 ${to} 步` : `↪ 接第 ${to} 步`);
+    if (s.branches) {
+      const ul = el('ul', null, { className: 'fl-br' });
+      for (const b of s.branches) {
+        const r = el('li', null, { className: b.main ? 'main' : '' });
+        if (b.label) r.append(el('b', b.label));
+        r.append(el('span', b.main ? '往下走 ↓' : b.texts.join(' → ')));
+        if (b.to) r.append(jump(b.to));
+        ul.append(r);
+      }
+      li.append(ul);
+    }
+    if (s.back) li.append(jump(s.back));
+    ol.append(li);
+  });
+  return ol;
+}
+
 export async function drawFlow(box, src) {
+  const steps = flowSteps(src);
+  if (steps) { box.classList.add('fl-on'); box.replaceChildren(stepLine(steps)); return; }
   try {
     mermaid ??= import(MERMAID).then(m => {
       m.default.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: getComputedStyle(document.body).fontFamily, // 要给真实字体，不然量字宽量错、字被截掉
-        themeVariables: { background: '#F5F5F8', primaryColor: '#FFFFFF', primaryTextColor: '#16181D', primaryBorderColor: '#C9B8F7', lineColor: '#8A93A6', edgeLabelBackground: '#F5F5F8', fontSize: '15px' } });
+        flowchart: { curve: 'linear', padding: 14, nodeSpacing: 32, rankSpacing: 36 },
+        themeVariables: { background: '#F4F4F6', primaryColor: '#FFFFFF', primaryTextColor: '#0A0A0A', primaryBorderColor: '#E2E2E8', lineColor: '#A3A7B3', edgeLabelBackground: '#F4F4F6', fontSize: '14px' } });
       return m.default;
     });
     const { svg } = await (await mermaid).render('ls-flow-' + ++seq, src);

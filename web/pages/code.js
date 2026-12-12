@@ -70,6 +70,39 @@ export function md(text) {
 const sec = (title, ...kids) => { const s = el('section', null, { className: 'ls-sec' }); s.append(el('h3', title), ...kids); return s; };
 const bullets = (items, cls) => { const u = el('ul', null, { className: cls }); u.append(...items.map(x => node('li', x))); return u; };
 const num = id => +id.replace(/\D/g, '');
+
+// 和上课页同一套流程栏（lesson.css，用户 12-12：AI 学习各页都照上课页排）：窄屏标题下一行胶囊，宽屏右栏竖排，CSS 按宽度只露一处。
+// 每项 {t, sub, done, href 或 go}；mark(k) 亮第 k 项
+export function rail(title, items) {
+  const bar = el('nav', null, { className: 'ls-loop', ariaLabel: title });
+  const side = el('aside', null, { className: 'ls-side ls-rail', ariaLabel: title });
+  const list = el('ol', null, { className: 'ls-steps' });
+  side.append(el('p', title, { className: 'ls-side-hd' }), list);
+  const pairs = items.map((x, i) => {
+    const mk = cls => {
+      const b = el(x.href ? 'a' : 'button', null, x.href ? { href: x.href } : { type: 'button' });
+      b.className = cls + (x.done ? ' done' : '');
+      if (x.go) b.onclick = x.go;
+      return b;
+    };
+    const a = mk('ls-loop-step'), b = mk('ls-step');
+    a.append(el('i', String(i + 1)), el('span', x.t));
+    b.append(el('i', String(i + 1)), el('b', x.t));
+    if (x.sub) b.append(el('small', x.sub));
+    const li = el('li');
+    li.append(b);
+    bar.append(a);
+    list.append(li);
+    return [a, b];
+  });
+  const mark = k => {
+    pairs.forEach((p, i) => p.forEach(x => (i === k ? x.setAttribute('aria-current', 'step') : x.removeAttribute('aria-current'))));
+    requestAnimationFrame(() => { if (pairs[k]) bar.scrollLeft = pairs[k][0].offsetLeft - pairs[0][0].offsetLeft - 24; }); // 手机上亮的那颗胶囊滚进来（量差值，不动整页）
+  };
+  return { bar, side, mark };
+}
+// 白纸 + 右栏装进 .ls-lesson（宽屏两栏）
+const page = (col, side) => { const p = el('div', null, { className: 'ls-lesson' }); p.append(col, side); return p; };
 const STATUS = { new: ['○', '没开始'], quiz: ['▶', '先猜后看过了'], passed: ['✓', '过关'] };
 
 // 一课的链接带上级号，顶栏「返回」才能回到这一级（app.js）
@@ -115,6 +148,14 @@ function redoNote(lv) {
   const p = el('p', '有实验该重写了（看过答案满 3 天）：', { className: 'px-redo' });
   redo.forEach(x => p.append(el('a', `第 ${num(x.id)} 课 ${x.title}`, { href: lessonHref(x) }), ' '));
   return [p];
+}
+// 宽屏同一份「该重写」放右栏，一课一行（正文里那条长段落 CSS 藏掉，给列表腾高度）
+function redoSide(lv) {
+  const redo = lv.flatMap(v => v.lessons).filter(x => x.redo);
+  if (!redo.length) return [];
+  const d = el('div', null, { className: 'kc-redo' });
+  d.append(el('p', '该重写的实验', { className: 'ls-side-hd' }), ...redo.map(x => el('a', `第 ${num(x.id)} 课 ${x.title}`, { href: lessonHref(x) })));
+  return [d];
 }
 
 // #/code：整张路线图。上面是「接着学」，下面一级一张卡片，点进去看这一级的课
@@ -166,8 +207,21 @@ async function roadmap(box, alive) {
     path.append(li);
   }
   col.append(path);
-  box.replaceChildren(col);
+  // 右栏：三段路线，点了路线框滚到那一段，滚到哪段亮哪段
+  const heads = [...path.querySelectorAll('.kc-stage')], names = heads.map(h => h.textContent);
+  const r = rail('三段路线', names.map((t, i) => {
+    const in_ = lv.filter(v => STAGE(v.n)[0] === t), d = in_.filter(v => state(v) === 'done').length;
+    return {
+      t, sub: `第 ${in_[0].n}–${in_.at(-1).n} 级 · ${d}/${in_.length} 级学完`, done: d === in_.length,
+      go: () => path.scrollTo({ top: heads[i].offsetTop - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }),
+    };
+  }));
+  const spy = () => r.mark(Math.max(0, heads.findLastIndex(h => h.offsetTop - 40 <= path.scrollTop)));
+  path.addEventListener('scroll', spy, { passive: true });
+  box.replaceChildren(page(col, r.side));
   reveal(path, path.querySelector('.now'), 24); // 露出上一级的一角，看得出上面还有
+  r.side.append(...redoSide(lv));
+  spy();
 }
 
 // 框里滚的列表：一打开就把正在学的那一项滚到上面，不用自己找（列表框是 position:relative，offsetTop 量的是框里的位置）
@@ -239,7 +293,15 @@ async function level(box, alive, n) {
   nav.append(lv[k - 1] ? el('a', `← 第 ${lv[k - 1].n} 级`, { href: levelHref(lv[k - 1].n), className: 'ls-btn' }) : el('a', '← 路线图', { href: '#/code', className: 'ls-btn' }),
     lv[k + 1] ? el('a', `第 ${lv[k + 1].n} 级 →`, { href: levelHref(lv[k + 1].n), className: 'ls-btn' }) : el('span'));
   col.append(nav);
-  box.replaceChildren(col);
+  // 右栏：整条路线的各级，点了换级
+  const r = rail('编码路线', lv.map(x => ({
+    t: x.title || x.id, href: levelHref(x.n), done: state(x) === 'done',
+    sub: state(x) === 'soon' ? `第 ${x.n} 级 · 还没开课` : `第 ${x.n} 级 · ${x.n_passed}/${x.lessons.length} 课`,
+  })));
+  r.mark(k);
+  r.side.append(...redoSide([v]));
+  box.replaceChildren(page(col, r.side));
+  r.side.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   reveal(list, list.querySelector('.kc-item:not(.passed)'));
 }
 
@@ -304,14 +366,16 @@ async function one(box, alive, id) {
   labs.append(go);
   secs.push(labs);
   col.classList.add('kc-one');
-  col.append(...pager(secs, l.status === 'new' ? 0 : secs.length - 1)); // 先猜后看做过了，回来多半是做实验
-  box.replaceChildren(col);
+  const pg = pager(secs, l.status === 'new' ? 0 : secs.length - 1, l.status === 'passed'); // 先猜后看做过了，回来多半是做实验
+  head.append(pg.bar);
+  col.append(pg.stage, pg.foot);
+  box.replaceChildren(page(col, pg.side));
 }
 
-// 一课一次只摊开一块（11-29），上面一排圈点着跳，下面上一步 / 下一步；这一块多长整页就多长（11-30）
-function pager(secs, start) {
+// 一课一次只摊开一块（11-29），流程栏点着跳（12-12 换成上课页那套），下面上一步 / 下一步；这一块多长整页就多长（11-30）
+function pager(secs, start, passed) {
   const name = s => s.querySelector('h3').textContent.replace(/^\S+ /, '');
-  const steps = el('nav', null, { className: 'kc-steps', ariaLabel: '这一课的几块' });
+  const r = rail('这一课', secs.map((s, i) => ({ t: name(s), done: passed, go: () => show(i) })));
   const stage = el('div', null, { className: 'kc-pane' });
   stage.append(...secs);
   const prev = el('button', '←', { type: 'button', className: 'ls-btn', ariaLabel: '上一步' });
@@ -328,20 +392,14 @@ function pager(secs, start) {
     }
     cur = i;
     secs.forEach((s, k) => (s.hidden = k !== i));
-    btns.forEach((b, k) => { b.classList.toggle('seen', k < i); b.ariaCurrent = k === i ? 'step' : null; });
+    r.mark(i);
     prev.disabled = !i;
     next.hidden = i === secs.length - 1;
     if (!next.hidden) next.textContent = `下一步：${name(secs[i + 1])} →`;
-    if (steps.getBoundingClientRect().top < 0) steps.scrollIntoView({ block: 'start' }); // 从长的一块底下点「下一步」：回到这一块开头
+    if (stage.getBoundingClientRect().top < 0) stage.closest('.ls-col').scrollIntoView({ block: 'start' }); // 从长的一块底下点「下一步」：回到这一课开头
   };
-  const btns = secs.map((s, i) => {
-    const b = el('button', String(i + 1), { type: 'button', title: name(s), ariaLabel: name(s) });
-    b.onclick = () => show(i);
-    return b;
-  });
-  steps.append(...btns);
   prev.onclick = () => show(cur - 1);
   next.onclick = () => show(cur + 1);
   show(start);
-  return [steps, stage, foot];
+  return { bar: r.bar, side: r.side, stage, foot };
 }
