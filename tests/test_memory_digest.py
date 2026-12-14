@@ -53,9 +53,9 @@ def test_header_says_data_not_instructions(tmp_path):
 
 def test_empty_day_has_none_markers(tmp_path):
     out = run(tmp_path)
-    for h in ("## 对话框", "## 工作台记录", "## 计划对照", "## 健身", "## Claude Code 会话", "## Antigravity 会话（Orca）", "## Claude Code 自动记忆", "## 学习记录", "## AI老师对话"):
+    for h in ("## 对话框", "## 工作台记录", "## 计划对照", "## 健身", "## Claude Code 会话", "## Orca 助理会话", "## Antigravity 会话（Orca）", "## Claude Code 自动记忆", "## 学习记录", "## AI老师对话"):
         assert h in out
-    assert out.count("（无）") == 9
+    assert out.count("（无）") == 10
 
 
 def test_only_human_messages_from_that_day(tmp_path):
@@ -263,7 +263,7 @@ def test_markdown_headings_in_messages_are_indented(tmp_path):
     noon = datetime(DAY.year, DAY.month, DAY.day, 12).timestamp()
     os.utime(mem / "a.md", (noon, noon))
     lines = run(tmp_path).splitlines()
-    assert sum(1 for x in lines if x.startswith("## ")) == 10  # 只有摘要自己的十节（属性 + 九节记录）
+    assert sum(1 for x in lines if x.startswith("## ")) == 11  # 只有摘要自己的十一节（属性 + 十节记录）
 
 
 def test_props_counted_in_code(tmp_path):
@@ -426,3 +426,39 @@ def test_cli_reads_agy_dir(tmp_path, monkeypatch, capsys):
     agy_session(tmp_path / "agy", [agy_in("命令行也能读到", ts(9))])
     md.main(["--day", "2026-11-23", "--projects", str(tmp_path / "projects"), "--agy", str(tmp_path / "agy")])
     assert "命令行也能读到" in capsys.readouterr().out
+
+
+# ---- Orca 里的 Claude 助理（~/.orca/bots/<名字>）：会话目录前缀和知识库的不同。句子都是编的。
+
+def bot_body(tmp_path):
+    return run(tmp_path).split("## Orca 助理会话\n")[1].split("\n## ")[0].strip()
+
+
+def test_bot_sessions_keep_typed_text_labelled_by_assistant(tmp_path):
+    def orca(text, t, **kw):
+        return {"type": "user", "timestamp": t, "entrypoint": "orca", "message": {"role": "user", "content": text}, **kw}
+    other_day = date(2026, 11, 20)
+    session(tmp_path / "projects", "a", [
+        orca("[Orca: you are in your first session]", ts(8)),
+        orca("真人定的规矩甲", ts(9)),
+        reply("收到", ts(9, 1)),
+        orca("──── From: someone ────\n代理邮件", ts(9, 2)),
+        orca("<system-reminder>系统提醒</system-reminder>", ts(9, 3)),
+        tool_result(ts(9, 4)) | {"entrypoint": "orca", "origin": None},
+        orca("前一天说的话", ts(9, 5, d=other_day)),
+        orca("真人定的规矩乙", ts(10))], folder=md.BOTS_PREFIX + "bot-2")
+    session(tmp_path / "projects", "b", [orca("另一个助理的话", ts(11))], folder=md.BOTS_PREFIX + "newbot")
+    session(tmp_path / "projects", "c", [orca("别的日子才说的", ts(11, d=other_day))], folder=md.BOTS_PREFIX + "ea")
+    body = bot_body(tmp_path)
+    assert "### 产品经理 · 09:00" in body and "真人定的规矩甲" in body and "AI：收到" in body and "真人定的规矩乙" in body
+    assert "### " + md.BOTS_PREFIX + "newbot" in body and "另一个助理的话" in body  # 没登记的助理显示目录名
+    for s in ("first session", "代理邮件", "系统提醒", "工具输出不要", "前一天说的话", "别的日子才说的", "EA量化"):
+        assert s not in body
+    assert "真人定的规矩甲" not in run(tmp_path).split("## Claude Code 会话\n")[1].split("\n## ")[0]  # 不混进知识库那一节
+
+
+def test_bot_section_none_when_no_bot_dirs_and_capped(tmp_path):
+    assert bot_body(tmp_path) == "（无）"
+    for k in range(10):
+        session(tmp_path / "projects", f"s{k}", [human("字" * 1400, ts(9, k)) for _ in range(5)], folder=md.BOTS_PREFIX + "bot")
+    assert len(bot_body(tmp_path)) <= md.CAPS["Orca 助理会话"] + 40
