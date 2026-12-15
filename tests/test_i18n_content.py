@@ -6,7 +6,7 @@ from workbench.config import Config
 
 
 def cfg(tmp_path):
-    return Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    return Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def test_missing_then_add_then_load(tmp_path):

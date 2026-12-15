@@ -51,7 +51,7 @@ def test_write_backs_up_and_is_atomic(tmp_path):
 
 
 def client(monkeypatch, tmp_path):
-    cfg = Config(Path("a"), Path("b"), Path("m"), Path("c"), Path("d"), "V",
+    cfg = Config(Path("a"), Path("m"), Path("c"), Path("d"), "V",
                  map_progress_json=tmp_path / "progress.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     return TestClient(api.app)

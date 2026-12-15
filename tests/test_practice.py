@@ -46,7 +46,7 @@ def test_api_records_done_only_when_green(tmp_path, monkeypatch):
     from workbench import api
     from workbench.config import Config
     d = make(tmp_path / "场")
-    c = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", practice_dir=tmp_path / "场", map_progress_json=tmp_path / "mp.json")
+    c = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", practice_dir=tmp_path / "场", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: c)
     t = TestClient(api.app)
     assert t.post("/api/practice/01-改一句/check").json()["ok"] is False
@@ -113,7 +113,7 @@ def _client(tmp_path, monkeypatch):
     from workbench import api
     from workbench.config import Config
     d = make(tmp_path / "场")
-    c = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", practice_dir=tmp_path / "场", map_progress_json=tmp_path / "mp.json")
+    c = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", practice_dir=tmp_path / "场", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: c)
     return TestClient(api.app), d, tmp_path / "practice-peek.json"
 

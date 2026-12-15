@@ -10,7 +10,7 @@ RULES = "# 我的规则\n\n## 健身\n- 旧的（2026-11-18，对话）\n\n## �
 
 
 def cfg_for(tmp_path):
-    return Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c",
+    return Config(tmp_path / "日程.json", tmp_path / "m.html", tmp_path / "c",
                   tmp_path / "data" / "w.db", "V", memory_dir=tmp_path / "AI记忆", map_progress_json=tmp_path / "mp.json")
 
 
@@ -61,7 +61,7 @@ def test_replaces_two_identical_entries_is_an_error(tmp_path):
 
 
 def _fail_on(monkeypatch, n):
-    """第 n 次原子写抛 OSError（顺序：撤销文件、记忆文件、状态文件）。"""
+    """第 n 次原子写抛 OSError（顺序：撤销文件、_历史归档.md、记忆文件、状态文件）。"""
     real, calls = memory._write_atomic, []
 
     def fake(p, text, bom):
@@ -73,17 +73,23 @@ def _fail_on(monkeypatch, n):
 
 
 def test_failed_write_leaves_everything_as_it_was(tmp_path, monkeypatch):
-    for n in (1, 2, 3):
-        cfg = cfg_for(tmp_path / str(n))
-        write(cfg, "我的规则.md", RULES)
-        write(cfg, "_状态.json", '{"changes": [], "rejected": [], "next_id": 1}')
-        _fail_on(monkeypatch, n)
-        out = memory.remember(cfg, "规则", "新的", section="健身", replaces="旧的", today=D)
-        monkeypatch.undo()
-        assert out == {"error": "记忆没写成：U 盘拔了"}, n
-        assert read(cfg, "我的规则.md") == RULES, n
-        assert state(cfg) == {"changes": [], "rejected": [], "next_id": 1}, n
-        assert not memory._undo_path(cfg).exists(), n
+    arch = "# AI 记忆历史归档\n\n## 我的规则.md（2026-11-01 归档）\n- ~~早~~ → 2026-11-01 改成「旧的」（原 ?，?）\n"
+    for n in (1, 2, 3, 4):
+        for had in (True, False):  # 归档原本有 / 原本没有
+            cfg = cfg_for(tmp_path / f"{n}{had}")
+            write(cfg, "我的规则.md", RULES)
+            write(cfg, "_状态.json", '{"changes": [], "rejected": [], "next_id": 1}')
+            if had:
+                write(cfg, "_历史归档.md", arch)
+            _fail_on(monkeypatch, n)
+            out = memory.remember(cfg, "规则", "新的", section="健身", replaces="旧的", today=D)
+            monkeypatch.undo()
+            assert out == {"error": "记忆没写成：U 盘拔了"}, n
+            assert read(cfg, "我的规则.md") == RULES, n
+            assert state(cfg) == {"changes": [], "rejected": [], "next_id": 1}, n
+            assert not memory._undo_path(cfg).exists(), n
+            a = cfg.memory_dir / "_历史归档.md"
+            assert (read(cfg, "_历史归档.md") == arch) if had else not a.exists(), (n, had)
 
 
 def test_remember_keeps_change_written_elsewhere_meanwhile(tmp_path, monkeypatch):

@@ -8,7 +8,7 @@ from workbench.config import Config
 
 def test_pages_and_apis_ok(tmp_path, monkeypatch):
     (tmp_path / "courses").mkdir()
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html",
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html",
                  tmp_path / "courses", tmp_path / "w.db", "V", map_storage_key="k", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
@@ -18,7 +18,7 @@ def test_pages_and_apis_ok(tmp_path, monkeypatch):
 
 
 def test_log_done_roundtrip(tmp_path, monkeypatch):
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html",
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html",
                  tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
@@ -34,7 +34,7 @@ def test_log_done_roundtrip(tmp_path, monkeypatch):
 
 def test_cross_site_writes_are_refused_and_mock_data_not_served(tmp_path, monkeypatch):
     (tmp_path / "courses").mkdir()
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     evil = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
@@ -48,7 +48,7 @@ def test_cross_site_writes_are_refused_and_mock_data_not_served(tmp_path, monkey
 
 def test_route_endpoint(tmp_path, monkeypatch):
     from workbench import route
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     fake = {"steps": [], "done": 3, "total": 9, "next": {"kind": "code", "id": "py04", "title": "运算"}, "missing": [], "dup": []}
     monkeypatch.setattr(route, "status", lambda cfg, exps: fake)
@@ -59,7 +59,7 @@ def test_route_endpoint(tmp_path, monkeypatch):
 def test_dns_rebinding_host_is_refused(tmp_path, monkeypatch):
     # 恶意域名解析到 127.0.0.1：浏览器带的是 Host: evil.com，读和写都不给；本机和 Tailscale（手机）照常
     (tmp_path / "courses").mkdir()
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     assert c.get("/api/today", headers={"Host": "evil.com:8790"}).status_code == 403
@@ -73,7 +73,7 @@ def test_review_toggle_rewrites_skills(tmp_path, monkeypatch):
     rev = course_dir / "复习进度.md"
     rev.write_text("- [ ] [[模式识别｜从零复习 01 贝叶斯|01 贝叶斯决策]]\n", encoding="utf-8")
     cfg = Config(
-        tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html",
+        tmp_path / "none.json", tmp_path / "m.html",
         tmp_path / "courses", tmp_path / "w.db", "V",
         map_progress_json=tmp_path / "04-AI学习" / "前线训练地图进度.json",
         vault_dir=tmp_path,

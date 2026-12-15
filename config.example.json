@@ -1,6 +1,5 @@
 {
   "schedule_json": "C:/path/to/vault/日程.json",
-  "planner_out_dir": "C:/path/to/planner/data/out",
   "map_html": "",
   "courses_dir": "C:/path/to/vault/courses",
   "db_path": "data/workbench.db",

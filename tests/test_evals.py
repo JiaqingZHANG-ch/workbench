@@ -279,14 +279,17 @@ def test_outcome_error_fails_grade(tmp_path, box):
 
 @pytest.mark.skipif(not HAS_CASES, reason="Task 5 写题之后才有")
 def test_run_reference_end_to_end_in_subprocesses(tmp_path, monkeypatch):
-    before = set(Path(tempfile.gettempdir()).glob("wb-eval-*"))  # 以前留下的不算
-    monkeypatch.setattr(run, "RESULTS", tmp_path)
+    tmp = tmp_path / "tmp"  # 系统临时目录是共用的：别的会话同时跑评测会多出它们的 wb-eval-*
+    tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    before = set(tmp.glob("wb-eval-*"))
+    monkeypatch.setattr(run, "RESULTS", tmp_path / "res")
     assert run.main(["--client", "reference", "--workers", "8"]) == 0
-    out = next(tmp_path.iterdir())
+    out = next((tmp_path / "res").iterdir())
     assert len(list(out.glob("*.json"))) == len(cases.load_all())
     n = len(cases.load_all())
     assert f"| 合计 | {n} | {n}/{n} |" in (out / "report.md").read_text(encoding="utf-8")
-    assert set(Path(tempfile.gettempdir()).glob("wb-eval-*")) == before  # 沙盒都删了
+    assert set(tmp.glob("wb-eval-*")) == before  # 沙盒都删了
 
 
 def test_real_without_yes_only_estimates(monkeypatch, capsys):

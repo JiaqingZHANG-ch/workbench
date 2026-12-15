@@ -432,10 +432,11 @@ body[data-m=today] .dp,body[data-m=today] .dw{box-shadow:0 1px 2px rgba(0,0,0,.0
 /* 12-01 审核：电脑上的勾选看着 22px，点的范围扩到 44px */
 .dl-ck{position:relative}
 .dl-ck::after{content:"";position:absolute;inset:-1px -11px} /* 上下不伸：最后一行伸出去会让清单多出滚动 */
-/* 手机：日弧和「下一件」卡换成细进度 + 现在和接下来 2 件（每件右边就是勾），电脑上不出现 */
+/* 手机和平板两栏（≤1180）：日弧和「下一件」卡换成细进度 + 现在和接下来 2 件（每件右边就是勾），宽电脑上不出现。
+   12-15：平板两栏里这张卡只分到约 270px，日弧一个就占 200，时间线被挤成 0 高（窄电脑 900×800 量出来过多出 78px），所以平板也用这一版，全部安排点「全部 →」去周计划看 */
 .dm-u,.dm{display:none}
-@media (max-width:820px){
- .dp-day .dd,.dp-day .dd-u,.dp-day .dl{display:none}
+@media (max-width:1180px){
+ .dp-day .dd,.dp-day .dd-u,.dp-day .dd-leg,.dp-day .dl{display:none}
  .dm-u{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;font-size:12.5px;color:var(--ink3)}
  .dm-u b{font:800 15px/1 var(--num);color:var(--d-ink)}
  .dm-u>i{position:relative;height:6px;border-radius:999px;background:var(--line-soft);overflow:hidden}

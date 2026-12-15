@@ -51,7 +51,7 @@ def _db():
 @mcp.tool()
 def today() -> dict:
     """今天的安排。rows 是全部行 [开始, 结束, 文字, 类型]；now 是现在正在做的行，next 是接下来那一行，past 是已经过去的行。
-    source 是数据来源（schedule 日程表 / solver 排程器）；error 不为空表示今天还没排。"""
+    source 是数据来源（schedule 日程表 / timetable 学校课表）；error 不为空表示今天还没排。"""
     now = datetime.now().astimezone()
     v = today_view(load_config(), now)
     t = now.strftime("%H:%M")
@@ -420,7 +420,7 @@ def recent_changes(days: int = 28) -> dict:
 def remember(file: str, text: str, section: str | None = None, replaces: str | None = None) -> dict:
     """把用户说的长期的事记进 AI 记忆（知识库 07-个人档案/AI记忆/）。file 是 USER（用户是谁）、MEMORY（长期记住的事）、
     规则（排程、健身、学习的长期规则，要给 section，如 作息 / 通勤 / 健身 / 学习与项目）。text 一行一条。
-    和已有条目矛盾时先读那个文件，把旧条目的原文给 replaces，旧的会挪进「改过的」。只是今天的事不要记，用 replan_today。
+    和已有条目矛盾时先读那个文件，把旧条目的原文给 replaces，旧的会挪进同目录的 _历史归档.md。只是今天的事不要记，用 replan_today。
     SOUL 只有用户能改。返回改了什么，或 error。"""
     return memory.remember(load_config(), file, text, section=section, replaces=replaces, source="Claude Code")
 

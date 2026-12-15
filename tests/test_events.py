@@ -7,7 +7,7 @@ from workbench.config import Config
 
 
 def cfg(tmp_path):
-    return Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses",
+    return Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "courses",
                   tmp_path / "w.db", "V", map_progress_json=tmp_path / "map.json")
 
 

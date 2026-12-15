@@ -31,7 +31,7 @@ def cfg(tmp_path):
     (tmp_path / "m.html").write_text("<script>A=JSON.parse('" + json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "');</script>", encoding="utf-8")
     ai = tmp_path / "17"
     (ai / "AI学习课" / "第02周").mkdir(parents=True)
-    return Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "进度.json")
+    return Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "进度.json")
 
 
 def put(cfg, text, lid="w2d1"):
@@ -240,7 +240,7 @@ def test_catalog_api(cfg, monkeypatch):
 def test_config_without_map_html(tmp_path):
     from workbench.config import load_config
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"schedule_json": "a", "planner_out_dir": "b", "courses_dir": "d", "db_path": "e", "vault_name": "V"}), encoding="utf-8")
+    p.write_text(json.dumps({"schedule_json": "a", "courses_dir": "d", "db_path": "e", "vault_name": "V"}), encoding="utf-8")
     assert load_config(p).map_html.is_file() is False
 
 

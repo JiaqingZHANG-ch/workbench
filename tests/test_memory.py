@@ -12,7 +12,7 @@ RULES = "# 我的规则\n\n## 健身\n- 旧的（2026-11-18，对话）\n\n## �
 
 
 def cfg_for(tmp_path, mem=True):
-    return Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c",
+    return Config(tmp_path / "日程.json", tmp_path / "m.html", tmp_path / "c",
                   tmp_path / "data" / "w.db", "V", memory_dir=(tmp_path / "AI记忆") if mem else None, map_progress_json=tmp_path / "mp.json")
 
 
@@ -45,8 +45,8 @@ def test_replace_moves_old_to_history(tmp_path):
     out = memory.remember(cfg, "规则", "新的", section="健身", replaces="旧的", today=D)
     assert out["old"] == "旧的"
     assert "旧的" not in live(cfg, "我的规则.md") and "- 新的（2026-11-24，对话）" in live(cfg, "我的规则.md")
-    hist = read(cfg, "我的规则.md").split("## 改过的")[1]
-    assert "- ~~旧的~~ → 2026-11-24 改成「新的」（原 2026-11-18，对话）" in hist
+    assert read(cfg, "我的规则.md").split("## 改过的")[1] == "\n"  # 不再写回文件末尾，进了归档
+    assert "## 我的规则.md（2026-11-24 归档）\n- ~~旧的~~ → 2026-11-24 改成「新的」（原 2026-11-18，对话）\n" in read(cfg, "_历史归档.md")
 
 
 def test_replace_missing_returns_error(tmp_path):

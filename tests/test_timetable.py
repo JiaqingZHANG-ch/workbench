@@ -51,7 +51,7 @@ TODAY = date(2026, 11, 29)
 
 
 def cfg(tmp_path) -> Config:
-    return Config(tmp_path / "none.json", tmp_path / "noout", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    return Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def test_parse_cleans_titles_times_and_skips_cancelled():

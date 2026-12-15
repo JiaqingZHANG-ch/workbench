@@ -57,7 +57,6 @@ def _cfg(tmp_path, with_vault=True):
     courses.mkdir(parents=True, exist_ok=True)
     return Config(
         schedule_json=tmp_path / "s.json",
-        planner_out_dir=tmp_path,
         map_html=tmp_path / "m.html",
         courses_dir=courses,
         db_path=tmp_path / "w.db",

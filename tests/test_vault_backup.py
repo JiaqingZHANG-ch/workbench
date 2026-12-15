@@ -91,7 +91,7 @@ def test_missing_vault_skips_with_log_and_exit_0(tmp_path, monkeypatch, caplog):
     assert vb.run(None, dest) == []
     cfg = tmp_path / "config.json"
     cfg.write_text(json.dumps({
-        "schedule_json": "s", "planner_out_dir": "p", "courses_dir": "c", "db_path": "d",
+        "schedule_json": "s", "courses_dir": "c", "db_path": "d",
         "vault_name": "v", "vault_dir": str(tmp_path / "没插U盘"),
     }), encoding="utf-8")
     monkeypatch.setattr(vb, "DEST", dest)

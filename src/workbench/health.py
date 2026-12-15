@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from workbench import quant, schedule
-from workbench.config import Config, from_raw, unknown_key
+from workbench.config import RETIRED, Config, from_raw, unknown_key
 
 CONFIG = Path("data/config.json")
 STARTUP_LOG = Path("data/autostart.log")  # 和 autostart.ps1 同一个文件
@@ -24,7 +24,7 @@ CHECK_TIMEOUT = 2.0  # 每项子检查超过这么久算「慢」（degraded）�
 CONFIG_KEYS = {f.name for f in dataclasses.fields(Config)}
 CONFIG_REQUIRED = {f.name for f in dataclasses.fields(Config)
                    if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING} - {"map_html"}  # load_config 给 map_html 补了空串
-CONFIG_PATHS = ("schedule_json", "planner_out_dir", "map_html", "courses_dir",
+CONFIG_PATHS = ("schedule_json", "map_html", "courses_dir",
                 "map_progress_json", "gcal_dir", "memory_dir", "vault_dir", "practice_dir")
 # 没配就关掉的功能
 CONFIG_OPTIONAL = {
@@ -76,7 +76,8 @@ def check_config(path: Path = CONFIG, raw=_UNSET) -> list[dict]:
     if not isinstance(raw, dict):
         return [_item("error", "bad", "data/config.json 顶层不是对象")]
     out = [_item("error", "missing", f"config.json 缺必填项 {k}") for k in sorted(CONFIG_REQUIRED - raw.keys())]
-    out += _unknown(raw, CONFIG_KEYS, "config.json ")
+    out += _unknown(raw, CONFIG_KEYS | RETIRED.keys(), "config.json ")
+    out += [_item("info", "off", f"config.json 的 {k} 已不用（{why}），可以删掉") for k, why in RETIRED.items() if k in raw]
     out += [_item("warn", "path", f"config.json 的 {k} 指向的路径不存在") for k in CONFIG_PATHS if _missing_path(raw.get(k))]
     if isinstance(raw.get("db_path"), str) and not Path(raw["db_path"]).parent.exists():
         out.append(_item("warn", "path", "config.json 的 db_path 所在的文件夹不存在"))

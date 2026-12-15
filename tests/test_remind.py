@@ -53,7 +53,7 @@ def test_tick_sends_once_and_survives_restart(tmp_path, monkeypatch):
     sched = tmp_path / "日程.json"
     sched.write_text(json.dumps({"updated": "2026-11-25T06:00:00", "days": {"2026-11-25": {
         "rows": [list(r) for r in ROWS]}}}, ensure_ascii=False), encoding="utf-8")
-    cfg = Config(sched, tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "data" / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(sched, tmp_path / "m.html", tmp_path / "c", tmp_path / "data" / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     pushed = []
     monkeypatch.setattr(remind, "send", lambda key, title, body: pushed.append(title))
     assert remind.tick(cfg, at("07:45"), key="k") == 1
@@ -66,7 +66,7 @@ def test_failed_push_is_logged_once(tmp_path, monkeypatch, caplog):
     sched = tmp_path / "日程.json"
     sched.write_text(json.dumps({"updated": "2026-11-25T06:00:00", "days": {"2026-11-25": {
         "rows": [list(r) for r in ROWS]}}}, ensure_ascii=False), encoding="utf-8")
-    cfg = Config(sched, tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "data" / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(sched, tmp_path / "m.html", tmp_path / "c", tmp_path / "data" / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
     def boom(key, title, body):
         raise OSError("HTTP Error 400: bad key")

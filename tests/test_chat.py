@@ -41,7 +41,7 @@ class FakeClient:
 
 
 def test_reply_runs_tools_and_lists_writes(tmp_path, monkeypatch):
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     c = FakeClient()
     out = chat.reply([{"role": "user", "content": "TP1 做完了"}], client=c)
@@ -118,7 +118,7 @@ def _cfg(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     (vault / ".obsidian").mkdir(parents=True)
     shutil.copytree(Path(__file__).parent / "fixtures" / "courses", vault / "课程")
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", vault / "课程", tmp_path / "w.db", "V", vault_dir=vault, map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", vault / "课程", tmp_path / "w.db", "V", vault_dir=vault, map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     monkeypatch.setattr(chat, "load_config", lambda: cfg)
     return vault
@@ -217,7 +217,7 @@ class RememberClient(FakeClient):
 
 
 def mem_cfg(tmp_path, mem=True):
-    return Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V",
+    return Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V",
                   memory_dir=(tmp_path / "AI记忆") if mem else None, map_progress_json=tmp_path / "mp.json")
 
 

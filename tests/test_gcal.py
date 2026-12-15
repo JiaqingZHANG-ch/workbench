@@ -78,7 +78,7 @@ def test_deleted_row_deletes_only_matching_helper_event():
 
 
 def test_no_token_and_expired_token_give_plain_reasons(tmp_path):
-    cfg = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", gcal_dir=tmp_path, map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", gcal_dir=tmp_path, map_progress_json=tmp_path / "mp.json")
     assert "还没授权" in gcal.sync(D, [(None, ["21:00", "21:30", "自由时间", "life"])], cfg=cfg)["error"]
     s = FakeService([], fail=RefreshError("invalid_grant"))
     assert "授权过期" in gcal.sync(D, [(None, ["21:00", "21:30", "自由时间", "life"])], svc=s)["error"]

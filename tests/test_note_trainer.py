@@ -29,7 +29,7 @@ def test_note_trainer_generate_and_grade(tmp_path):
     cdir.mkdir(parents=True)
     (cdir / "并行与分布式编程｜从零复习 12｜speedup.md").write_text("# Speedup\nAmdahl: s <= 1/f", encoding="utf-8")
     (cdir / "并行与分布式编程｜从零复习 13｜OpenMP.md").write_text("# OpenMP\nshared/private", encoding="utf-8")
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", courses, tmp_path / "w.db", "V", vault_dir=tmp_path)
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", courses, tmp_path / "w.db", "V", vault_dir=tmp_path)
 
     gen_payload = {
         "title": "Amdahl 上限与加速比计算",

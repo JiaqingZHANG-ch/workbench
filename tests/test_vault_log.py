@@ -11,7 +11,7 @@ def vault(tmp_path):
     v = tmp_path / "库"
     (v / ".obsidian").mkdir(parents=True)
     (v / "02-课程" / "医学影像").mkdir(parents=True)
-    return v, Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", v / "02-课程",
+    return v, Config(tmp_path / "日程.json", tmp_path / "m.html", v / "02-课程",
                      tmp_path / "data" / "w.db", "V", vault_dir=v, map_progress_json=tmp_path / "mp.json")
 
 
@@ -31,7 +31,7 @@ def test_gym_note_never_raises_without_vault(tmp_path):
     # 没配 vault_dir 绝不能往上找到真库去写；真库的健身记录平时会有，只看它没被这次动过
     real = vault_log.Path("U:/Obsidian/AI知识库/01-每日/健身记录/2026-11｜健身记录.md")
     before = real.stat().st_mtime_ns if real.exists() else None
-    cfg = Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "日程.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     assert vault_log.gym(cfg, DAY, "d1", [("incline_db_press", 20.0, 8, False)]) is not None  # 返回出错原因，不抛
     assert (real.stat().st_mtime_ns if real.exists() else None) == before
 
@@ -95,5 +95,5 @@ def test_weight_note_one_line_per_day(tmp_path):
 
 
 def test_weight_note_never_raises_without_vault(tmp_path):
-    cfg = Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "日程.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     assert vault_log.weight(cfg, DAY, 89.4) is not None

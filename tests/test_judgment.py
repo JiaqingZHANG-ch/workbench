@@ -14,7 +14,7 @@ DAYS = ["2026-11-17", "2026-11-19", "2026-11-24", "2026-11-26"]
 
 def cfg_for(tmp_path):
     (tmp_path / "日程").mkdir()
-    return Config(tmp_path / "日程" / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c",
+    return Config(tmp_path / "日程" / "日程.json", tmp_path / "m.html", tmp_path / "c",
                   tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 

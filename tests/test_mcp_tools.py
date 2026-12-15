@@ -12,7 +12,7 @@ FIX = Path(__file__).parent / "fixtures" / "courses"
 
 def test_mcp_tools_shapes(tmp_path, monkeypatch):
     shutil.copytree(FIX, tmp_path / "courses")
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses",
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses",
                  tmp_path / "w.db", "V", map_progress_json=tmp_path / "p.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     with store.connect(cfg.db_path) as db:
@@ -36,7 +36,7 @@ def test_mcp_tools_shapes(tmp_path, monkeypatch):
 
 
 def test_mcp_gym_tools_explain_missing_db(tmp_path, monkeypatch):
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "no.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path, tmp_path / "no.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     assert "error" in mcp_server.gym_overview() and "error" in mcp_server.gym_history()
     assert not cfg.db_path.exists()  # 只读打开，不会顺手建一个空库
@@ -51,7 +51,7 @@ def test_mcp_runs_from_other_cwd(tmp_path, monkeypatch):
 
 def _cfg(tmp_path, monkeypatch):
     shutil.copytree(FIX, tmp_path / "courses")
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     return cfg
 
@@ -110,7 +110,7 @@ def test_today_empty_end_is_half_hour(monkeypatch):
 
 
 def test_mcp_log_tools(tmp_path, monkeypatch):
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses",
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses",
                  tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     assert "id" in mcp_server.log_done("复习完第三章", course="模式识别")
@@ -122,7 +122,7 @@ def test_mcp_log_tools(tmp_path, monkeypatch):
 
 def test_mcp_remember_uses_claude_code_source(tmp_path, monkeypatch):
     from workbench.config import Config
-    cfg = Config(tmp_path / "s.json", tmp_path / "o", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V",
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V",
                  memory_dir=tmp_path / "AI记忆", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     out = mcp_server.remember("规则", "按课和精力判断练不练", section="健身")
@@ -133,7 +133,7 @@ def test_mcp_remember_uses_claude_code_source(tmp_path, monkeypatch):
 
 def test_record_change_skips_calendar_when_not_configured(tmp_path, monkeypatch):
     from workbench import gcal
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     called = []
     monkeypatch.setattr(gcal, "sync", lambda *a, **kw: called.append(1) or {"error": "手机日历还没授权"})
     pair = [(None, ["19:00", "19:30", "复习"])]
@@ -143,7 +143,7 @@ def test_record_change_skips_calendar_when_not_configured(tmp_path, monkeypatch)
 
 def _fake_status(monkeypatch, tmp_path):
     from workbench import route
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     nxt = {"kind": "ai", "id": "p2", "title": "上下文窗口", "section": "地基", "href": "#/lesson?id=p2", "ready": True, "done": False}
     st = {"weeks": [{"n": 1, "title": "地基", "start": "2026-11-30", "goal": "懂 token", "x": 1}], "next": nxt, "week": 1, "done": 4,
@@ -194,7 +194,7 @@ def test_crash_in_stale_process_says_reconnect(monkeypatch):
 
 def test_gym_overview_has_body(tmp_path, monkeypatch):
     from workbench.gym import body
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(mcp_server, "load_config", lambda: cfg)
     body.connect(cfg.db_path).close()
     g = mcp_server.gym_overview()

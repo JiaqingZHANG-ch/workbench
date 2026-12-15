@@ -27,7 +27,7 @@ def cfg(tmp_path, exprs=()):
     d.mkdir(parents=True)
     (d / "法语纠错本.md").write_text(NOTE, encoding="utf-8")
     (d / "法语规则表.md").write_text(RULES, encoding="utf-8")
-    c = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    c = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     c.vault_dir = tmp_path
     (tmp_path / "french-expressions.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in exprs), encoding="utf-8")
     return c

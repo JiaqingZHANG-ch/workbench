@@ -17,7 +17,7 @@ def make_cfg(tmp_path, gym_days) -> Config:
     days = {d.isoformat(): {"rows": [["18:00", "19:30", "健身", "x"]]} for d in gym_days}
     f = tmp_path / "s.json"
     f.write_text(json.dumps({"updated": "2026-11-23T06:00:00+01:00", "days": days}), encoding="utf-8")
-    return Config(f, tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    return Config(f, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def d(n):
@@ -369,7 +369,7 @@ def test_next_api_kind(client):
 def test_log_with_swap_and_skip_writes_plan_vs_actual(tmp_path, monkeypatch):
     v = tmp_path / "库"
     (v / ".obsidian").mkdir(parents=True)
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", vault_dir=v, map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", vault_dir=v, map_progress_json=tmp_path / "mp.json")
     (tmp_path / "s.json").write_text(json.dumps({"updated": "x", "days": {}}), encoding="utf-8")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)

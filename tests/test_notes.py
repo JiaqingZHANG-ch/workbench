@@ -24,7 +24,7 @@ def vault(tmp_path):
 
 
 def cfg(v, vault_dir=True):
-    return Config(Path("a"), Path("b"), Path("c"), v / "02-课程", Path("d"), "库", vault_dir=v if vault_dir else None, map_progress_json=v.parent / "mp.json")
+    return Config(Path("a"), Path("c"), v / "02-课程", Path("d"), "库", vault_dir=v if vault_dir else None, map_progress_json=v.parent / "mp.json")
 
 
 def test_finds_course_note_by_name(vault):

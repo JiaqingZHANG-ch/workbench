@@ -7,7 +7,7 @@ from workbench.config import Config
 
 
 def client(monkeypatch, map_html):
-    cfg = Config(Path("a"), Path("b"), map_html, Path("c"), Path("d"), "V", map_storage_key="k-v1", map_progress_json=map_html.parent / "mp.json")
+    cfg = Config(Path("a"), map_html, Path("c"), Path("d"), "V", map_storage_key="k-v1", map_progress_json=map_html.parent / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     return TestClient(api.app)
 

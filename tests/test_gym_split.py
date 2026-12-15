@@ -17,7 +17,7 @@ def cfg_with(tmp_path, rows_by_day) -> Config:
     days = {d.isoformat(): {"rows": [["10:00", "12:00", t, "must"] for t in texts]} for d, texts in rows_by_day.items()}
     f = tmp_path / "s.json"
     f.write_text(json.dumps({"updated": "2026-11-23T06:00:00+01:00", "days": days}), encoding="utf-8")
-    return Config(f, tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    return Config(f, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def ids(r):

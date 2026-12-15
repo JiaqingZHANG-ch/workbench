@@ -25,7 +25,7 @@ def make_cfg(tmp_path, gym_today: date | None = None, vault=None) -> Config:
     days = {gym_today.isoformat(): {"rows": [["18:00", "19:30", "健身 · 胸", "x"]]}} if gym_today else {}
     f = tmp_path / "s.json"
     f.write_text(json.dumps({"updated": "2026-11-29T06:00:00+01:00", "days": days}), encoding="utf-8")
-    return Config(f, tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", vault_dir=vault, map_progress_json=tmp_path / "mp.json")
+    return Config(f, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", vault_dir=vault, map_progress_json=tmp_path / "mp.json")
 
 
 def daily(db, day, metric, value):

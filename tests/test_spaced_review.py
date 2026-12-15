@@ -21,7 +21,7 @@ def test_spaced_review_extracts_interleaves_and_grades(tmp_path):
         "  - 温度 0 一定不出错吗？ —— 我选了「对」，对的是「不对」\n",
         encoding="utf-8",
     )
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "p.json")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "p.json")
     today = date(2026, 12, 2)
     q = spaced_review.due_queue(cfg, limit=6, today=today)
     assert q["due_total"] == 3 and len(q["cards"]) == 3
@@ -63,7 +63,7 @@ def test_passed_lesson_without_mistakes_enters_feynman_review(tmp_path):
     )
     rec = ai / "AI学习课" / "学习记录.md"
     rec.write_text("<!-- lesson:p1 -->\n### 2026-12-01 · AI原理与编排 · 测试课\n- 第一次就全对。\n", encoding="utf-8")
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "p.json")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=ai / "p.json")
     q = spaced_review.due_queue(cfg, limit=6, today=date(2026, 12, 2))
     assert q["due_total"] == 1
     card = q["cards"][0]
@@ -81,6 +81,6 @@ def test_peeked_lab_card_links_to_that_lab_and_its_files(tmp_path):
     (lab / "main.py").write_text("", encoding="utf-8")
     (lab / "test_check.py").write_text("", encoding="utf-8")
     (tmp_path / "practice-peek.json").write_text('{"py02-3": "2026-11-28"}', encoding="utf-8")
-    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "04-AI学习" / "p.json", practice_dir=tmp_path / "练习场")
+    cfg = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "04-AI学习" / "p.json", practice_dir=tmp_path / "练习场")
     [c] = [x for x in spaced_review.due_queue(cfg, limit=6, today=date(2026, 12, 2))["cards"] if x["mode"] == "lab"]
     assert c["href"] == "#/code?id=py02&ex=py02-3" and c["lab"] == "py02-3" and c["files"] == ["main.py"]

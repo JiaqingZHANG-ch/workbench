@@ -10,7 +10,7 @@ DAY = date(2026, 11, 23)
 
 
 def cfg_for(tmp_path):
-    return Config(tmp_path / "日程.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c",
+    return Config(tmp_path / "日程.json", tmp_path / "m.html", tmp_path / "c",
                   tmp_path / "data" / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 

@@ -10,7 +10,7 @@ from workbench.gym import store
 
 def _cfg(tmp_path):
     (tmp_path / "courses").mkdir(exist_ok=True)
-    return Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    return Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def test_streak_counts_days_with_done_and_current_run(tmp_path):

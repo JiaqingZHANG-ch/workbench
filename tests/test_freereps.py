@@ -55,7 +55,7 @@ PAYLOAD = {"data": {
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    cfg = Config(tmp_path / "none.json", tmp_path / "out", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    cfg = Config(tmp_path / "none.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     monkeypatch.setattr(freereps, "load_config", lambda: cfg)
     c = TestClient(api.app)
     c.db_path = cfg.db_path

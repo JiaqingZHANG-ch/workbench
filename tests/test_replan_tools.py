@@ -16,7 +16,7 @@ def setup(tmp_path, monkeypatch):
     p.write_text(json.dumps({"updated": "x", "days": {TODAY: {"head": "", "rows": ROWS}, "2099-01-01": {"rows": []}}},
                             ensure_ascii=False), encoding="utf-8")
     (tmp_path / "给日程助手的话.md").write_text("# 给日程助手的话\n", encoding="utf-8")
-    cfg = Config(p, tmp_path / "out", tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", gcal_dir=tmp_path, map_progress_json=tmp_path / "mp.json")
+    cfg = Config(p, tmp_path / "m.html", tmp_path / "courses", tmp_path / "w.db", "V", gcal_dir=tmp_path, map_progress_json=tmp_path / "mp.json")
     for mod in (mcp_server, api, chat):
         monkeypatch.setattr(mod, "load_config", lambda: cfg)
     synced = []

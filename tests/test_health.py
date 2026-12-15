@@ -67,7 +67,7 @@ def test_quant_source_keys_are_registered():
 
 def _cfg(tmp_path, **extra):
     (tmp_path / "s.json").write_text('{"days": {}, "updated": "2026-01-01T00:00:00"}', encoding="utf-8")
-    raw = {"schedule_json": str(tmp_path / "s.json"), "planner_out_dir": str(tmp_path), "courses_dir": str(tmp_path),
+    raw = {"schedule_json": str(tmp_path / "s.json"), "courses_dir": str(tmp_path),
            "db_path": str(tmp_path / "wb.db"), "vault_name": "V", **extra}
     p = tmp_path / "config.json"
     p.write_text(json.dumps(raw), encoding="utf-8")
@@ -88,6 +88,15 @@ def test_unknown_key_named_and_ignored(tmp_path, caplog):
     assert "config.json 里有不认识的键 sesion_minutes，已忽略" in caplog.text
     assert "config.json 里有一个名字不像键名的键，已忽略" in caplog.text
     assert "1234567" not in caplog.text and "7654321" not in caplog.text
+
+
+def test_retired_planner_key_is_only_info(tmp_path, caplog):
+    p = _cfg(tmp_path, planner_out_dir=str(tmp_path / "已删的排程器"))
+    items = [i for i in health.check_config(p) if "planner_out_dir" in i["msg"]]
+    assert [i["level"] for i in items] == ["info"]  # 旧配置留着这个键：不算 warn，不让状态变 degraded
+    assert health._summary(items)[0] == "ok"
+    assert not hasattr(config.load_config(p), "planner_out_dir")
+    assert "planner_out_dir" not in caplog.text
 
 
 def test_unknown_key_only_names_key_like_names():

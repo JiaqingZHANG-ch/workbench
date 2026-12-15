@@ -32,13 +32,13 @@ def cfg(tmp_path, text=NOTE):
     p = tmp_path / "07-个人档案" / "法语" / "法语纠错本.md"
     p.parent.mkdir(parents=True)
     p.write_text(text, encoding="utf-8")
-    c = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    c = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     c.vault_dir = tmp_path
     return c
 
 
 def test_no_vault_or_no_file_gives_empty(tmp_path):
-    c = Config(tmp_path / "s.json", tmp_path, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+    c = Config(tmp_path / "s.json", tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
     assert french._read(c) == {}
     c.vault_dir = tmp_path
     assert french._read(c) == {}

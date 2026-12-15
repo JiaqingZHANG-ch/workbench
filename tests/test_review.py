@@ -77,7 +77,7 @@ def test_toggle_rejects_outside_path(cdir, tmp_path, monkeypatch):
     other = tmp_path / "other"
     other.mkdir()
     (other / "复习进度.md").write_text("- [ ] a\n", encoding="utf-8")
-    cfg = Config(Path("a"), Path("b"), Path("c"), cdir, Path("d"), "v", map_progress_json=cdir.parent / "mp.json")
+    cfg = Config(Path("a"), Path("c"), cdir, Path("d"), "v", map_progress_json=cdir.parent / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     for bad in (str(cdir / ".." / "x.md"), str(other / "复习进度.md"), str(cdir / "甲课" / "别的.md")):
@@ -88,7 +88,7 @@ def test_toggle_rejects_outside_path(cdir, tmp_path, monkeypatch):
 
 
 def test_api_review_and_toggle(cdir, monkeypatch):
-    cfg = Config(Path("a"), Path("b"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
+    cfg = Config(Path("a"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     jia = next(x for x in c.get("/api/review").json() if x["name"] == "甲课")
@@ -118,7 +118,7 @@ def test_one_gbk_file_does_not_break_the_others(cdir, monkeypatch):
     bad = cdir / "坏课" / "复习进度.md"
     bad.write_bytes("- [ ] 第一章\n".encode("gbk"))
     assert "甲课" in [c.name for c in load_courses(cdir)]
-    cfg = Config(Path("a"), Path("b"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
+    cfg = Config(Path("a"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     assert c.get("/api/review").status_code == 200
@@ -127,7 +127,7 @@ def test_one_gbk_file_does_not_break_the_others(cdir, monkeypatch):
 
 
 def test_toggle_locked_file_is_503(cdir, monkeypatch):
-    cfg = Config(Path("a"), Path("b"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
+    cfg = Config(Path("a"), Path("c"), cdir, Path("d"), "我的库", map_progress_json=cdir.parent / "mp.json")
     monkeypatch.setattr(api, "load_config", lambda: cfg)
     c = TestClient(api.app)
     jia = next(x for x in c.get("/api/review").json() if x["name"] == "甲课")

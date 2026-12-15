@@ -9,8 +9,8 @@ FIX = Path(__file__).parent / "fixtures"
 D = datetime(2026, 11, 23, 9, 0)
 
 
-def make_cfg(tmp_path, schedule=FIX / "日程.json", out=FIX / "out") -> Config:
-    return Config(schedule, out, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
+def make_cfg(tmp_path, schedule=FIX / "日程.json") -> Config:
+    return Config(schedule, tmp_path / "m.html", tmp_path, tmp_path / "w.db", "V", map_progress_json=tmp_path / "mp.json")
 
 
 def test_reads_schedule_json(tmp_path):
@@ -20,22 +20,16 @@ def test_reads_schedule_json(tmp_path):
     assert v["next"][0] == "10:30"
 
 
-def test_falls_back_to_solver_out(tmp_path):
-    v = today_view(make_cfg(tmp_path, schedule=tmp_path / "none.json"), D)
-    assert v["source"] == "solver"
-    assert v["rows"][0][2] == "项目块"
-
-
 def test_bad_json_says_so_instead_of_old_solver_rows(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{oops", encoding="utf-8")
     v = today_view(make_cfg(tmp_path, schedule=bad), D)
-    assert v["rows"] == [] and v["source"] is None  # 坏了不悄悄换成排程器的旧输出
+    assert v["rows"] == [] and v["source"] is None  # 坏了不悄悄换成课表
     assert "日程.json 读不出来" in v["error"]
 
 
 def test_nothing_today(tmp_path):
-    cfg = make_cfg(tmp_path, schedule=tmp_path / "none.json", out=tmp_path / "noout")
+    cfg = make_cfg(tmp_path, schedule=tmp_path / "none.json")
     v = today_view(cfg, D)
     assert v["rows"] == []
     assert v["error"] == "今天还没排，早上的定时任务跑完就有"
@@ -73,7 +67,7 @@ def test_week_view_seven_days_with_gaps(tmp_path):
 
 
 def test_week_view_no_schedule_file(tmp_path):
-    cfg = make_cfg(tmp_path, schedule=tmp_path / "none.json", out=tmp_path / "noout")
+    cfg = make_cfg(tmp_path, schedule=tmp_path / "none.json")
     assert all(d["rows"] == [] for d in week_view(cfg, date(2026, 11, 23))["days"])
 
 

@@ -10,7 +10,6 @@ from pathlib import Path
 @dataclass
 class Config:
     schedule_json: Path
-    planner_out_dir: Path
     map_html: Path
     courses_dir: Path
     db_path: Path
@@ -40,20 +39,22 @@ def unknown_key(k) -> str:
 def from_raw(raw: dict) -> Config:
     """config.json 解析后的字典 → Config（会改动传进来的字典）。"""
     raw.setdefault("map_html", "")  # 训练地图已归档：没配就是 Path("")，lessons 用 is_file() 判断，得 False
-    for k in ("schedule_json", "planner_out_dir", "map_html", "courses_dir", "db_path"):
+    for k in ("schedule_json", "map_html", "courses_dir", "db_path"):
         raw[k] = Path(raw[k])
     for k in ("map_progress_json", "gcal_dir", "memory_dir", "vault_dir", "practice_dir"):
         if raw.get(k):
             raw[k] = Path(raw[k])
     # 多一个拼错的键不能让每个请求都 500：忽略，每个键只警告一次（启动时 health.log_startup 写进 autostart.log）
-    known = {f.name for f in dataclasses.fields(Config)}
+    known = {f.name for f in dataclasses.fields(Config)} | RETIRED.keys()
     for k in sorted(raw.keys() - known - _warned):
         _warned.add(k)
         if not k.startswith("_"):
             log.warning("config.json 里有%s，已忽略", unknown_key(k))
-    return Config(**{k: v for k, v in raw.items() if k in known})
+    return Config(**{k: v for k, v in raw.items() if k in known and k not in RETIRED})
 
 
+# 停用的旧键：旧配置里还留着也不报警告，健康检查只提示一条 info
+RETIRED = {"planner_out_dir": "排程器已停用"}
 log = logging.getLogger(__name__)
 _warned: set[str] = set()
 
