@@ -41,10 +41,6 @@ def _schedule(cfg):
     return f"{len(data['days'])} 天，今天 {len(day.rows) if day else 0} 行"
 
 
-def _planner(cfg):
-    return f"{len(list(_need(cfg.planner_out_dir).glob('*.json')))} 份"
-
-
 def _courses(cfg):
     files = list(_need(cfg.courses_dir).glob(f"*/{review.FILENAME}"))
     cs = review.load_courses(cfg.courses_dir)
@@ -145,7 +141,6 @@ def _weekly(cfg):
 CHECKS = [
     ("知识库", _vault),
     ("日程", _schedule),
-    ("排程器输出", _planner),
     ("复习进度", _courses),
     ("课程权重", _weights),
     ("训练地图进度", _map),

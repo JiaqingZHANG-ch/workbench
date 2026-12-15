@@ -1,5 +1,6 @@
 """AI 记忆：知识库 07-个人档案/AI记忆/ 下的 SOUL / USER / MEMORY / 我的规则 四个 Markdown 文件。
-所有写入都走 remember：一行一条「- 文字（日期，来源）」，替换时旧条目挪进文件末尾「## 改过的」；
+所有写入都走 remember：一行一条「- 文字（日期，来源）」，替换时旧条目追加进同目录 _历史归档.md（不再写回文件末尾「## 改过的」，
+老文件残留的那一节照旧当历史、不算进开场读的部分）；
 原子写、写前比对字节（用户可能正在 Obsidian 里改同一个文件）、记进 _状态.json 的改动列表、能撤销一步。
 SOUL 只有用户能改。"""
 import argparse
@@ -19,6 +20,7 @@ from workbench.schedule_edit import _norm, _write_atomic
 FILES = {"SOUL": "SOUL.md", "USER": "USER.md", "MEMORY": "MEMORY.md", "规则": "我的规则.md"}
 CAPS = {"SOUL.md": 2000, "USER.md": 4000, "MEMORY.md": 8000, "我的规则.md": 6000}
 HISTORY = "## 改过的"
+ARCHIVE = "_历史归档.md"  # 「## <文件名>（<日期> 归档）」分节，只往后追加
 DEFAULT_SECTION = "记下的"
 STATE = "_状态.json"
 _TAIL = re.compile(r"（(\d{4}-\d{2}-\d{2})，([^）]*)）\s*$")
@@ -157,6 +159,53 @@ def _insert(lines: list[str], hist: int | None, section: str, line: str) -> None
     lines.insert(last + 1, line)
 
 
+def _archive_add(d: Path, name: str, new: list[str], today: date) -> bytes | None:
+    """把 new 追加进归档里「## name（today 归档）」这一节（最后一节不是它就新开一节）。返回追加前的字节，文件原来不存在返回 None。"""
+    p = d / ARCHIVE
+    raw = p.read_bytes() if p.exists() else None
+    lines = raw.decode("utf-8-sig").splitlines() if raw else ["# AI 记忆历史归档"]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    head = f"## {name}（{today.isoformat()} 归档）"
+    if next((ln for ln in reversed(lines) if ln.startswith("## ")), None) != head:
+        lines += ["", head]
+    nl = "\r\n" if raw and b"\r\n" in raw else "\n"
+    _write_atomic(p, nl.join(lines + new) + nl, bool(raw) and raw.startswith(b"\xef\xbb\xbf"))
+    return raw
+
+
+def _restore(p: Path, raw: bytes | None) -> None:
+    """把 p 放回 raw（None：原来没有这个文件）。原子写：写到一半断电也不会把原文件截成 0。"""
+    if raw is None:
+        p.unlink(missing_ok=True)
+    else:
+        _write_atomic(p, raw.decode("utf-8-sig"), raw.startswith(b"\xef\xbb\xbf"))
+
+
+def _archive_drop(d: Path, name: str, hit) -> bool:
+    """删掉归档里 name 那几节中最后一行 hit(行) 为真的行；找不到返回 False。"""
+    p = d / ARCHIVE
+    raw = p.read_bytes() if p.exists() else b""
+    lines, sec, at = raw.decode("utf-8-sig").splitlines(), "", None
+    for k, ln in enumerate(lines):
+        if ln.startswith("## "):
+            sec = ln[3:]
+        elif sec.startswith(f"{name}（") and hit(ln):
+            at = k
+    if at is None:
+        return False
+    del lines[at]
+    h = max(k for k in range(at) if lines[k].startswith("## "))
+    end = next((k for k in range(h + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
+    if not any(ln.strip() for ln in lines[h + 1:end]):  # 这一节删空了：标题也去掉
+        del lines[h:end]
+        if h > 0 and not lines[h - 1].strip() and (h == len(lines) or not lines[h].strip()):
+            del lines[h - 1]
+    nl = "\r\n" if b"\r\n" in raw else "\n"
+    _write_atomic(p, nl.join(lines) + nl, raw.startswith(b"\xef\xbb\xbf"))
+    return True
+
+
 def _encode(text: str, bom: bool) -> bytes:
     return (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8")
 
@@ -265,43 +314,41 @@ def remember(cfg, file: str, text: str, section: str | None = None, replaces: st
             hist += 1
     else:
         _insert(lines, hist, section, line)
-        hist = next((k for k, ln in enumerate(lines) if ln.strip() == HISTORY), None)
-    if replaces:
-        if hist is None:
-            lines += ["", HISTORY]
-        lines.append(f"- ~~{old}~~ → {today.isoformat()} 改成「{text}」（原 {odate or '?'}，{osrc or '?'}）")
+    archived = f"- ~~{old}~~ → {today.isoformat()} 改成「{text}」（原 {odate or '?'}，{osrc or '?'}）" if replaces else None
     after = nl.join(lines) + nl
     if _fresh(p) != raw:
         return {"error": "记忆文件刚被改过，请再说一次"}
-    # 顺序：撤销文件 → 记忆文件 → 状态；哪一步失败都把前面的改回去，不留「文件变了、卡片和撤销都没有」
+    # 顺序：撤销文件 → 归档 → 记忆文件 → 状态；哪一步失败都把前面的改回去，不留「文件变了、卡片和撤销都没有」
     u = _undo_path(cfg)
     prev_undo = u.read_bytes() if u.exists() else None
     wrote = False
+    arch_prev = arch_wrote = None
     try:
         d.mkdir(parents=True, exist_ok=True)
         u.parent.mkdir(parents=True, exist_ok=True)
         st = _state(cfg)  # 重读：MCP 是另一个进程，可能刚记了一条
         cid = st["next_id"]
-        _write_atomic(u, json.dumps({"path": str(p), "before": before, "after": after, "bom": bom, "change_id": cid},
-                                    ensure_ascii=False), False)
+        _write_atomic(u, json.dumps({"path": str(p), "before": before, "after": after, "bom": bom, "change_id": cid,
+                                     "archived": archived}, ensure_ascii=False), False)
+        if archived:
+            arch_prev, arch_wrote = _archive_add(d, name, [archived], today), True
         _write_atomic(p, after, bom)
         wrote = True
         st["changes"].append({"id": cid, "at": datetime.now().isoformat(timespec="seconds"), "file": name,
                               "section": section, "new": text, "old": old, "old_line": old_line,
-                              "old_section": old_section, "source": source, "seen": False, "rejected": False})
+                              "old_section": old_section, "archived": archived, "source": source,
+                              "seen": False, "rejected": False})
         st["next_id"] = cid + 1
         if source != "整理":  # 亲口说的，解除以前的否决
             st["rejected"] = [r for r in st["rejected"] if _norm(r) != _norm(text)]
         _save_state(cfg, st)
     except OSError as e:
-        if wrote and before is None:
-            p.unlink(missing_ok=True)
-        elif wrote:
-            _write_atomic(p, before, bom)
-        if prev_undo is None:
-            u.unlink(missing_ok=True)
-        else:
-            u.write_bytes(prev_undo)
+        for todo, path, back in ((wrote, p, raw or None), (arch_wrote, d / ARCHIVE, arch_prev), (True, u, prev_undo)):
+            try:  # 每一步各自兜住：一步回滚失败也接着回滚后面的
+                if todo:
+                    _restore(path, back)
+            except OSError:
+                pass
         return {"error": f"记忆没写成：{e}"}
     return {"file": name, "section": section, "new": text, "old": old, "id": cid,
             "over_cap": len(_live(after)) > CAPS[name]}
@@ -322,6 +369,8 @@ def undo_remember(cfg) -> dict:
         p.unlink()
     else:
         _write_atomic(p, last["before"], last["bom"])
+    if last.get("archived"):
+        _archive_drop(p.parent, p.name, lambda ln: ln == last["archived"])
     st = _state(cfg)
     gone = next((c for c in st["changes"] if c["id"] == last["change_id"]), {})
     st["changes"] = [c for c in st["changes"] if c["id"] != last["change_id"]]
@@ -354,7 +403,8 @@ def unseen(cfg) -> list[dict]:
 
 @_locked
 def answer(cfg, cid: int, ok: bool) -> dict:
-    """ok：标为看过。不 ok：删掉那条；它替换过旧条目就把旧条目放回原来那一节，并删掉「改过的」里那一行；
+    """ok：标为看过。不 ok：删掉那条；它替换过旧条目就把旧条目放回原来那一节，并删掉历史里那一行
+    （先找老文件「## 改过的」节里的，找到就不再动归档；没有才删 _历史归档.md 里这个文件那几节中的最后一条）；
     这句话记进 rejected，以后整理时不再升级。新条目已被手改、手删就不动文件（放回旧条目会和手改的打架），只标为否。
     找不到 id 抛 KeyError。"""
     if not _dir(cfg):
@@ -371,12 +421,21 @@ def answer(cfg, cid: int, ok: bool) -> dict:
         hist = next((k for k, ln in enumerate(lines) if ln.strip() == HISTORY), None)
         stop = hist if hist is not None else len(lines)
         at = next((k for k in range(stop) if (e := _entry(lines[k])) and _norm(e[0]) == _norm(c["new"])), None)
+        if c.get("archived"):
+            was = lambda ln: ln == c["archived"]  # noqa: E731
+        else:  # 迁移前的旧记录没存历史行：按 remember 生成的格式对开头和结尾（日期以外都对得上）
+            _, od, osrc = _entry(c.get("old_line") or "- ")
+            head, tail = f"- ~~{c['old']}~~ → ", f"改成「{c['new']}」（原 {od or '?'}，{osrc or '?'}）"
+            was = lambda ln: ln.startswith(head) and ln.endswith(tail)  # noqa: E731
+        dropped = False
         if at is not None:
             nl = "\r\n" if b"\r\n" in raw else "\n"
             del lines[at]
             if c.get("old_line"):
-                mark = f"- ~~{c['old']}~~ → "
-                lines = [ln for ln in lines if not (ln.startswith(mark) and f"「{c['new']}」" in ln)]
+                k = next((k for k in range(len(lines) - 1, stop - 1, -1) if was(lines[k])), None) if hist is not None else None
+                if k is not None:  # 迁移前写在文件「改过的」节里的：只删最后一条
+                    del lines[k]
+                    dropped = True
                 if c["section"] == c.get("old_section"):
                     lines.insert(at, c["old_line"])  # 放回新条目原来的位置（当初就是原地替换的）
                 else:
@@ -385,6 +444,8 @@ def answer(cfg, cid: int, ok: bool) -> dict:
             if _fresh(p) != raw:
                 return {"error": "记忆文件刚被改过，请再点一次"}
             _write_atomic(p, nl.join(lines) + nl, raw.startswith(b"\xef\xbb\xbf"))
+            if c.get("old_line") and not dropped:
+                _archive_drop(p.parent, c["file"], was)
     st = _state(cfg)  # 重读再改：别的进程可能刚记了一条
     c = next(x for x in st["changes"] if x["id"] == cid)
     if not ok:

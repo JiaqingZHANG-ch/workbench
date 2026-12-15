@@ -18,7 +18,7 @@ class Day:
     head: str
     note: str
     rows: list[Row]
-    source: Literal["schedule", "solver", "timetable"]
+    source: Literal["schedule", "timetable"]
 
 
 _cache: dict = {}
@@ -56,22 +56,13 @@ def _from_schedule(cfg: Config, day: date) -> tuple[Day | None, datetime | None]
     return Day(day, entry.get("head", ""), entry.get("note", ""), rows, "schedule"), datetime.fromisoformat(data["updated"])
 
 
-def _from_solver(cfg: Config, day: date) -> Day | None:
-    try:
-        data = json.loads((cfg.planner_out_dir / f"{day.isoformat()}.json").read_text(encoding="utf-8-sig"))
-        rows = [(r[0], r[1], r[2] or "项目块", r[3]) for r in data["rows"]]
-        return Day(day, "", "", rows, "solver")
-    except Exception:
-        return None
-
-
 def load_day(cfg: Config, day: date) -> tuple[Day | None, datetime | None]:
     found, updated = _from_schedule(cfg, day)
     if found:
         return found, updated
-    if schedule_data(cfg)[1]:  # 日程文件坏了：不拿排程器的旧输出顶上，让页面说出来
+    if schedule_data(cfg)[1]:  # 日程文件坏了：不拿课表顶上，让页面说出来
         return None, None
-    return _from_solver(cfg, day) or _from_timetable(cfg, day), None
+    return _from_timetable(cfg, day), None
 
 
 def _from_timetable(cfg: Config, day: date) -> Day | None:
