@@ -22,6 +22,7 @@ HISTORY = "## 改过的"
 DEFAULT_SECTION = "记下的"
 STATE = "_状态.json"
 _TAIL = re.compile(r"（(\d{4}-\d{2}-\d{2})，([^）]*)）\s*$")
+_WRITERS = {"对话", "整理", "初始整理", "Claude Code", "用户定", "工作台"}  # remember 和整理会写的来源
 _HIST_RE = re.compile(r"(?m)^## 改过的[ \t]*\r?$")
 
 
@@ -213,10 +214,14 @@ def remember(cfg, file: str, text: str, section: str | None = None, replaces: st
     if file not in FILES:
         return {"error": "file 只能是 USER、MEMORY、规则"}
     text = (text or "").strip()
+    if "\n" in text or "\r" in text:  # 先于下面的剥后缀：不然「第一行\n（今天，x）」会被剥成合法的一行
+        return {"error": "一条只能写一行"}
+    text = text.removeprefix("- ").strip()
+    # 整行原样传进来时去掉旧的「（日期，来源）」，不然会写出两个：来源是写入者，或日期就是今天（调用方自己编的来源）；用户原话里别的日期括号不动
+    while (m := _TAIL.search(text)) and (m.group(2) in _WRITERS or m.group(1) == (today or date.today()).isoformat()):
+        text = text[:m.start()].strip()
     if not text:
         return {"error": "text 不能是空的"}
-    if "\n" in text or "\r" in text:
-        return {"error": "一条只能写一行"}
     if section and ("\n" in section or "\r" in section):
         return {"error": "section 只能写一行"}  # 不然能借节名塞进别的标题和条目，卡片上还看不见
     if file == "规则" and not (section or "").strip():

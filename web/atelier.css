@@ -36,8 +36,9 @@ body::after{
     transition:transform .42s cubic-bezier(.34,1.26,.64,1),width .38s cubic-bezier(.22,1,.36,1),height .32s cubic-bezier(.22,1,.36,1);
   }
   .side-nav .nav-ind{
-    background:linear-gradient(180deg,#242731 0%,#111319 100%);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 18px -8px rgba(15,23,42,.55);
+    /* 12-12 配色 C：当前页主色的浅底，不用深色胶囊 */
+    background:color-mix(in srgb,var(--primary) 13%,#fff);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary) 22%,transparent),0 6px 14px -10px color-mix(in srgb,var(--primary) 45%,transparent);
   }
   .side-nav a{transition:color .18s ease,transform .15s cubic-bezier(.22,1,.36,1)}
   .side-nav a:not(.on):hover{color:var(--ink)}
@@ -52,7 +53,7 @@ body::after{
   .rail .rl-btn{position:relative;transition:transform .2s cubic-bezier(.22,1,.36,1),background-color .18s ease,color .18s ease}
   .rail .rl-btn:hover{transform:scale(1.08)}
   .rail .rl-btn:active{transform:scale(.94)}
-  .rail .rl-home b{box-shadow:0 0 0 3px rgba(255,77,45,.16);transition:transform .22s cubic-bezier(.34,1.4,.64,1)}
+  .rail .rl-home b{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 16%,transparent);transition:transform .22s cubic-bezier(.34,1.4,.64,1)}
   .rail .rl-home:hover b{transform:scale(1.16)}
   .rail .rl-btn::after{
     content:attr(aria-label);position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%) translateX(-4px);

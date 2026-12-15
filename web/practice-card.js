@@ -8,6 +8,27 @@ export const CODE = /^(c|py|pj)\d/; // 项目实验（pj）也不整段翻译
 // 老师的话里 `反引号` 包起来的显示成行内代码
 const line = t => { const p = el('p'); p.append(...t.split('`').map((s, k) => (k % 2 ? el('code', s) : s))); return p; };
 
+// 「打开 xx.py」按钮：在电脑上打开练习文件，结果写进 res（课页的练习卡和学习页的回测卡共用）
+export function openBtn(id, f, res) {
+  const b = el('button', null, { type: 'button', className: 'chipbtn' });
+  b.append('打开', el('code', f));
+  b.onclick = async () => {
+    const r = await postJson(`/api/practice/${encodeURIComponent(id)}/open/${encodeURIComponent(f)}`, {}).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => ({})) : null;
+    if (!r?.ok) return say(res, 'bad', '没打开：只有在电脑上能直接打开文件');
+    if (j?.via === 'url' && j.vscode_url) {
+      const a = el('a', '', { href: j.vscode_url });
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+    const kids = [`已经在电脑上打开 ${f}，改完记得保存`];
+    if (j?.vscode_url) kids.push(' · ', el('a', '在 VS Code 打开 ↗', { href: j.vscode_url }));
+    say(res, 'info', ...kids);
+  };
+  return b;
+}
+
 // tutor：编码课页用。检查红了自动请 AI 老师看一眼（第几次按这页打开后算）；只露「看答案」，老师连不上才露提示和半截代码。
 // onGreen：检查绿了之后调（编码课页拿来看这课过没过关）
 export function card(x, i, open, { tutor = false, onGreen } = {}) {
@@ -23,25 +44,7 @@ export function card(x, i, open, { tutor = false, onGreen } = {}) {
   steps.append(...x.steps.map(s => el('li', s)));
   const res = el('div', null, { className: 'px-res', role: 'status' });
   const acts = el('div', null, { className: 'px-acts' });
-  for (const f of x.files) {
-    const b = el('button', null, { type: 'button', className: 'chipbtn' });
-    b.append('打开', el('code', f));
-    b.onclick = async () => {
-      const r = await postJson(`/api/practice/${encodeURIComponent(x.id)}/open/${encodeURIComponent(f)}`, {}).catch(() => null);
-      const j = r?.ok ? await r.json().catch(() => ({})) : null;
-      if (!r?.ok) return say(res, 'bad', '没打开：只有在电脑上能直接打开文件');
-      if (j?.via === 'url' && j.vscode_url) {
-        const a = el('a', '', { href: j.vscode_url });
-        document.body.append(a);
-        a.click();
-        a.remove();
-      }
-      const kids = [`已经在电脑上打开 ${f}，改完记得保存`];
-      if (j?.vscode_url) kids.push(' · ', el('a', '在 VS Code 打开 ↗', { href: j.vscode_url }));
-      say(res, 'info', ...kids);
-    };
-    acts.append(b);
-  }
+  acts.append(...x.files.map(f => openBtn(x.id, f, res)));
   const chk = el('button', '检查我改对了没', { type: 'button', className: 'go-set' });
   chk.onclick = async () => {
     chk.disabled = true;

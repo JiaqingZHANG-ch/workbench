@@ -1,7 +1,7 @@
 """健身记录的 SQLite 存取。日期一律存 ISO YYYY-MM-DD。"""
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 SCHEMA = """
@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS sets(session_id INTEGER, exercise_id TEXT, set_no INT
                                 weight REAL, reps INTEGER, pain INTEGER);
 CREATE TABLE IF NOT EXISTS unavailable(exercise_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS resumed(muscle TEXT PRIMARY KEY, day TEXT);
+-- 12-12 教练模型 W1：练完的 10 秒反馈、当天处方快照（DPO 的「计划 vs 实际」）
+CREATE TABLE IF NOT EXISTS feedback(session_id INTEGER PRIMARY KEY, rpe INTEGER, state TEXT, note TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS plan_log(day TEXT, kind TEXT, source TEXT, plan TEXT, at TEXT, PRIMARY KEY(day, kind));
 """
 
 
@@ -154,3 +157,31 @@ def sessions_between(db: sqlite3.Connection, start: date, end: date) -> list[tup
 def first_day(db: sqlite3.Connection) -> date | None:
     d = db.execute("SELECT MIN(day) FROM sessions").fetchone()[0]
     return date.fromisoformat(d) if d else None
+
+
+def save_feedback(db: sqlite3.Connection, sid: int, rpe: int | None, state: str, note: str = "") -> None:
+    """同一节再交一次就覆盖。"""
+    with db:
+        db.execute("INSERT OR REPLACE INTO feedback VALUES(?,?,?,?,?)",
+                   (sid, rpe, state, note, datetime.now().isoformat(timespec="seconds")))
+
+
+def last_session_id(db: sqlite3.Connection, day: date) -> int | None:
+    r = db.execute("SELECT id FROM sessions WHERE day = ? ORDER BY id DESC LIMIT 1", (day.isoformat(),)).fetchone()
+    return r[0] if r else None
+
+
+def last_feedback(db: sqlite3.Connection, today: date, within: int = 3) -> dict | None:
+    """today 之前 within 天内最近一节的反馈；最近那节没填就是 None（不往更早翻）。"""
+    r = db.execute("SELECT s.day, f.rpe, f.state, f.note FROM sessions s LEFT JOIN feedback f ON f.session_id = s.id "
+                   "WHERE s.day < ? AND s.day >= ? ORDER BY s.day DESC, s.id DESC LIMIT 1",
+                   (today.isoformat(), (today - timedelta(days=within)).isoformat())).fetchone()
+    return {"day": r[0], "rpe": r[1], "state": r[2], "note": r[3]} if r and r[2] else None
+
+
+def feedback_due(db: sqlite3.Connection, today: date) -> dict | None:
+    """今天或昨天练完的最后一节还没反馈：{day, kind}。"""
+    r = db.execute(f"SELECT s.day, s.kind, f.session_id FROM sessions s LEFT JOIN feedback f ON f.session_id = s.id "
+                   f"WHERE s.day BETWEEN ? AND ? AND {DONE} ORDER BY s.day DESC, s.id DESC LIMIT 1",
+                   ((today - timedelta(days=1)).isoformat(), today.isoformat(), today.isoformat())).fetchone()
+    return {"day": r[0], "kind": r[1]} if r and r[2] is None else None

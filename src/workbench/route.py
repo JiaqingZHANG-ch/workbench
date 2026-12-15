@@ -39,6 +39,23 @@ def _video_url(note: str) -> str:
     return f"https://youtu.be/{vid}?t={sec}" if sec > 0 else f"https://youtu.be/{vid}"
 
 
+def _video_title(note: str) -> tuple[str, str]:
+    """路线里写的是「看《片名》链接 片段 A–B：要点」：标题只留片名和要点，链接和片段另放（片段给学习页做成小标签）"""
+    m = re.search(r"\s*" + YT_LINK.pattern + r"\s*([^：]*)：\s*", note)
+    if m:
+        return note[:m.start()] + "：" + note[m.end():], m.group(2).strip()
+    # 没冒号：「片段 A–B 要点 + C–D 要点」，每段时间后面直接跟要点
+    m = re.search(r"\s*" + YT_LINK.pattern + r"\s*", note)
+    head, tail = (note[:m.start()], note[m.end():]) if m else (note, "")
+    rng = r"\d{1,2}:\d{2}(?::\d{2})?\s*[–—-]\s*\d{1,2}:\d{2}(?::\d{2})?"
+    clips = re.findall(rng, tail)
+    if not clips:
+        return (head + " " + tail).strip(), ""
+    points = [p.strip(" +") for p in re.split(rng, re.sub(r"^片段\s*", "", tail))]
+    points = "、".join(p for p in points if p)
+    return head + ("：" + points if points else ""), "片段 " + " + ".join(clips)
+
+
 def path(cfg) -> Path:
     return Path(cfg.map_progress_json).parent / FILE
 
@@ -171,6 +188,7 @@ def status(cfg, exps: list[dict], today: date | None = None) -> dict:
                 s.update(ready=True, title=s["note"] or lid, done=lid in checked, min=s["min"] or DEFAULT_MIN[k])
                 if vurl:
                     s["video_url"] = vurl
+                    s["title"], s["clip"] = _video_title(s["note"])
         steps = w["steps"]
         w["done"], w["total"] = sum(s["done"] for s in steps), len(steps)
         w["min_plan"], w["min_done"] = sum(s["min"] for s in steps), sum(s["min"] for s in steps if s["done"])

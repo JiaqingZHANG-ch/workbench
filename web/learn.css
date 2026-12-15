@@ -102,6 +102,9 @@
 @keyframes ks-in{from{opacity:0}}
 /* 电脑上球完整落在 .ks 内部，不再用负 margin 往上借空间，避免被顶边裁切或压到胶囊 */
 .ln-meta{position:relative;z-index:1}
+.ln-meta{flex-wrap:nowrap;min-width:0} /* 标签只排一行，放不下时最后一个（第几周，上面路线条和「这周」卡都有）收成省略号 */
+.ln-meta .ln-chip{flex:none}
+.ln-meta .ln-chip:last-child:not(:first-child){flex:0 1 auto;display:block;min-width:0;line-height:26px;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:1041px){.ks-stage{margin-top:0}}
 @media (min-width:1041px) and (max-height:800px){.ks-stage{margin-top:0}}
 /* 手机版（≤820 才显示） */
@@ -114,7 +117,9 @@
 .ln-row{display:flex;align-items:center;gap:12px;padding:clamp(7px,1.25vh,13px) 0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
 a.ln-row:hover .tt{color:var(--ln-pd)}
 .ln-row .bx{width:18px;height:18px;border-radius:6px;border:1.6px solid #C9C9D0;flex:none;display:grid;place-items:center;font:800 11px/1 var(--num);color:#fff;background:transparent;padding:0}
-.ln-row .bx.btn{cursor:pointer}
+.ln-row .bx.btn{cursor:pointer;min-height:0;position:relative} /* 全局 .btn 有 min-height:40px，会把框撑成竖条 */
+.ln-row .bx.btn:before{content:"";position:absolute;inset:-13px} /* 点击区 44px */
+.ln-today h2{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-wrap:balance} /* 卡是定高的，标题再长也只占两行，下面的按钮才不会被切掉 */
 .ln-row .bx.on{background:var(--k-wf);border-color:var(--k-wf)}
 .ln-row.first .tt{font-weight:700}
 .ln-row.first .bx{border-color:var(--ln-p)}
@@ -127,7 +132,7 @@ a.ln-row:hover .tt{color:var(--ln-pd)}
 .ln-btn{all:unset;box-sizing:border-box;height:44px;padding:0 22px;border-radius:999px;font:700 14.5px/1 var(--font);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;transition:transform .15s var(--ease)}
 .ln-btn:active{transform:scale(.97)}
 .ln-btn:focus-visible{box-shadow:var(--focus)}
-.ln-btn.go{background:var(--acc);color:#fff;box-shadow:0 8px 18px -10px rgba(10,10,10,.45)}
+.ln-btn.go{background:var(--primary);color:#fff;box-shadow:0 8px 18px -10px rgba(10,10,10,.45)}
 @media (hover:hover){.ln-btn.go:hover{background:#E8432A}}
 .ln-btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:650}
 .ln-btn.ghost:hover{background:var(--well)}
@@ -215,7 +220,8 @@ a.ln-r:hover{background:var(--well)}
 .ln-wip-pill{display:inline-flex;align-items:center;margin-top:6px;padding:3px 9px;border-radius:999px;background:rgba(15,157,138,.1);color:#0B6B5E;font:600 11.5px/1.35 var(--font);text-decoration:none;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .ln-wip-pill:hover{background:rgba(15,157,138,.18)}
 .ln-btn.due{background:rgba(15,157,138,.1);color:#0B6B5E;border:1px solid rgba(15,157,138,.25)}
-.ln-btn.due.has{background:linear-gradient(180deg,#0F9D8A,#0B7A6B);color:#fff;border-color:transparent;box-shadow:0 8px 18px -10px rgba(11,122,107,.55)}
+/* 12-12 配色 C：一页只有一个实心主色按钮（开始学习），回测用主色浅底 */
+.ln-btn.due.has{background:color-mix(in srgb,var(--primary) 12%,#fff);color:color-mix(in srgb,var(--primary) 72%,#000);border-color:color-mix(in srgb,var(--primary) 28%,transparent)}
 .ln-sr-stage{flex:1;min-height:0;overflow:auto;padding-top:8px}
 .ln-sr-card{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:16px;background:#fff;border:1px solid var(--line-soft)}
 .ln-sr-tag{align-self:flex-start;padding:3px 9px;border-radius:999px;background:var(--ln-pt);color:var(--ln-pd);font:700 11.5px/1.4 var(--font)}
@@ -232,6 +238,9 @@ a.ln-r:hover{background:var(--well)}
 .ln-sr-ans b{color:#146C3E;font-size:14.5px;line-height:1.5}
 .ln-sr-ans p{margin:4px 0 0;font-size:13.5px;color:var(--ink2);line-height:1.55}
 .ln-sr-gacts{display:flex;gap:8px;flex-wrap:wrap}
+.ln-sr-lab{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.ln-sr-lab .chipbtn{display:inline-flex;align-items:center;gap:6px;min-height:40px;align-self:stretch;white-space:nowrap}
+.ln-sr-ans small.ln-sr-hint{color:var(--ink2);font-size:12.5px;line-height:1.5}
 .ln-sr-exp{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink2)}
 .ln-sr-res{margin:0;padding:7px 11px;border-radius:10px;font:650 13px/1.4 var(--font)}
 .ln-sr-res.ok{background:#E8F7EE;color:#146C3E}
@@ -242,6 +251,7 @@ a.ln-r:hover{background:var(--well)}
 
 /* 1280 宽或 720–800 矮电脑 */
 @media (min-width:821px) and (max-width:1340px){
+  .ln-btn.wk{display:none} /* 这个宽度一排放不下五个按钮；本周全部点「这周」的环也能打开，全部课没别的入口，留着 */
   .ln-route{grid-template-columns:290px minmax(0,1fr);gap:18px}
   .ln-cring{gap:12px}
   .ln-cring .ln-ring,.ln-cring .ln-ring svg{width:100px!important;height:100px!important}
@@ -328,6 +338,7 @@ a.ln-r:hover{background:var(--well)}
   .ln-acts{margin-top:auto;padding-top:8px;gap:6px}
   .ln-btn{height:38px;flex:1;min-width:0;padding:0 8px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis}
   .ln-btn.due{flex:0 1 auto;padding:0 10px}
+  .ln-btn.wk{display:none} /* 手机一排放不下四个；本周全部点下面「这周」的环也能打开 */
 
   .ln-side{grid-template-rows:auto;grid-template-columns:1fr 1fr;gap:10px}
   .ln-wk,.ln-cd{padding:12px 14px;border-radius:22px}

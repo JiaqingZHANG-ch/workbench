@@ -1,0 +1,540 @@
+{
+ "schemaVersion": 2,
+ "generatedAt": "2026-11-23T22:05:24+00:00",
+ "title": "Design System: 个人工作台",
+ "extensions": {
+  "colorMeta": {
+   "canvas": {
+    "role": "neutral",
+    "displayName": "桌面灰",
+    "tonalRamp": [
+     "#49494A",
+     "#79797A",
+     "#A9A9AC",
+     "#D5D5D8",
+     "#F5F5F8",
+     "#F8F8FA",
+     "#FCFCFC",
+     "#FEFEFE"
+    ]
+   },
+   "surface": {
+    "role": "neutral",
+    "displayName": "纸白",
+    "tonalRamp": [
+     "#4C4C4C",
+     "#808080",
+     "#B2B2B2",
+     "#E0E0E0",
+     "#FFFFFF",
+     "#FFFFFF",
+     "#FFFFFF",
+     "#FFFFFF"
+    ]
+   },
+   "well": {
+    "role": "neutral",
+    "displayName": "浅格",
+    "tonalRamp": [
+     "#4A4A4A",
+     "#7A7A7C",
+     "#ACACAE",
+     "#D8D8DA",
+     "#F8F8FA",
+     "#FAFAFC",
+     "#FCFCFD",
+     "#FEFEFE"
+    ]
+   },
+   "ink": {
+    "role": "neutral",
+    "displayName": "墨色",
+    "tonalRamp": [
+     "#070709",
+     "#0B0C0E",
+     "#0F1114",
+     "#13151A",
+     "#505256",
+     "#8A8C8E",
+     "#C5C5C6",
+     "#E8E8E8"
+    ]
+   },
+   "ink-2": {
+    "role": "neutral",
+    "displayName": "次墨",
+    "tonalRamp": [
+     "#16191D",
+     "#262930",
+     "#343943",
+     "#424854",
+     "#787D88",
+     "#A5A8B0",
+     "#D2D4D7",
+     "#EDEEEF"
+    ]
+   },
+   "ink-3": {
+    "role": "neutral",
+    "displayName": "说明灰",
+    "tonalRamp": [
+     "#1C1F22",
+     "#30333A",
+     "#424750",
+     "#545A65",
+     "#878C96",
+     "#AFB2B9",
+     "#D7D9DC",
+     "#EFF0F1"
+    ]
+   },
+   "line": {
+    "role": "neutral",
+    "displayName": "细线",
+    "tonalRamp": [
+     "#424244",
+     "#6E6E72",
+     "#9A9B9F",
+     "#C2C2C8",
+     "#E5E6EA",
+     "#EEEEF1",
+     "#F6F6F8",
+     "#FCFCFC"
+    ]
+   },
+   "line-soft": {
+    "role": "neutral",
+    "displayName": "浅细线",
+    "tonalRamp": [
+     "#474748",
+     "#767678",
+     "#A5A5A8",
+     "#D0D0D3",
+     "#F1F1F4",
+     "#F6F6F8",
+     "#FAFAFB",
+     "#FDFDFE"
+    ]
+   },
+   "module-today": {
+    "role": "primary",
+    "displayName": "主页墨黑",
+    "tonalRamp": [
+     "#070709",
+     "#0B0C0E",
+     "#0F1114",
+     "#13151A",
+     "#505256",
+     "#8A8C8E",
+     "#C5C5C6",
+     "#E8E8E8"
+    ]
+   },
+   "module-plan": {
+    "role": "primary",
+    "displayName": "计划蓝",
+    "tonalRamp": [
+     "#0E2046",
+     "#183675",
+     "#214BA4",
+     "#295ECE",
+     "#6390EF",
+     "#97B5F4",
+     "#CBDAFA",
+     "#EAF0FD"
+    ]
+   },
+   "module-week": {
+    "role": "primary",
+    "displayName": "本周靛紫",
+    "tonalRamp": [
+     "#1B1B40",
+     "#2E2E6B",
+     "#404096",
+     "#5050BC",
+     "#8484E0",
+     "#ADADEA",
+     "#D6D6F5",
+     "#EFEFFB"
+    ]
+   },
+   "module-course": {
+    "role": "primary",
+    "displayName": "课程青绿",
+    "tonalRamp": [
+     "#042F29",
+     "#084E45",
+     "#0A6E61",
+     "#0D8A79",
+     "#4BB6A7",
+     "#87CEC4",
+     "#C3E6E2",
+     "#E7F5F3"
+    ]
+   },
+   "module-gym": {
+    "role": "primary",
+    "displayName": "健身橙",
+    "tonalRamp": [
+     "#49190E",
+     "#792A16",
+     "#A93B20",
+     "#D54A28",
+     "#F57F62",
+     "#F8AA96",
+     "#FCD4CA",
+     "#FEEEEA"
+    ]
+   },
+   "module-ai": {
+    "role": "primary",
+    "displayName": "AI 紫",
+    "tonalRamp": [
+     "#2A1C4A",
+     "#462E7B",
+     "#6140AC",
+     "#7A51D8",
+     "#A885F8",
+     "#C5AEFA",
+     "#E2D6FD",
+     "#F3EFFE"
+    ]
+   },
+   "module-news": {
+    "role": "primary",
+    "displayName": "大事红",
+    "tonalRamp": [
+     "#451617",
+     "#722426",
+     "#A03236",
+     "#CA3F44",
+     "#EC767A",
+     "#F2A4A6",
+     "#F8D1D2",
+     "#FCEDED"
+    ]
+   },
+   "module-github": {
+    "role": "primary",
+    "displayName": "GitHub 炭黑",
+    "tonalRamp": [
+     "#0B0C0E",
+     "#121418",
+     "#191D21",
+     "#202429",
+     "#5B5E63",
+     "#929497",
+     "#C8CACB",
+     "#E9EAEA"
+    ]
+   },
+   "module-log": {
+    "role": "primary",
+    "displayName": "记录绿",
+    "tonalRamp": [
+     "#0E3120",
+     "#185236",
+     "#22734C",
+     "#2A905F",
+     "#64BB91",
+     "#98D2B6",
+     "#CBE8DA",
+     "#EAF6F0"
+    ]
+   },
+   "kind-class": {
+    "role": "secondary",
+    "displayName": "课",
+    "tonalRamp": [
+     "#0E2046",
+     "#183675",
+     "#214BA4",
+     "#295ECE",
+     "#6390EF",
+     "#97B5F4",
+     "#CBDAFA",
+     "#EAF0FD"
+    ]
+   },
+   "kind-must": {
+    "role": "secondary",
+    "displayName": "习惯",
+    "tonalRamp": [
+     "#2A1C4A",
+     "#462E7B",
+     "#6140AC",
+     "#7A51D8",
+     "#A885F8",
+     "#C5AEFA",
+     "#E2D6FD",
+     "#F3EFFE"
+    ]
+   },
+   "kind-proj": {
+    "role": "secondary",
+    "displayName": "项目",
+    "tonalRamp": [
+     "#492E0E",
+     "#794D17",
+     "#A96C20",
+     "#D58828",
+     "#F5B362",
+     "#F8CC96",
+     "#FCE6CB",
+     "#FEF5EA"
+    ]
+   },
+   "kind-flex": {
+    "role": "secondary",
+    "displayName": "可选",
+    "tonalRamp": [
+     "#451625",
+     "#72243D",
+     "#A03255",
+     "#CA3F6B",
+     "#EC769B",
+     "#F2A4BC",
+     "#F8D1DE",
+     "#FCEDF2"
+    ]
+   },
+   "kind-life": {
+    "role": "secondary",
+    "displayName": "生活",
+    "tonalRamp": [
+     "#36383B",
+     "#5A5D62",
+     "#7E8289",
+     "#9EA4AC",
+     "#C7CBD3",
+     "#DADCE2",
+     "#ECEEF0",
+     "#F8F8F9"
+    ]
+   },
+   "success": {
+    "role": "neutral",
+    "displayName": "成功绿",
+    "tonalRamp": [
+     "#062215",
+     "#0A3A24",
+     "#0D5032",
+     "#11653E",
+     "#4E9675",
+     "#89B9A3",
+     "#C4DCD1",
+     "#E7F1ED"
+    ]
+   },
+   "warn": {
+    "role": "neutral",
+    "displayName": "提醒琥珀",
+    "tonalRamp": [
+     "#2E1800",
+     "#4D2800",
+     "#6C3800",
+     "#884600",
+     "#B37C40",
+     "#CCA880",
+     "#E6D3BF",
+     "#F5EEE6"
+    ]
+   },
+   "error": {
+    "role": "neutral",
+    "displayName": "错误红",
+    "tonalRamp": [
+     "#3B090D",
+     "#620E16",
+     "#8A141E",
+     "#AD1A26",
+     "#D45660",
+     "#E28E95",
+     "#F0C6CA",
+     "#F9E8EA"
+    ]
+   },
+   "clock-night": {
+    "role": "tertiary",
+    "displayName": "时钟夜蓝",
+    "tonalRamp": [
+     "#080A13",
+     "#0E1220",
+     "#13182D",
+     "#181F38",
+     "#545A70",
+     "#8D91A0",
+     "#C6C8CF",
+     "#E8E9EC"
+    ]
+   }
+  },
+  "typographyMeta": {
+   "page-title": {
+    "displayName": "页面标题",
+    "purpose": "每页标题，前面带板块图标块"
+   },
+   "big-number": {
+    "displayName": "大数字",
+    "purpose": "卡里的主数字，后跟灰色小单位"
+   },
+   "card-label": {
+    "displayName": "卡头",
+    "purpose": "卡头的板块名，用板块色"
+   },
+   "body": {
+    "displayName": "正文",
+    "purpose": "列表和说明"
+   },
+   "caption": {
+    "displayName": "小字",
+    "purpose": "时间、来源、说明"
+   }
+  },
+  "shadows": [
+   {
+    "name": "card-rest",
+    "value": "0 1px 2px rgba(22,24,29,.04),0 8px 24px -14px rgba(22,24,29,.18)",
+    "purpose": "所有白卡、侧栏选中项"
+   },
+   {
+    "name": "card-hover",
+    "value": "0 1px 2px rgba(22,24,29,.05),0 16px 32px -16px rgba(22,24,29,.28)",
+    "purpose": "可点的卡悬停"
+   },
+   {
+    "name": "cta",
+    "value": "0 8px 18px -10px rgba(22,24,29,.45)",
+    "purpose": "开始训练这类大按钮"
+   },
+   {
+    "name": "modal",
+    "value": "0 30px 80px -20px rgba(22,32,50,.45)",
+    "purpose": "弹窗"
+   }
+  ],
+  "motion": [
+   {
+    "name": "ease",
+    "value": "cubic-bezier(.2,.8,.2,1)",
+    "purpose": "状态切换、弹窗进出"
+   },
+   {
+    "name": "lift",
+    "value": "transform .2s ease",
+    "purpose": "卡片悬停上移 2px"
+   }
+  ],
+  "breakpoints": [
+   {
+    "name": "wide",
+    "value": "1180px"
+   },
+   {
+    "name": "tabbar",
+    "value": "820px"
+   },
+   {
+    "name": "single",
+    "value": "720px"
+   }
+  ]
+ },
+ "components": [
+  {
+   "name": "板块卡",
+   "kind": "card",
+   "refersTo": "card",
+   "description": "一条线一张白卡：彩色卡头 + 大数字。",
+   "html": "<div class=\"ds-card\"><div class=\"ds-card-h\"><svg viewBox=\"0 0 24 24\"><path d=\"M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2.5z\"/><path d=\"M8 7h8M8 11h6\"/></svg>在学的课</div><span class=\"ds-big\">10<small>门课</small></span></div>",
+   "css": ".ds-card{background:#fff;border-radius:20px;padding:16px 18px 18px;box-shadow:0 1px 2px rgba(22,24,29,.04),0 8px 24px -14px rgba(22,24,29,.18);font:400 14px/1.6 Inter,'Noto Sans SC',sans-serif;color:#16181D;width:260px;transition:transform .2s ease,box-shadow .2s ease}.ds-card:hover{transform:translateY(-2px);box-shadow:0 1px 2px rgba(22,24,29,.05),0 16px 32px -16px rgba(22,24,29,.28)}.ds-card-h{display:flex;align-items:center;gap:8px;font-weight:700;color:#0F9D8A}.ds-card-h svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.ds-big{display:block;margin-top:12px;font:800 40px/1 Inter,sans-serif;letter-spacing:-.02em}.ds-big small{margin-left:4px;font:600 15px Inter,'Noto Sans SC',sans-serif;color:#5F6673}"
+  },
+  {
+   "name": "普通按钮",
+   "kind": "button",
+   "refersTo": "button",
+   "description": "胶囊按钮，悬停变板块色。",
+   "html": "<button class=\"ds-btn\">+ 加一件</button>",
+   "css": ".ds-btn{min-height:40px;padding:0 18px;border-radius:999px;border:1px solid #DCDDE3;background:#fff;color:#16181D;font:500 14px Inter,'Noto Sans SC',sans-serif;cursor:pointer;transition:border-color .2s,color .2s,transform .12s}.ds-btn:hover{border-color:#A8C2F5;color:#2657BF}.ds-btn:active{transform:scale(.97)}.ds-btn:focus-visible{outline:none;box-shadow:0 0 0 3px #fff,0 0 0 5px #2F6BEA}"
+  },
+  {
+   "name": "主按钮",
+   "kind": "button",
+   "refersTo": "button-primary",
+   "description": "板块色渐变的大胶囊按钮（这里是健身橙）。",
+   "html": "<button class=\"ds-btn-primary\">开始训练 →</button>",
+   "css": ".ds-btn-primary{min-height:48px;padding:0 28px;border:0;border-radius:999px;color:#fff;font:700 15px Inter,'Noto Sans SC',sans-serif;background:linear-gradient(180deg,#F5764F,#F2542D);box-shadow:0 8px 18px -10px rgba(22,24,29,.45);cursor:pointer;transition:transform .12s}.ds-btn-primary:hover{background:#C7451F}.ds-btn-primary:active{transform:scale(.97)}.ds-btn-primary:focus-visible{outline:none;box-shadow:0 0 0 3px #fff,0 0 0 5px #F2542D}"
+  },
+  {
+   "name": "侧栏入口",
+   "kind": "nav",
+   "refersTo": "nav-item-active",
+   "description": "板块色图标块 + 名字；选中白底带阴影。",
+   "html": "<a class=\"ds-nav on\" href=\"#\"><span class=\"ds-ic\"><svg viewBox=\"0 0 24 24\"><path d=\"M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12\"/></svg></span>健身记录</a>",
+   "css": ".ds-nav{display:inline-flex;align-items:center;gap:12px;padding:8px 10px;border-radius:13px;color:#4B5260;font:500 14.5px/1 Inter,'Noto Sans SC',sans-serif;text-decoration:none;width:200px}.ds-nav:hover{background:#fff;color:#16181D}.ds-nav.on{background:#fff;color:#16181D;font-weight:700;box-shadow:0 1px 2px rgba(22,24,29,.04),0 8px 24px -14px rgba(22,24,29,.18)}.ds-nav:focus-visible{outline:2px solid #F2542D;outline-offset:2px}.ds-ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:#F2542D;color:#fff}.ds-ic svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}"
+  },
+  {
+   "name": "标签",
+   "kind": "chip",
+   "refersTo": "chip",
+   "description": "完成 / 没弄懂的小标签。",
+   "html": "<span class=\"ds-pill\">完成</span> <span class=\"ds-pill q\">没弄懂</span>",
+   "css": ".ds-pill{display:inline-block;padding:4px 7px;border-radius:7px;font:700 11px/1 Inter,'Noto Sans SC',sans-serif;background:#E0F2E7;color:#1E7A4C}.ds-pill.q{background:#FDEFDB;color:#9A5410}"
+  },
+  {
+   "name": "数字输入框",
+   "kind": "input",
+   "refersTo": "field",
+   "description": "记重量、次数用。",
+   "html": "<input class=\"ds-field\" type=\"number\" value=\"20\" aria-label=\"重量\">",
+   "css": ".ds-field{width:6em;padding:8px 12px;border-radius:12px;border:1px solid #DCDDE3;background:#fff;color:#16181D;font:500 16px/1.2 Inter,sans-serif;font-variant-numeric:tabular-nums}.ds-field:focus-visible{outline:none;box-shadow:0 0 0 3px #fff,0 0 0 5px #2F6BEA}"
+  }
+ ],
+ "narrative": {
+  "northStar": "整洁的学习书桌",
+  "overview": "工作台是一张收拾好的书桌：浅灰的桌面上摆着几张白卡，每张卡只管一条线——今天的计划、本周、课程、健身、AI 学习、每周 AI 动态、今天做了什么。东西分格摆好，安静、耐看，伸手就能拿到。每条线有自己固定的一种颜色和一个线条图标，从侧栏到卡头到按钮都用同一种颜色，扫一眼就知道看的是哪条线。\n\n信息不靠大段文字讲：进度用环，分布用分段条，每天的量用小柱子，时间用时间线，现在几点用会走的小表盘。但一张卡里只放一件事，图形都从真实数据算出来，没有数据就照实写一句。\n\n整体轻快：大圆角白卡、柔和的浅阴影、悬停时微微抬起。唯一的深色块是主页的时钟卡（夜蓝渐变），健身页的标题块用健身橙铺底；别处都是白卡。明确不要的：深色液态玻璃、`backdrop-filter` 模糊、会动的背景光斑（2026-11-23 用户因为卡顿否掉）。",
+  "keyCharacteristics": [
+   "浅灰桌面（canvas）+ 白卡（surface），卡片之间 16px 间距",
+   "每条线一种固定颜色和图标：侧栏图标块、页面标题图标、卡头文字同色",
+   "数字大而粗（Inter 800，等宽数字），单位小而灰",
+   "进度环、分段条、小柱子、时间线这几种小图反复使用",
+   "只有时钟卡和健身标题块是深色/彩色铺底"
+  ],
+  "rules": [
+   {
+    "name": "一线一色规则",
+    "body": "一条功能线只用自己的板块色；不同板块的颜色不混在一张卡里（日程种类色除外，它属于日程本身）。",
+    "section": "colors"
+   },
+   {
+    "name": "浅底彩字规则",
+    "body": "彩色文字放在白底或 color-mix 10–14% 的浅色底上；彩色底上只放白字。",
+    "section": "colors"
+   },
+   {
+    "name": "大数小单位规则",
+    "body": "数字和单位分开排：数字粗大，单位细小且灰，「10 门课」「75.2 小时排了事」。",
+    "section": "typography"
+   },
+   {
+    "name": "无模糊规则",
+    "body": "不用 `backdrop-filter`、不放会动的背景；深度只靠阴影和色块。",
+    "section": "elevation"
+   }
+  ],
+  "dos": [
+   "**Do** 每个新页面先定它属于哪条线，用那条线的板块色和图标（侧栏、标题、卡头、按钮一致）。",
+   "**Do** 用进度环、分段条、小柱子、时间线把数字画出来，每张卡只放一件事。",
+   "**Do** 数字用 Inter 800 等宽，单位跟在后面、小一号、灰色。",
+   "**Do** 没有数据时照实写一句（「还没有复习清单」「考试日期还没填」），不画假图。",
+   "**Do** 加新功能时往已有页面上加，保留用户依赖的结构（AI 学习的训练地图是主页）。"
+  ],
+  "donts": [
+   "**Don't** 用 `backdrop-filter` 模糊、深色液态玻璃、会动的背景光斑。",
+   "**Don't** 给阴影加彩色光晕。",
+   "**Don't** 在一张卡里混用别的板块的颜色。",
+   "**Don't** 编造热度、进度、评价这类没有来源的数字。",
+   "**Don't** 用一边粗色条的圆角卡来强调（日历事件块是日历惯例，例外）。"
+  ]
+ }
+}
