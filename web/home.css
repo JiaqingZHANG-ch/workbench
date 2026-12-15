@@ -16,7 +16,9 @@ body[data-m=today] .main{padding-bottom:18px}
  grid-template-rows:auto minmax(0,1.12fr) minmax(0,1fr) minmax(0,1.06fr) minmax(0,.6fr);
  grid-template-areas:"hd hd hd hd" "ai day gym gym" "ai day fr fr" "ai day course course" "ai day news gh"}
 .hd{grid-area:hd}.dp-ai{grid-area:ai}.dp-day{grid-area:day}.dw-gym{grid-area:gym}.dw-fr{grid-area:fr}
-.dw-course{grid-area:course}.dw-news{grid-area:news}.dw-gh{grid-area:gh}
+.dw-course{grid-area:course}.dw-news{grid-area:news}.dw-gh{grid-area:gh}.dw-q{grid-area:quant}
+/* 配了量化才有这一格：占 AI 面板最下面那一截 */
+.dash.has-q{grid-template-areas:"hd hd hd hd" "ai day gym gym" "ai day fr fr" "ai day course course" "quant day news gh"}
 .dash svg{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* 顶栏：左日期时钟 · 中双世界果冻时间胶囊（176:50 严比例） · 右现在/预览状态 */
@@ -347,6 +349,7 @@ body.settled .dash :is(.arc-in,.hg-area,.cr-sq i.on::after),body.settled .dash>:
 @media (min-width:821px) and (max-width:1180px){
  .dash{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);
   grid-template-areas:"hd hd hd hd" "ai ai day day" "gym gym fr fr" "course course news gh"}
+ .dash.has-q{grid-template-areas:"hd hd hd hd" "ai ai day day" "gym gym fr fr" "course quant news gh"}
  .dw-fr .fr-l{max-width:50%}
 }
 /* 手机：一列为主，球在上，时间线收成一根条 */
@@ -356,6 +359,7 @@ body.settled .dash :is(.arc-in,.hg-area,.cr-sq i.on::after),body.settled .dash>:
  .dash{height:calc(100dvh - 126px - env(safe-area-inset-bottom));min-height:0;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
   grid-template-rows:auto auto auto minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
   grid-template-areas:"hd hd" "ai ai" "day day" "gym fr" "course course" "news gh"}
+ .dash.has-q{grid-template-areas:"hd hd" "ai ai" "day day" "gym fr" "course quant" "news gh"}
  .hd{grid-template-columns:minmax(0,1fr) auto;gap:8px;min-height:42px}
  .hd-l{flex-direction:column;gap:2px}
  .hd-date{font-size:13.5px}.hd-clock{font-size:15px;color:#0E7490} /* 青色加深保证对比度 */.hd-clock small{display:none}
@@ -458,3 +462,15 @@ body[data-m=today] .dp,body[data-m=today] .dw{box-shadow:0 1px 2px rgba(0,0,0,.0
 @media (max-width:820px) and (max-height:700px){.dm-r{min-height:40px}.dm-r:nth-child(n+3){display:none}.hd{min-height:36px}.jd-wrap{width:128px}}
 /* 12-01 审核 #18：主页喝水按钮手机上只有 24px 高，点的范围扩到 44px */
 .hg-water::after{content:"";position:absolute;inset:-10px -4px}
+
+/* ===== 量化小卡（12-10）：实时灯 + 主力账户净值 + 多空避险条 + 三个视角入口 ===== */
+.dw-q{gap:6px}
+.dw-q .dw-b{gap:6px;justify-content:center}
+.q-on{display:inline-flex;align-items:center;gap:5px}
+.q-dot{width:7px;height:7px;border-radius:50%;background:#10B981;box-shadow:0 0 0 3px rgba(16,185,129,.18)}
+.q-dot.off{background:#94A3B8;box-shadow:none}
+.q-pills{display:flex;gap:6px;flex-wrap:wrap;overflow:hidden;max-height:56px}
+.q-pill{font:600 11.5px/1 var(--font);padding:5px 9px;border-radius:99px;color:color-mix(in srgb,var(--m-quant) 70%,#000);background:color-mix(in srgb,var(--m-quant) 9%,#fff);text-decoration:none;white-space:nowrap}
+@media (max-width:820px){.q-pill{padding:4px 7px;font-size:11px}}
+/* 矮手机收成一行入口：「实时」灯让位给标题和涨跌 */
+@media (max-width:820px) and (max-height:780px){.dw-q .q-on{display:none}}

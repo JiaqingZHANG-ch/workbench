@@ -13,10 +13,24 @@ let seq = 0;
 
 // 课里的图大多是「几步动作 + 判断 + 回到第几步」：画成和右栏一样的编号步骤线；读不懂的（数据流、判断套判断）才交给 Mermaid
 function stepLine(steps) {
-  const ol = el('ol', null, { className: 'fl' });
+  // 一步一张卡，卡间箭头；并排的几路是一排卡，上下用分叉/汇合线接上。有并排就没有判断和跳转，编号用不上，藏掉
+  const ol = el('ol', null, { className: 'fl' + (steps.some(s => s.par) ? ' lanes' : '') });
   steps.forEach((s, i) => {
-    const li = el('li', null, { className: 'fl-s' + (s.q ? ' q' : '') + (s.goal ? ' goal' : '') });
-    li.append(el('i', String(i + 1), { ariaHidden: 'true' }), el('p', s.q && !/[？?]$/.test(s.text) ? s.text + '？' : s.text));
+    const li = el('li', null, { className: 'fl-s' + (s.q ? ' q' : '') + (s.goal ? ' goal' : '') + (s.par ? ' par' : '') });
+    if (s.par) { // 几路同时走，每路一张卡；一路里有几站就在卡里往下排
+      const row = el('ul', null, { className: 'fl-par' + (s.par.length > 3 ? ' many' : '') });
+      row.style.setProperty('--n', s.par.length);
+      for (const lane of s.par) {
+        const c = el('li');
+        c.append(...lane.map(t => el('p', t)));
+        row.append(c);
+      }
+      li.append(row);
+      ol.append(li);
+      return;
+    }
+    const card = el('div', null, { className: 'fl-c' });
+    card.append(el('i', String(i + 1), { ariaHidden: 'true' }), el('p', s.q && !/[？?]$/.test(s.text) ? s.text + '？' : s.text));
     const jump = to => el('em', to <= i + 1 ? `↩ 回到第 ${to} 步` : `↪ 接第 ${to} 步`);
     if (s.branches) {
       const ul = el('ul', null, { className: 'fl-br' });
@@ -27,9 +41,10 @@ function stepLine(steps) {
         if (b.to) r.append(jump(b.to));
         ul.append(r);
       }
-      li.append(ul);
+      card.append(ul);
     }
-    if (s.back) li.append(jump(s.back));
+    if (s.back) card.append(jump(s.back));
+    li.append(card);
     ol.append(li);
   });
   return ol;

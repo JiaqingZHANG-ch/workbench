@@ -154,6 +154,18 @@ def test_video_step_extracts_youtube_timestamp_url(world):
     assert out["weeks"][0]["steps"][0]["video_url"] == "https://youtu.be/psLc-46GqY0?t=1408"
 
 
+def test_video_step_title_drops_link_and_keeps_clip_apart(world):
+    c, _, _, write = world
+    write("## 第5周 ｜ 评测 ｜ 2026-12-14\n- wf:v05 看《Eval》youtu.be/8fNP4N46RRo 片段 28:00–54:06：当评委的三种偏差（35）\n"
+          "- wf:v06 看《LoRA》youtu.be/DhRoTONcyZE 全片：为什么两个小矩阵就够（15）\n- wf:v07 看《RAG》youtu.be/psLc-46GqY0 片段 1:00–2:00 切块\n"
+          "- wf:v08 看《RAG》youtu.be/psLc-46GqY0 片段 3:00–4:10 切块 + 48:42–1:02:34 混合检索（30）\n- wf:v09 看《RAG》youtu.be/psLc-46GqY0 片段 1:00–2:00（30）\n")
+    s = route.status(c, [], MON)["weeks"][0]["steps"]
+    assert [(x["title"], x["clip"]) for x in s] == [("看《Eval》：当评委的三种偏差", "片段 28:00–54:06"),
+                                                    ("看《LoRA》：为什么两个小矩阵就够", "全片"), ("看《RAG》：切块", "片段 1:00–2:00"),
+                                                    ("看《RAG》：切块、混合检索", "片段 3:00–4:10 + 48:42–1:02:34"), ("看《RAG》", "片段 1:00–2:00")]
+    assert not any("youtu" in x["title"] for x in s)
+
+
 def test_code_ability_counts_whole_course_like_code_page(world, monkeypatch):
     """11-30：学习页、主页、#/code 三处同一份——整门编码课（不只路线里排到的课），级数照 #/code 的路线图（含还没出课的级）"""
     c, code, _, write = world

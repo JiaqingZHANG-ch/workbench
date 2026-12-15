@@ -184,13 +184,15 @@ def _peeked_labs(cfg) -> list[dict]:
         e = exps.get(pid)
         lid = (e or {}).get("lesson") or ""
         title = (e or {}).get("title") or pid
-        href = f"#/project?id={pid.split('-')[0]}-{pid.split('-')[1]}" if pid.startswith("pj") and len(pid.split("-")) >= 2 else (f"#/code?id={lid}" if lid else "#/code")
+        href = f"#/project?id={pid.split('-')[0]}-{pid.split('-')[1]}" if pid.startswith("pj") and len(pid.split("-")) >= 2 else (f"#/code?id={lid}&ex={pid}" if lid else "#/code")
         out.append({
             "id": _cid("lab", lid or pid, pid),
             "kind": "lab",
             "source_id": lid or pid,
             "source_title": f"看过答案的实验 · {title}",
             "href": href,
+            "lab": pid,  # 回测卡上直接打开实验文件用
+            "files": (e or {}).get("files") or [],
             "logged": dt,
             "mode": "lab",
             "q": f"你曾在 {dt} 看过答案才通过实验「{title}」。现在合上答案，能否说出核心写法与最容易踩的坑？",

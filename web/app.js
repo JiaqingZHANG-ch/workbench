@@ -3,9 +3,11 @@ import { closeModal, holdModal, failNote, onLive, liveState } from './ui.js';
 import './chat.js';
 
 // 以后加页面：往这里加一行，再放一个 pages/名字.js
-const routes = { '/': 'today', '/week': 'week', '/calendar': 'week', '/review': 'review', '/course': 'review', '/gym': 'gym', '/gym/train': 'train', '/learn': 'learn', '/lesson': 'lesson', '/code': 'code', '/project': 'project', '/note': 'note', '/french': 'french' };
+const routes = { '/': 'today', '/week': 'week', '/calendar': 'week', '/review': 'review', '/course': 'review', '/gym': 'gym', '/gym/train': 'train', '/learn': 'learn', '/lesson': 'lesson', '/code': 'code', '/project': 'project', '/note': 'note', '/french': 'french', '/quant': 'quant' };
 // 主页放今天的计划和今天做了什么，整周在「本周计划」；别的功能从顶上导航（手机是底栏）进，第二层（训练、某一门课）顶上有「← 返回」
-export const TITLES = { today: '今天', week: '本周计划', review: '课程', gym: '健身记录', train: '今天的训练', learn: '学习', lesson: '上课', code: '编码课', project: '项目', note: '复习笔记', french: '法语' };
+// 量化页不在侧栏主列表里（只有窄栏按钮），标题图标从按钮的 svg 拼一个
+function railIc(sel) { const i = document.createElement('span'); i.className = 'ic'; i.append(document.querySelector(sel).querySelector('svg').cloneNode(true)); return i; }
+export const TITLES = { today: '今天', week: '本周计划', review: '课程', gym: '健身记录', train: '今天的训练', learn: '学习', lesson: '上课', code: '编码课', project: '项目', note: '复习笔记', french: '法语', quant: '量化' };
 const root = document.getElementById('app'), nav = document.getElementById('nav'), side = document.getElementById('side');
 // 导航里当前项下面的深色胶囊：量出当前项的位置和大小，用 transform 滑过去。
 // 只有切页（slide）才滑；第一次放、字体到了、翻成法语、电脑和手机切换时直接放好，不从左边滑进来
@@ -102,10 +104,10 @@ async function route() {
   // 电脑顶栏左边：一级页写自己的标题；第二层下面已经有「← 返回」和大标题，这里写它属于哪一块
   document.getElementById('ph-title').textContent = up ? TITLES[sec] : title;
   // 按功能板块：标题前放和侧栏一样的彩色图标块，页面主色跟着板块走（style.css 里 body[data-m]）
-  document.body.dataset.m = name === 'code' ? 'code' : name === 'french' ? 'fr' : sec; // 编码课页留着自己的橙色主色
-  const a = side.querySelector(`a[data-r="${sec}"]`), ic = a && a.querySelector('.ic').cloneNode(true);
+  document.body.dataset.m = name === 'code' ? 'code' : name === 'french' ? 'fr' : name === 'quant' ? 'quant' : sec; // 编码课页留着自己的橙色主色
+  const a = side.querySelector(`a[data-r="${sec}"]`), ic = a ? a.querySelector('.ic').cloneNode(true) : name === 'quant' ? railIc('.rl-quant') : null;
   // 颜色写在侧栏的 <a> 上，克隆的图标要自己带上；编码课、法语有自己的主色，标题图标跟页面走（12-01 审核：紫图标配橙页面）
-  if (ic) ic.style.setProperty('--c', name === 'code' ? 'var(--m-code)' : name === 'french' ? 'var(--m-fr)' : a.style.getPropertyValue('--c'));
+  if (ic) ic.style.setProperty('--c', name === 'code' ? 'var(--m-code)' : name === 'french' ? 'var(--m-fr)' : name === 'quant' ? 'var(--m-quant)' : a.style.getPropertyValue('--c'));
   // 手机标题只有一行：导航里有短名字（本周计划 → 周计划）的一级页，标题两个都放，CSS 按宽度挑一个
   const short = !up && a && a.querySelector('.lb-s');
   const t = short ? [Object.assign(document.createElement('span'), { className: 'lb', textContent: title }), short.cloneNode(true)] : [title]; // 克隆：导航里的短名字已经翻译过了

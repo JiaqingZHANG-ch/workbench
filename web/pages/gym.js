@@ -639,8 +639,9 @@ export async function render(root, alive) {
       stops.append(...d.stopped_muscles.map(mu => stopRow(mu)));
       // 睡得少（后端已经每项少一组）：手机上一行放不下长句，换成「睡眠 5:10 → 每项少一组」（CSS 切换）
       const ts = tired(d);
-      if (ts.length) ts.push(el('p', `睡眠 ${hm(d.tired.sleep_min)} → 每项少一组`, { className: 'gy-tired gy-tired-s', role: 'note' }));
-      body.push(...(d.stopped_muscles.length ? [stops] : []), ...ts, xl, strip);
+      const short = d.tired?.sleep_min != null ? `睡眠 ${hm(d.tired.sleep_min)} → 每项少一组` : '状态差 → 每项少一组'; // 12-12 心率/反馈触发时没有睡眠时长
+      if (ts.length) ts.push(el('p', short, { className: 'gy-tired gy-tired-s', role: 'note' }));
+      body.push(...(d.feedback_due ? [fbRow(d.feedback_due)] : []), ...(d.stopped_muscles.length ? [stops] : []), ...ts, xl, strip);
     } else {
       // 本周排的都练完了，或这周根本没排：一句话 + 圆点选一天就今天练
       k.textContent = w.done ? `排的 ${w.n} 次都练完了` : '还想练？';
@@ -655,8 +656,51 @@ export async function render(root, alive) {
     // 练到一半热身早做过了，让位给「结束训练」（抽屉里还有热身）
     foot.append(...(d.day && !d.open ? [toolBtn('warm', '热身', () => warmup(d.warmup))] : []), d.open ? endBtn(d) : jdots(d), ...(d.day ? [goBtn(d)] : []));
     c.append(hd, ...body, foot);
-    c.onclick = e => { if (!e.target.closest('button,a')) exList(d); };
+    c.onclick = e => { if (!e.target.closest('button,a,.gy-fb')) exList(d); };
     return c;
+  }
+  // 12-12 练完 10 秒反馈（spec 2026-12-12-gym-coach-w1）：感觉必选，用力程度和一句话可不填；存了这行就消失。
+  // 这些是教练模型以后学「你」的原料，也让下一次在说累时自动每项少一组
+  function fbRow(due) {
+    const box = el('div', null, { className: 'gy-fb', role: 'group', ariaLabel: '上次练得怎么样' });
+    const pick = { state: null, rpe: null };
+    const chips = (key, opts) => {
+      const row = el('div', null, { className: 'gy-fb-r' });
+      for (const [v, t] of opts) {
+        const b = el('button', t, { type: 'button', className: 'gy-fb-c' });
+        b.setAttribute('aria-pressed', 'false');
+        b.onclick = () => {
+          pick[key] = pick[key] === v && key === 'rpe' ? null : v; // 用力程度可以再点一下取消
+          row.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b && pick[key] === v)));
+          save.disabled = !pick.state;
+          more.hidden = !pick.state; // 先只露「感觉」一行，选了再展开用力程度和备注：卡片上本来就挤
+        };
+        row.append(b);
+      }
+      return row;
+    };
+    const note = el('input', null, { type: 'text', maxLength: 200, placeholder: '一句话，可不填', className: 'gy-fb-n' });
+    note.setAttribute('aria-label', '备注');
+    const save = el('button', '记下', { type: 'button', className: 'gy-fb-s', disabled: true });
+    const msg = el('span', null, { className: 'gy-fb-m', role: 'status' });
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        const r = await postJson('/api/gym/feedback', { day: due.day, state: pick.state, rpe: pick.rpe, note: note.value.trim() });
+        if (r.ok) return load();
+        msg.textContent = '没记上，请稍后再试';
+      } catch { msg.textContent = '没记上，请稍后再试'; }
+      save.disabled = false;
+    };
+    const rpe = chips('rpe', [[6, '≤6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']]);
+    rpe.prepend(el('span', '用力程度', { className: 'gy-fb-l' }));
+    const foot = el('div', null, { className: 'gy-fb-r' }), more = el('div', null, { className: 'gy-fb-more', hidden: true });
+    foot.append(note, save, msg);
+    more.append(rpe, foot);
+    const top = chips('state', [['good', '状态好'], ['ok', '一般'], ['tired', '累']]);
+    top.prepend(el('p', `${due.day === ymd(new Date()) ? '今天' : '昨天'}练的 J${due.kind[1]} 感觉怎么样？`, { className: 'gy-fb-q' }));
+    box.append(top, more);
+    return box;
   }
   // 动作单：抽屉里一个动作一行，点开看示范、练到哪、「店里没有」；底下热身、补记、换一天（手机卡片上放不下的都在这）
   function exList(d) {

@@ -1,6 +1,7 @@
 import { el, getJson, postJson, openModal, closeModal, failNote, fmtNum } from '../ui.js';
 import { live, retryLater } from '../app.js';
 import { mountSphere, spiral } from '../knowsphere.js';
+import { openBtn } from '../practice-card.js';
 
 // 学习页 #/learn（11-30 照定稿 docs/mockups/2026-11-30-claude/learn.html 落代码）：
 // 四块：路线卡（双环 + W1–W8 航线）、下一步卡（浅紫底 + 三步 + 知识球 + 今天清单）、这周卡（四类同心环 + 百分比图例）、编码能力卡（双环 + 要回头看）。
@@ -202,6 +203,12 @@ export async function render(root, alive) {
           if (c.wrong_before) ansBox.append(el('small', `你上次错选了：「${c.wrong_before}」`));
           ansBox.append(el('b', `正确答案：${c.answer}`));
           if (c.explain) ansBox.append(el('p', c.explain));
+          if (c.mode === 'lab') {  // 实验题：答案就是「去重写」，得真给出去的路和文件
+            const res = el('div', null, { className: 'px-res', role: 'status' });
+            const go = el('div', null, { className: 'ln-sr-lab' });
+            go.append(el('a', '去空白重写 →', { href: c.href, className: 'ln-btn ghost', onclick: closeModal }), ...(c.files || []).map(f => openBtn(c.lab, f, res)));
+            ansBox.append(go, el('small', '文件里还是你上次照答案写的版本：到实验页先点「恢复原样」，再不看答案写一遍，检查跑绿就算过。', { className: 'ln-sr-hint' }), res);
+          }
           const acts = el('div', null, { className: 'ln-sr-gacts' });
           const bOk = el('button', '稳过 ✓（拉长间隔）', { type: 'button', className: 'ln-btn go' });
           const bNo = el('button', '卡壳 / 忘了（明天重测）', { type: 'button', className: 'ln-btn ghost' });
@@ -526,7 +533,7 @@ export async function render(root, alive) {
     const dot = el('i'); dot.style.background = kind.c;
     c1.append(dot, `${kind.zh} · ${n.id}`);
     if (n.tag) c1.append(` · ${n.tag}`);
-    const c2 = el('span', `约 ${n.min} 分钟`, { className: 'ln-chip' });
+    const c2 = el('span', (n.clip ? `${n.clip} · ` : '') + `约 ${n.min} 分钟`, { className: 'ln-chip' });
     meta.append(c1, c2);
     if (cur) meta.append(el('span', `第 ${cur.n} 周 · ${cur.title}`, { className: 'ln-chip' }));
     box.append(meta);
@@ -606,7 +613,7 @@ export async function render(root, alive) {
     if (n.href) {
       acts.append(el('a', '开始学习 →', { href: n.href, className: 'ln-btn go' }));
     } else if (n.video_url) {
-      acts.append(el('a', '打开视频片段 ↗', { href: n.video_url, target: '_blank', rel: 'noopener', className: 'ln-btn go' }));
+      acts.append(el('a', '去看片段 ↗', { href: n.video_url, target: '_blank', rel: 'noopener', className: 'ln-btn go' }));
       const b = el('button', '看完打勾 ✓', { type: 'button', className: 'ln-btn ghost' });
       b.onclick = () => check(n);
       acts.append(b);
@@ -616,7 +623,7 @@ export async function render(root, alive) {
       acts.append(b);
     }
     if (cur) {
-      const allW = el('button', `本周全部 ${cur.total} 步`, { type: 'button', className: 'ln-btn ghost' });
+      const allW = el('button', `本周全部 ${cur.total} 步`, { type: 'button', className: 'ln-btn ghost wk' });
       allW.onclick = () => weekModal(cur);
       acts.append(allW);
     }

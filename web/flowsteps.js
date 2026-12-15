@@ -1,6 +1,7 @@
 // 把课里的 Mermaid 流程图（几步动作 + 判断 + 回到第几步）读成编号步骤线，画法和课程页右栏一致。
 // 只认这一小套写法：A["字"] / C{"问"} / A --> B / C -- "标签" --> D / C -->|标签| D；
-// 认不出的（子图、样式、一个动作分两路、判断里套判断……）返回 null，交回 Mermaid 去画。
+// 没有判断、有分叉或汇合的（两路并行再合并，比如检索的两路召回）画成「并排的一步」；
+// 认不出的（子图、样式、判断里套判断、判断和并行混着……）返回 null，交回 Mermaid 去画。
 const NODE = /^([A-Za-z_][\w-]*)(?:\["([^"]*)"\]|\[([^\]]*)\]|\{"([^"]*)"\}|\{([^}]*)\}|\("([^"]*)"\)|\(([^)]*)\))?/;
 const ARROW = /^\s*(?:--\s*"([^"]*)"\s*-->|--\s+([^">-][^>]*?)\s+-->|-->\s*\|"?([^|"]*)"?\||-->)\s*/;
 
@@ -37,6 +38,8 @@ export function flowSteps(src) {
   if (!g) return null;
   const { nodes, out, order } = g;
   const into = new Set([...out.values()].flat().map(e => e.to));
+  const forks = order.filter(id => !into.has(id)).length > 1 || order.some(id => out.get(id).length > 1);
+  if (forks && !order.some(id => nodes.get(id).dec)) return lanes(g);
   const start = order.find(id => !into.has(id));
   if (!start || order.some(id => !nodes.get(id).dec && out.get(id).length > 1)) return null;
 
@@ -92,5 +95,41 @@ export function flowSteps(src) {
   }
   const last = steps.at(-1);
   if (!last.q && !last.back) last.goal = true;
+  return steps;
+}
+
+// 并行（12-12）：一串只进一条、只出一条的连成一段；按「最长走几段到这」分层，一层一步，几段就并排几列。
+// 相邻两层必须「上一层每段都连到下一层每段」（分叉、汇合、交叉都是这样），不然并排两行会让人以为一列对一列，交回 Mermaid
+function lanes({ nodes, out, order }) {
+  if ([...out.values()].flat().some(e => e.label)) return null; // 并行箭头上的字步骤线写不出来
+  const ins = new Map(order.map(id => [id, []]));
+  for (const [f, es] of out) for (const e of es) ins.get(e.to).push(f);
+  const glued = id => ins.get(id).length === 1 && out.get(ins.get(id)[0]).length === 1;
+  const segs = [];
+  for (const id of order) if (!glued(id)) {
+    const seg = [id];
+    for (let x = id; out.get(x).length === 1 && glued(out.get(x)[0].to);) seg.push(x = out.get(x)[0].to);
+    segs.push(seg);
+  }
+  if (segs.flat().length !== order.length) return null; // 首尾相接的圈
+  const sid = new Map(segs.flatMap((seg, i) => seg.map(id => [id, i])));
+  const next = segs.map(seg => [...new Set(out.get(seg.at(-1)).map(e => sid.get(e.to)))]);
+  const indeg = segs.map(() => 0), layer = segs.map(() => 0);
+  next.flat().forEach(j => indeg[j]++);
+  const q = segs.map((_, i) => i).filter(i => !indeg[i]);
+  let done = 0;
+  while (q.length) {
+    const i = q.shift();
+    done++;
+    for (const j of next[i]) { layer[j] = Math.max(layer[j], layer[i] + 1); if (!--indeg[j]) q.push(j); }
+  }
+  if (done < segs.length) return null; // 有回头的圈
+  const rows = [];
+  segs.forEach((_, i) => (rows[layer[i]] ??= []).push(i));
+  for (let k = 0; k + 1 < rows.length; k++)
+    if (rows[k].some(i => next[i].length !== rows[k + 1].length || next[i].some(j => layer[j] !== k + 1))) return null;
+  const steps = rows.flatMap(r => r.length === 1 ? segs[r[0]].map(id => ({ text: nodes.get(id).text, q: false }))
+    : [{ text: '', q: false, par: r.map(i => segs[i].map(id => nodes.get(id).text)) }]);
+  if (!steps.at(-1).par) steps.at(-1).goal = true;
   return steps;
 }

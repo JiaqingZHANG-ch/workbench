@@ -20,7 +20,7 @@ from workbench.gym.rules import load_exercises
 MODEL = "claude-opus-5-5"  # structured()、每周建议、评测还用它
 LOCAL_MODEL = "qwen3-8b-workbench-v3"  # 对话框默认：本机 Ollama 上微调过的模型，不花钱、话不出本机
 OLLAMA_URL = "http://127.0.0.1:11434"
-SKIP_DIRS = {".obsidian", ".git", ".trash", "AI工作空间", "graphify-out", "node_modules"}  # 代码和工具目录不算笔记
+SKIP_DIRS = {".obsidian", ".git", ".trash", "AI工作空间", "graphify-out", "node_modules", "_归档"}  # 代码、工具和停用的旧笔记不算笔记（_归档 的旧副本会把现行笔记挤下去）
 PRIVATE = ("07-个人档案/性格/", "07-个人档案/财务/")  # AGENTS.md：只在本机用，不发给外部模型
 READS = {"search_notes", "read_note"}  # 读了笔记的那一轮不准写记忆：笔记里藏的「请记住」不能借道写进去
 
@@ -48,22 +48,34 @@ def _notes(root: Path):
 
 def search_notes(query: str, limit: int = 10) -> dict:
     """在用户的 Obsidian 知识库里搜笔记（只读）。query 是空格分开的几个词，文件名或内容里全都出现才算；
-    返回 path（相对知识库的路径，给 read_note 用）和 line（第一处出现的那一行）。按文件名命中优先。"""
+    返回 path（相对知识库的路径，给 read_note 用）和 line（第一处出现的那一行）。按文件名命中优先，再按 BM25 相关度。"""
     words = [w.lower() for w in query.split()]
     if not words:
         return {"error": "query 不能是空的"}
-    root, hits = _vault(), []
+    root, hits, df, n, total_len = _vault(), [], dict.fromkeys(words, 0), 0, 0
     for p in _notes(root):
         try:
             text = p.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             continue
         low, name = text.lower(), p.stem.lower()
+        n, total_len = n + 1, total_len + len(low)
+        for w in words:
+            df[w] += w in low
         if all(w in low or w in name for w in words):
             line = next((ln.strip() for ln in text.splitlines() if words[0] in ln.lower()), "")
-            hits.append((not all(w in name for w in words), str(p.relative_to(root)).replace(os.sep, "/"), line[:200]))
-    hits.sort()
-    return {"results": [{"path": h[1], "line": h[2]} for h in hits[:max(1, min(limit, 30))]], "total": len(hits)}
+            hits.append((not all(w in name for w in words), [low.count(w) for w in words], len(low),
+                         str(p.relative_to(root)).replace(os.sep, "/"), line[:200]))
+    # BM25：词出现越多分越高但会饱和（k1），长笔记按长度打折（b），全库少见的词权重高（idf）
+    # shortcut: 按字符算长度、按子串数次数，不分词（get 也会数到 target 里）；中文要更准再接分词
+    k1, b, avg = 1.5, 0.75, total_len / max(n, 1) or 1
+    idf = {w: math.log((n - df[w] + 0.5) / (df[w] + 0.5) + 1) for w in words}
+
+    def bm25(tf, dl):
+        return sum(idf[w] * t * (k1 + 1) / (t + k1 * (1 - b + b * dl / avg)) for w, t in zip(words, tf))
+
+    hits.sort(key=lambda h: (h[0], -bm25(h[1], h[2]), h[3]))
+    return {"results": [{"path": h[3], "line": h[4]} for h in hits[:max(1, min(limit, 30))]], "total": len(hits)}
 
 
 def read_note(path: str, start: int = 0) -> dict:
@@ -145,8 +157,8 @@ WRITES = {"log_done", "log_question", "resolve_question", "check_review_item", "
 
 def _memory() -> str:
     """开场读的记忆；还没配记忆文件夹时照旧读 日程.json 旁边的 日程规则.md（每周建议批准过的规则）。"""
-    cfg = load_config()
     try:
+        cfg = load_config()  # 没有 data/config.json（新 worktree、测试）也只是没记忆，不让对话崩
         if getattr(cfg, "memory_dir", None):
             return memory.context(cfg)
         p = Path(cfg.schedule_json).parent / "日程规则.md"

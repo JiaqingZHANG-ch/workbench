@@ -1,5 +1,8 @@
+import dataclasses
 import json
+import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,14 +27,35 @@ class Config:
 
 
 def load_config(path: Path = Path("data/config.json")) -> Config:
-    raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return from_raw(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+
+
+def unknown_key(k) -> str:
+    """「不认识的键 xxx」：只照写像键名的（字母开头，A-Z a-z 0-9 _，最多 40 个字符），贴错位置的账号、路径、纯数字不往外带。"""
+    if isinstance(k, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", k):
+        return f"不认识的键 {k[:40]}"
+    return "一个名字不像键名的键"
+
+
+def from_raw(raw: dict) -> Config:
+    """config.json 解析后的字典 → Config（会改动传进来的字典）。"""
     raw.setdefault("map_html", "")  # 训练地图已归档：没配就是 Path("")，lessons 用 is_file() 判断，得 False
     for k in ("schedule_json", "planner_out_dir", "map_html", "courses_dir", "db_path"):
         raw[k] = Path(raw[k])
     for k in ("map_progress_json", "gcal_dir", "memory_dir", "vault_dir", "practice_dir"):
         if raw.get(k):
             raw[k] = Path(raw[k])
-    return Config(**raw)
+    # 多一个拼错的键不能让每个请求都 500：忽略，每个键只警告一次（启动时 health.log_startup 写进 autostart.log）
+    known = {f.name for f in dataclasses.fields(Config)}
+    for k in sorted(raw.keys() - known - _warned):
+        _warned.add(k)
+        if not k.startswith("_"):
+            log.warning("config.json 里有%s，已忽略", unknown_key(k))
+    return Config(**{k: v for k, v in raw.items() if k in known})
+
+
+log = logging.getLogger(__name__)
+_warned: set[str] = set()
 
 
 ENV_FILE = Path(__file__).resolve().parents[2] / "data" / ".env"

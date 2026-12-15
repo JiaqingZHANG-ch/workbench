@@ -2,7 +2,7 @@
 
 export const EN = {
   // 12-01 审核：法语入口、自评按钮
-  "法语": "French", "这轮再来": "Again this round", 
+  "法语": "French", "量化": "Quant", "这轮再来": "Again this round", 
   // 12-01 审核：主页手机清单、法语卡、单数
   "全部": "All", "后面没有要做的了": "Nothing left after this", "法语每日练习": "Daily French", "张卡片要练": "cards to do", "还没开口说法语": "No French spoken yet", "先填做了几次": "Enter the reps first", "今天说了 1 个法语词": "1 French word spoken today", "今天说了 1 个词": "1 word spoken today", 
   // 12-01 审核：训练页
@@ -166,6 +166,7 @@ export const EN = {
   '热身': 'Warm-up', '看示范': 'Watch the demo', '本周练完了': 'Week done', '还想练？': 'Want more?', '选一天，就今天练': 'pick a day, do it today',
   '每块肌肉每周几组': 'Sets per muscle per week', '近 4 周平均': '4-week average', '要补练': 'to pick up again',
   '每肌群组数': 'Sets/muscle', '补记': 'Log after', // 11-29 night: gym page one-screen
+  '状态好': 'Felt good', '一般': 'OK', '累': 'Tired', '用力程度': 'Effort', '一句话，可不填': 'A note, optional', '上次练得怎么样': 'How did the session go', '没记上，请稍后再试': 'Not saved, try again later', '状态差 → 每项少一组': 'Not recovered → one set less each', '上次练完说累，今天每项少做一组，重量不加': 'Tired after last session: one set less per exercise today, no weight increase', // 12-12 post-workout feedback
   '调整这个动作': 'Adjust this exercise', '第一次：先试出重量': 'First time: find the weight first', '原计划：': 'Planned:', '← 调整': '← Adjust',
   '现在 1 组': '1 set now', '记录这次训练': 'Log this session', '已做的 1 组照样记': 'The set done stays logged',
   // 11-29 减脂目标
@@ -202,6 +203,7 @@ export const EN_TPL = {
   "还剩 {} 组，确定结束？": "{} sets left, finish anyway?", "上次做了 {}": "Last time: {}", 
   '喝了一瓶 · {} L': 'One bottle · {} L', // 11-30 健身页喝水
   '睡眠 {} → 每项少一组': 'Sleep {} → one set less each', '今天改练第 {} 天': 'Today: day {}', // 11-29 审查
+  '今天练的 J{} 感觉怎么样？': "How did today's J{} go?", '昨天练的 J{} 感觉怎么样？': "How did yesterday's J{} go?", '静息心率 {}，比前 7 天平均高 {}，今天每项少做一组，重量不加': 'Resting HR {}, {} above the 7-day average: one set less per exercise today, no weight increase', '上次练完用力程度 {}/10，今天每项少做一组，重量不加': 'Effort {}/10 last time: one set less per exercise today, no weight increase', // 12-12 readiness
   // 11-29 减脂目标
   '本周 {} kcal：近 4 周每周掉 {} kg，比计划慢': 'This week {} kcal: losing {} kg a week over 4 weeks, slower than planned', '本周 {} kcal：近 4 周每周掉 {} kg，掉得太快，容易掉肌肉': 'This week {} kcal: losing {} kg a week over 4 weeks, too fast, risk of losing muscle', '按 Apple Watch 近 7 天活动（只有 {} 天有数据）估每天消耗': 'Daily burn estimated from Apple Watch activity over the last 7 days (only {} days of data)', '累计调整 {} kcal': 'Total adjustment {} kcal', '昨晚只睡了 {} 小时 {} 分，今天每项少做一组，重量不加': 'Only {} h {} min of sleep last night: one set less per exercise today, no weight increase', '体重：称了 {} 次，最近 {} kg': 'Weight: {} weigh-ins, latest {} kg', '近 4 周每周掉 {} kg · 计划 {} kg': 'Losing {} kg a week over 4 weeks · plan {} kg', '计划每周掉 {} kg': 'Plan: {} kg less per week', '计划 {} kg': 'Plan {} kg', '上次 {}': 'Last weigh-in {}', '目标 {}': 'Goal {}',
   '语音出错了（{}），再点一次话筒试试': 'Voice error ({}), tap the mic again',

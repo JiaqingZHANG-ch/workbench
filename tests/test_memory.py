@@ -380,3 +380,35 @@ def test_state_keeps_unseen_and_last_200_seen(tmp_path):
     got = json.loads(read(cfg, "_状态.json"))["changes"]
     assert len(got) == 202 and [c["id"] for c in got] == sorted(c["id"] for c in got)
     assert {2, 5000} <= {c["id"] for c in got if not c["seen"]} and got[-1]["id"] == 5000
+
+
+def test_text_with_own_suffix_gets_one_suffix(tmp_path):
+    # 12-12 指令审计：整理时把带「（日期，来源）」的整行原样传进来，写出来就有两个后缀
+    cfg = cfg_for(tmp_path)
+    write(cfg, "我的规则.md", RULES)
+    out = memory.remember(cfg, "规则", "练腿那天多喝水（2026-11-20，Claude Code）", section="健身", today=D)
+    assert out["new"] == "练腿那天多喝水"
+    body = live(cfg, "我的规则.md")
+    assert "- 练腿那天多喝水（2026-11-24，对话）\n" in body.replace("\r\n", "\n")
+    assert body.count("练腿那天多喝水") == 1
+
+
+def test_only_writer_suffixes_are_stripped(tmp_path):
+    # 用户原话本身以「（日期，别的字）」结尾时不能剥；整行带两层写入后缀时两层都剥
+    cfg = cfg_for(tmp_path)
+    write(cfg, "我的规则.md", RULES)
+    out = memory.remember(cfg, "规则", "CC3 考试（2027-01-08，示例课）", section="健身", today=D)
+    assert out["new"] == "CC3 考试（2027-01-08，示例课）"
+    out = memory.remember(cfg, "规则", "睡前不看手机（2026-11-20，对话）（2026-11-21，Claude Code）", section="健身", today=D)
+    assert out["new"] == "睡前不看手机"
+    out = memory.remember(cfg, "规则", f"早上不排健身（{D.isoformat()}，用户说早上排健身很烦）", section="健身", today=D)
+    assert out["new"] == "早上不排健身"
+
+
+def test_dash_prefix_and_multiline_before_cleanup(tmp_path):
+    cfg = cfg_for(tmp_path)
+    write(cfg, "我的规则.md", RULES)
+    assert memory.remember(cfg, "规则", "- 晚饭后散步", section="健身", today=D)["new"] == "晚饭后散步"
+    # 多行要在剥后缀之前就拒绝，不能被剥成合法的一行
+    assert memory.remember(cfg, "规则", f"第一行\n（{D.isoformat()}，对话）", section="健身", today=D) == {"error": "一条只能写一行"}
+    assert memory.remember(cfg, "规则", "- \n第一行", section="健身", today=D) == {"error": "一条只能写一行"}

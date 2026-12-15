@@ -124,7 +124,7 @@ export async function render(root, alive, q) {
   const box = el('div', null, { className: 'ls kc' + (id ? '' : ' fit') });
   if (id || lv) box.dataset.noI18n = '';  // 课和级的正文是学习内容，不翻；路线图那页的界面字照常翻（11-28 体检）
   root.append(box);
-  return id ? one(box, alive, id) : lv ? level(box, alive, +lv) : roadmap(box, alive);
+  return id ? one(box, alive, id, q.get('ex')) : lv ? level(box, alive, +lv) : roadmap(box, alive);
 }
 
 const bar = (done, all) => {
@@ -305,7 +305,7 @@ async function level(box, alive, n) {
   reveal(list, list.querySelector('.kc-item:not(.passed)'));
 }
 
-async function one(box, alive, id) {
+async function one(box, alive, id, ex) {
   let l;
   try {
     const r = await fetch('/api/code/' + encodeURIComponent(id));
@@ -356,7 +356,7 @@ async function one(box, alive, id) {
   const labs = sec(n('动手实验'));
   labs.append(el('p', '三个实验由易到难：先改一处，再补半句，最后从空白写。点「打开」在电脑上改文件，保存后点「检查」。没过的话，老师会先问你一个问题，第二次指到哪一行，第三次给半截写法。', { className: 'ls-muted' }));
   if (!l.exps.length) labs.append(el('p', '这课的实验还在准备。', { className: 'ls-muted' }));
-  const first = l.exps.find(x => !x.done || x.redo);
+  const first = l.exps.find(x => x.id === ex) || l.exps.find(x => !x.done || x.redo);
   const onGreen = () => progress({}).then(st => {
     if (st === 'passed' && !labs.querySelector('.kc-passed')) labs.append(el('p', '这一课过关了，已记进学习记录。', { className: 'ls-ok kc-passed' }));
   }).catch(() => {});
@@ -366,7 +366,7 @@ async function one(box, alive, id) {
   labs.append(go);
   secs.push(labs);
   col.classList.add('kc-one');
-  const pg = pager(secs, l.status === 'new' ? 0 : secs.length - 1, l.status === 'passed'); // 先猜后看做过了，回来多半是做实验
+  const pg = pager(secs, l.status === 'new' && !ex ? 0 : secs.length - 1, l.status === 'passed'); // 先猜后看做过了、或从回测卡点「去重写」来的，直接到实验
   head.append(pg.bar);
   col.append(pg.stage, pg.foot);
   box.replaceChildren(page(col, pg.side));

@@ -21,6 +21,7 @@ const ICONS = {
   pie: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   fr: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',
+  quant: '<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>',
   x: '<path d="M7 7l10 10M17 7L7 17"/>',
   ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/>',

@@ -1,0 +1,15 @@
+{
+  "_说明": "复制到 data/quant-live.json（data/ 被 git 忽略）再填真值。这里全是假数据：路径、账号、起点、Magic 都是示例。没配这个文件，量化页和首页小卡都不显示。",
+  "python": "C:/path/to/mt5-project/.venv/Scripts/python.exe",
+  "interval_s": 45,
+  "strategies": [
+    {"id": "grid_a", "name": "示例策略 A", "short": "A", "sub": "一句话说明", "exe": "C:/path/to/instances/inst_a/terminal64.exe",
+     "login": 1000001, "ea": "ExampleEA_A", "magics": [111101, 111102], "start_balance": 10000.0, "start_time": "2026-01-02 08:00", "history_from": "2026-01-01",
+     "server_utc_offset_h": 2, "lot_base": 10000, "ea_log_max_min": 60},
+    {"id": "trend_b", "name": "示例策略 B（有本金线）", "short": "B", "sub": "每天日结的 EA", "exe": "C:/path/to/instances/inst_b/terminal64.exe",
+     "login": 1000002, "ea": "ExampleEA_B", "magics": [222201], "start_balance": 10000.0, "start_time": "2026-01-02",
+     "floor": 8500.0, "ea_log_max_min": 1560, "ea_deal_max_h": 48},
+    {"id": "real_c", "name": "示例真钱账户（参考）", "short": "C", "sub": "只读，倍数 = 1 + 累计交易盈亏 ÷ 本金", "kind": "real", "capital": 15000.0,
+     "exe": "C:/path/to/instances/inst_c/terminal64.exe", "cum_from": "2026-01-02", "server_utc_offset_h": 2}
+  ]
+}

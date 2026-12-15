@@ -50,6 +50,11 @@ uv run python -m workbench                # http://127.0.0.1:8790
 uv run pytest
 ```
 
+## Checks
+
+After changing a page, run `node tools/check_one_screen.mjs` (every page must fit one screen on desktop and phone).
+After a big change, run `powershell -File tools/review.ps1 -Url http://127.0.0.1:<port>`: Bandit, Semgrep, pip-audit, gitleaks and axe accessibility (`tools/a11y_check.mjs`). It reports counts and locations only, and tells you how to install any missing tool. Record reviewed false positives with `# nosec Bxxx -- reason`, `.gitleaksignore`, or `KNOWN` in the a11y script.
+
 ## License
 
 MIT

@@ -701,6 +701,31 @@ export async function render(root, alive) {
     courseW.body.firstChild.append(...rows);
   }
 
+  // ===== 量化小卡：配好了才出现；接口不在（旧服务）、没配、断网都整张不显示，也不挂全站「同步失败」 =====
+  const qBox = el('div', null, { className: 'dw dw-q' }), qH = el('span', null, { className: 'dw-h' });
+  const qKey = el('b', null, { className: 'dw-k' }), qMeta = el('span', null, { className: 'dw-m q-on' });
+  const qT = el('span', null, { className: 'dw-t' }); qT.append(el('span', '量化', { className: 'lg' }), el('span', '量化', { className: 'sm' }));
+  qH.append(ico('quant'), qT, qKey, qMeta);
+  const qBody = el('span', null, { className: 'dw-b' }); qBody.dataset.noI18n = '';
+  qBox.style.setProperty('--c', 'var(--m-quant)');
+  qBox.append(qH, qBody);
+  qBox.onclick = () => { location.hash = '#/quant'; };
+  const qGet = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  function drawQuant(q) {
+    const cs = (q && q.cards) || [];
+    if (!cs.length) return false;
+    const on = cs.filter(c => c.status === 'ok').length, sims = cs.filter(c => c.kind !== 'real' && c.metrics);
+    qMeta.replaceChildren(el('i', null, { className: 'q-dot' + (on ? '' : ' off') }), on === cs.length ? '实时' : `${on}/${cs.length} 在线`);
+    qKey.textContent = `${cs.length} 个在跑`;
+    const pills = el('span', null, { className: 'q-pills' });
+    for (const c of sims) {
+      const d = c.metrics.multiple - 1;
+      pills.append(el('span', `${c.short} ${d >= 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(2)}%`, { className: 'q-pill' }));
+    }
+    qBody.replaceChildren(pills);
+    return true;
+  }
+
   // ===== 拼起来：DOM 顺序 = 读的顺序；位置写在 style.css 的 .dash grid-template-areas 里 =====
   const home = el('div', null, { className: 'dash' });
   home.append(hd, aiP.box, dayP.box, gymW.box, waterB, frW.box, courseW.box, newsW.box, ghW.box);
@@ -731,6 +756,11 @@ export async function render(root, alive) {
     drawFrench();
   });
 
+  qGet('/api/quant').then(q => {
+    if (!alive() || !q || !q.configured || !drawQuant(q)) return;
+    home.classList.add('has-q'); home.insertBefore(qBox, newsW.box);
+    every(async () => { const n = await qGet('/api/quant'); if (alive() && n && n.configured) drawQuant(n); }, 15000); // 接口只返回后台缓存，不连 MT5
+  });
   every(tick, 1000);
   every(drawPlan, 60000); // 过了点的变成过去、下一件的倒计时按分钟走
   live(['map'], async () => { const r = await load('/api/route'); if (alive()) drawAI(r); });

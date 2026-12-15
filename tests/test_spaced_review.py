@@ -71,3 +71,16 @@ def test_passed_lesson_without_mistakes_enters_feynman_review(tmp_path):
     assert "为什么大模型会一本正经胡说" in card["q"]
     assert "参数有损压缩" in card["explain"]
 
+
+
+def test_peeked_lab_card_links_to_that_lab_and_its_files(tmp_path):
+    """回测卡说「去空白重写」，就得给出直达那个实验的链接和要改的文件（12-12）"""
+    lab = tmp_path / "练习场" / "py02-3"
+    lab.mkdir(parents=True)
+    (lab / "任务.md").write_text("# 从空白写一个函数\n课：py02\n难度：3\n1. 写出来\n", encoding="utf-8")
+    (lab / "main.py").write_text("", encoding="utf-8")
+    (lab / "test_check.py").write_text("", encoding="utf-8")
+    (tmp_path / "practice-peek.json").write_text('{"py02-3": "2026-11-28"}', encoding="utf-8")
+    cfg = Config(tmp_path / "s.json", tmp_path / "out", tmp_path / "m.html", tmp_path / "c", tmp_path / "w.db", "V", map_progress_json=tmp_path / "04-AI学习" / "p.json", practice_dir=tmp_path / "练习场")
+    [c] = [x for x in spaced_review.due_queue(cfg, limit=6, today=date(2026, 12, 2))["cards"] if x["mode"] == "lab"]
+    assert c["href"] == "#/code?id=py02&ex=py02-3" and c["lab"] == "py02-3" and c["files"] == ["main.py"]

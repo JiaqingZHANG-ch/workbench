@@ -400,29 +400,51 @@ a:is(.ls-step,.ls-loop-step){text-decoration:none}
 .kc-redo a:before{content:"";flex:none;width:6px;height:6px;margin:7px 8px 0 0;border-radius:50%;background:var(--warn)}
 @media (hover:hover){.kc-redo a:hover{background:var(--well);color:var(--ink)}}
 
-/* 流程图（flowsteps.js 读懂的）：编号步骤线，和右栏「本课流程」一个画法；菱形是判断，绿勾是终点 */
-:is(.ls-flow,.nt-flow).fl-on{padding:18px 20px;text-align:left}
-.fl{list-style:none;margin:0;padding:0}
+/* 流程图（flowsteps.js 读懂的）：一步一张白卡、卡间箭头；并排几路一排卡，上下画分叉/汇合线；菱形是判断，紫卡是终点 */
+:is(.ls-flow,.nt-flow).fl-on{padding:18px;text-align:left}
+/* 课文区的 .ls-sec ol 是 grid 带 gap 和左缩进，优先级比 .fl 高，得压过它，不然两排之间多出空隙、分叉线和汇合线错开 */
+:is(.ls-flow,.nt-flow) .fl{display:block;--g:30px;--ln:color-mix(in srgb,var(--ink) 24%,transparent);--card:0 0 0 1px var(--line),0 2px 6px -2px rgba(20,16,40,.08);list-style:none;margin:0;padding:0}
 .fl li{margin:0}
-.fl>.fl-s{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:12px;padding-bottom:18px}
-.fl>.fl-s:last-child{padding-bottom:0}
-.fl>.fl-s:not(:last-child):after{content:"";position:absolute;left:12px;top:13px;bottom:-13px;width:2px;border-radius:1px;background:color-mix(in srgb,var(--ink) 10%,transparent)}
-.fl>.fl-s>i{position:relative;z-index:1;isolation:isolate;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2);font:700 12px/1 var(--num);font-style:normal;font-variant-numeric:tabular-nums}
-.fl>.fl-s>p{margin:2px 0 0;font:500 15px/1.5 var(--font);color:var(--ink);text-wrap:pretty}
-.fl>.fl-s.q>i{background:none;box-shadow:none;color:#5B33C6}
-.fl>.fl-s.q>i:before{content:"";position:absolute;inset:4px;z-index:-1;border-radius:4px;transform:rotate(45deg);background:color-mix(in srgb,var(--m-ai) 16%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--m-ai) 30%,transparent)}
-.fl>.fl-s.q>p{font-weight:700}
-.fl>.fl-s.goal>i{background:var(--success);box-shadow:none;color:transparent}
-.fl>.fl-s.goal>i:after{content:"";position:absolute;width:9px;height:5px;margin-top:-2px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg)}
-.fl>.fl-s.goal>p{font-weight:700}
+.fl>.fl-s{position:relative;display:block} /* style.css 有全局 .goal{display:flex} */
+.fl>.fl-s+.fl-s{padding-top:var(--g)}
+.fl>.fl-s+.fl-s:before{content:"";position:absolute;left:50%;top:0;width:1.5px;height:var(--g);margin-left:-.75px;background:var(--ln)}
+.fl>.fl-s+.fl-s:not(.par):after{content:"";position:absolute;left:50%;top:calc(var(--g) - 7px);margin-left:-4.5px;border:solid transparent;border-width:7px 4.5px 0;border-top-color:var(--ln)}
+.fl>.fl-s+.fl-s.par:before{height:calc(var(--g) / 2)}
+.fl>.fl-s.par+.fl-s:before{top:calc(var(--g) / 2);height:calc(var(--g) / 2)}
+.fl>.fl-s.par+.fl-s.par:before{display:none}
+.fl .fl-c{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;column-gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--card)}
+.fl .fl-c>i{position:relative;display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:color-mix(in srgb,var(--m-ai) 12%,var(--surface));color:#5B33C6;font:700 12px/1 var(--num);font-style:normal;font-variant-numeric:tabular-nums}
+.fl .fl-c>p{margin:1px 0 0;font:500 15px/1.5 var(--font);color:var(--ink);text-wrap:pretty}
+.fl.lanes .fl-c{grid-template-columns:minmax(0,1fr)}
+.fl.lanes .fl-c>i{display:none}
+.fl.lanes .fl-c>p{margin:0;text-align:center}
+.fl>.fl-s.q .fl-c>i{z-index:0;background:none}
+.fl>.fl-s.q .fl-c>i:before{content:"";position:absolute;inset:3px;z-index:-1;border-radius:4px;transform:rotate(45deg);background:color-mix(in srgb,var(--m-ai) 16%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--m-ai) 30%,transparent)}
+.fl>.fl-s.q .fl-c>p{font-weight:700}
+.fl>.fl-s.goal .fl-c{background:#6D3FD9;box-shadow:0 8px 18px -8px rgba(109,63,217,.6)}
+.fl>.fl-s.goal .fl-c>p{color:#fff;font-weight:700}
+.fl>.fl-s.goal .fl-c>i{background:rgba(255,255,255,.2);color:transparent}
+.fl>.fl-s.goal .fl-c>i:after{content:"";position:absolute;width:9px;height:5px;margin-top:-2px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg)}
 .fl .fl-br{grid-column:2;display:grid;gap:6px;list-style:none;margin:10px 0 0;padding:0}
-.fl .fl-br li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:9px 12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1px var(--line);font:400 14px/1.5 var(--font);color:var(--ink2)}
+.fl .fl-br li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:8px 11px;border-radius:10px;background:var(--well);font:400 14px/1.5 var(--font);color:var(--ink2)}
 .fl .fl-br li.main>span{flex:none}
-.fl .fl-br li.main{padding:2px 12px;background:none;box-shadow:none;color:var(--ink3)}
+.fl .fl-br li.main{padding:2px 11px;background:none;color:var(--ink3)}
 .fl .fl-br b{flex:none;padding:0 8px;border-radius:999px;background:color-mix(in srgb,var(--m-ai) 11%,transparent);color:#5B33C6;font:600 12.5px/1.7 var(--font)}
 .fl .fl-br li>span{flex:1 1 10em;min-width:0}
-.fl>.fl-s em{font:500 12.5px/1.7 var(--font);font-style:normal;color:var(--ink3);white-space:nowrap}
-.fl>.fl-s>em{grid-column:2;margin-top:4px}
+.fl .fl-c em{font:500 12.5px/1.7 var(--font);font-style:normal;color:var(--ink3);white-space:nowrap}
+.fl .fl-c>em{grid-column:2;margin-top:4px}
+/* 并排：一排 n 张卡（不折行，折了分叉线就对不上）；上方横线连到每张卡中线再箭头进卡，下方每张卡落到一条横线再汇合 */
+.fl .fl-par{--gap:8px;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:var(--gap);list-style:none;margin:0;padding:0}
+.fl .fl-par>li{position:relative;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:12px 10px;border-radius:14px;background:var(--surface);box-shadow:var(--card);text-align:center;--hx:0;--hw:100%}
+.fl .fl-par>li:first-child{--hx:100%;--hw:50%}
+.fl .fl-par>li:last-child{--hx:0;--hw:50%}
+.fl .fl-par p{position:relative;margin:0;font:500 15px/1.45 var(--font);color:var(--ink);text-wrap:pretty}
+.fl .fl-par.many>li{padding-inline:6px}
+.fl .fl-par.many p{font-size:13.5px}
+.fl .fl-par p+p:before{content:"";position:absolute;left:50%;top:-12px;width:1.5px;height:10px;margin-left:-.75px;background:var(--ln)} /* 同一路里的下一站 */
+.fl>.fl-s+.fl-s.par .fl-par>li:before,.fl>.fl-s.par:not(:last-child) .fl-par>li:after{content:"";position:absolute;left:calc(var(--gap) / -2);right:calc(var(--gap) / -2);height:calc(var(--g) / 2)}
+.fl>.fl-s+.fl-s.par .fl-par>li:before{bottom:100%;background:conic-gradient(from -32deg at 50% 100%,var(--ln) 64deg,transparent 0) 50% 100%/9px 7px no-repeat,linear-gradient(var(--ln),var(--ln)) 50% 0/1.5px 100% no-repeat,linear-gradient(var(--ln),var(--ln)) var(--hx) 0/var(--hw) 1.5px no-repeat}
+.fl>.fl-s.par:not(:last-child) .fl-par>li:after{top:100%;background:linear-gradient(var(--ln),var(--ln)) 50% 0/1.5px 100% no-repeat,linear-gradient(var(--ln),var(--ln)) var(--hx) 100%/var(--hw) 1.5px no-repeat}
 /* 交回 Mermaid 画的：节点圆角、判断淡紫 */
 :is(.ls-flow,.nt-flow) svg .node rect{rx:10px;ry:10px}
 :is(.ls-flow,.nt-flow) svg .node polygon{fill:#F1ECFE;stroke:#D9CCFA}

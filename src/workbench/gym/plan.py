@@ -1,8 +1,9 @@
 """把规则、记录、日程接起来：算出"下次训练"。练哪天跟着日程（五分化，split.json），数字只来自 rules / progress。"""
+import json
 import re
 import math
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from workbench.config import Config
 from workbench.gym import body, store
@@ -105,8 +106,9 @@ def _warmup(split: dict, pairs: list[dict]) -> list[dict]:
             for w in split["warmup"]]
 
 
-def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
-    """kind（d1–d5）：用户在训练页点了「换一天练」，这次练那一天，不照日程轮。"""
+def next_session(cfg: Config, db, today: date, kind: str | None = None, force_deload: bool = False) -> dict:
+    """kind（d1–d5）：用户在训练页点了「换一天练」，这次练那一天，不照日程轮。
+    force_deload：教练旋钮 deload_now（gym/coach.py），只能打开减量周，关不掉引擎判的。"""
     ex, demos, split = load_exercises(), load_demos(), load_split()
     monday = _monday(today)
     sunday = monday + timedelta(days=6)
@@ -130,7 +132,8 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
     base = {"day": None, "kind": None, "title": None, "about": "", "deload": False, "warmup": [], "pairs": [],
             "stopped_muscles": [], "minutes": 0, "week": {"n": n, "done": len(done), "days": strip},
             "open": None, "rotation": {"last_done": last_done, "next": nxt},  # 清晨排程照 rotation.next 排练哪天
-            "days": [{"kind": f"d{x['n']}", "name": x["name"]} for x in split["days"]]}  # 「换一天练」的选项
+            "days": [{"kind": f"d{x['n']}", "name": x["name"]} for x in split["days"]],  # 「换一天练」的选项
+            "feedback_due": store.feedback_due(db, today)}  # 12-12 刚练完还没填 10 秒反馈
     if kind and not future:  # 日程这周没排了，但用户选了练哪天：就今天练
         future = [(today, "")]
     if not future:
@@ -145,6 +148,7 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
         # 上周刚是减量周也不连着再减（否则 D5 的旧失败记录会让减量周无限续下去）
         if n_last > 0 and not all(s[2] for s in sess_last):
             deload = deload_next_week(_weeks_trained(db, monday), _d5_count(db, ex, monday), n_last)
+    deload = deload or force_deload
 
     if open_ and future[0][0] == today:  # 没练完：还是这一天，「换一天练」也不换（页面那边也锁着）
         kind = open_[1]
@@ -178,26 +182,83 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None) -> dict:
     out = {**base, "minutes": 0, "day": future[0][0].isoformat(), "kind": f"d{day['n']}",
            "title": f"第 {day['n']} 天 · {day['name']}", "about": day.get("about", ""), "deload": deload,
            "warmup": _warmup(split, pairs), "pairs": pairs, "stopped_muscles": sorted(avoid)}
-    sleep = _sleep(db, today) if future[0][0] == today else None
-    if sleep is not None and sleep < 360:  # 睡得差：每项少一组，重量不超过上次用的
-        out["tired"] = {"sleep_min": sleep, "reason": f"昨晚只睡了 {sleep // 60} 小时 {sleep % 60} 分，今天每项少做一组，重量不加"}
-        for p in pairs:
-            for x in (p["a"], p["b"]):
-                for y in ([x] + x["alts"]) if x else []:
-                    y["sets"] = max(1, y["sets"] - 1)
-                    last = store.history(db, y["id"], 1, before=today)
-                    if last and y["weight"] is not None and y["weight"] > (cap := max(s.weight for s in last[0])):
-                        y["weight"], y["reason"] = cap, "睡得少：重量不加"  # 原来的理由是「加 x kg」，留着就对不上
-            p["min"] = math.ceil(max(x["sets"] for x in (p["a"], p["b"]) if x) * (PAIR_MIN if p["b"] else SOLO_MIN))
-    out["minutes"] = WARMUP_MIN + sum(p["min"] for p in pairs)
+    rd = _readiness(db, today) if future[0][0] == today else None
+    if rd:  # 睡得差 / 静息心率高 / 上次说累：每项少一组，重量不超过上次用的
+        out["tired"] = rd
+        drop_one_set(out, db, today, "睡得少：重量不加" if "sleep" in rd["why"] else "状态差：重量不加")
+    else:
+        remeasure(out)
     return out
 
 
-def _sleep(db, today: date) -> int | None:
+def drop_one_set(out: dict, db, today: date, why: str) -> None:
+    """每项（连同替代动作）少一组，最少 1 组；重量不超过上次用的。原来的理由是「加 x kg」，换成 why，免得对不上。"""
+    for p in out["pairs"]:
+        for x in (p["a"], p["b"]):
+            for y in ([x] + x["alts"]) if x else []:
+                y["sets"] = max(1, y["sets"] - 1)
+                last = store.history(db, y["id"], 1, before=today)
+                if last and y["weight"] is not None and y["weight"] > (cap := max(s.weight for s in last[0])):
+                    y["weight"], y["reason"] = cap, why
+    remeasure(out)
+
+
+def remeasure(out: dict) -> None:
+    """组数变了以后重算每对和整节的分钟数。"""
+    for p in out["pairs"]:
+        p["min"] = math.ceil(max(x["sets"] for x in (p["a"], p["b"]) if x) * (PAIR_MIN if p["b"] else SOLO_MIN))
+    out["minutes"] = WARMUP_MIN + sum(p["min"] for p in out["pairs"])
+
+
+def _rhr_high(db, day: date) -> tuple[float, float] | None:
+    """静息心率比前 7 天均值高 ≥ 5：(当天, 高出多少)；前 7 天少于 4 天有数据就不判。"""
+    v = body._daily(db, day, "resting_hr")
+    base = [r[0] for r in db.execute("SELECT value FROM health_daily WHERE metric='resting_hr' AND day BETWEEN ? AND ?",
+                                     ((day - timedelta(days=7)).isoformat(), (day - timedelta(days=1)).isoformat()))]
+    if v is None or len(base) < 4:
+        return None
+    diff = v - sum(base) / len(base)
+    return (v, diff) if diff >= 5 else None
+
+
+def _readiness(db, today: date) -> dict | None:
+    """准备度（12-12，三条都是约定阈值）：睡不到 6 小时 / 静息心率高 / 3 天内最近一节反馈「累」或 RPE ≥ 9。
+    连续两天：昨天也被睡眠或心率触发 → rest。昨天不看反馈：同一条反馈会连着两天都算。"""
     try:
-        return body.sleep_minutes(db, today)
+        sleep = body.sleep_minutes(db, today)
+        why, parts = [], []
+        if sleep is not None and sleep < 360:
+            why.append("sleep")
+            parts.append(f"昨晚只睡了 {sleep // 60} 小时 {sleep % 60} 分")
+        if hr := _rhr_high(db, today):
+            why.append("rhr")
+            parts.append(f"静息心率 {hr[0]:.0f}，比前 7 天平均高 {hr[1]:.0f}")
+        fb = store.last_feedback(db, today)
+        if fb and (fb["state"] == "tired" or (fb["rpe"] or 0) >= 9):
+            why.append("feedback")
+            parts.append("上次练完说累" if fb["state"] == "tired" else f"上次练完用力程度 {fb['rpe']}/10")
+        if not why:
+            return None
+        y = today - timedelta(days=1)
+        ys = body.sleep_minutes(db, y)
+        rest = (ys is not None and ys < 360) or _rhr_high(db, y) is not None
     except sqlite3.OperationalError:  # 库里还没有身体数据表：当没数据
         return None
+    reason = "，".join(parts) + "，今天每项少做一组，重量不加" + ("。连续两天状态差，今天建议休息或只做轻松有氧" if rest else "")
+    return {"sleep_min": sleep if "sleep" in why else None, "why": why, "reason": reason, "rest": rest}
+
+
+def snapshot(cfg: Config, db, day: date, kind: str, source: str = "engine") -> None:
+    """当天第一次存这一节之前，把当时的处方存一份（DPO 的「计划 vs 实际」）；已有就不动。"""
+    if db.execute("SELECT 1 FROM plan_log WHERE day=? AND kind=?", (day.isoformat(), kind)).fetchone():
+        return
+    out = next_session(cfg, db, day, kind)
+    snap = {"items": [{k: x[k] for k in ("id", "sets", "rep_low", "rep_high", "weight")}
+                      for p in out["pairs"] for x in (p["a"], p["b"]) if x],
+            "deload": out["deload"], "tired": out.get("tired", {}).get("why", [])}
+    with db:
+        db.execute("INSERT OR IGNORE INTO plan_log VALUES(?,?,?,?,?)", (day.isoformat(), kind, source,
+                   json.dumps(snap, ensure_ascii=False), datetime.now().isoformat(timespec="seconds")))
 
 
 def volume(db, today: date) -> dict[str, float]:

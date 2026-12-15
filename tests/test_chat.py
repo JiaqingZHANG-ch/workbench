@@ -130,11 +130,35 @@ def test_notes_search_and_read(tmp_path, monkeypatch):
     (vault / "笔记" / "PCA 主成分.md").write_text("# PCA\n先中心化再求协方差\n" + "x" * 13000, encoding="utf-8")
     (vault / "AI工作空间").mkdir()
     (vault / "AI工作空间" / "代码说明.md").write_text("PCA 代码", encoding="utf-8")
+    (vault / "_归档" / "笔记").mkdir(parents=True)
+    (vault / "_归档" / "笔记" / "PCA 主成分.md").write_text("PCA 中心化 旧版", encoding="utf-8")
     r = chat.search_notes("pca 中心化")
     assert [x["path"] for x in r["results"]] == ["笔记/PCA 主成分.md"] and r["results"][0]["line"]
     n = chat.read_note("笔记/PCA 主成分.md")
     assert n["more"] and n["text"].startswith("# PCA")
     assert "error" in chat.read_note("../w.db") and "error" in chat.read_note("AI工作空间/代码说明.md")
+
+
+def test_notes_search_ranks_by_word_count(tmp_path, monkeypatch):
+    # 文件名都没命中时，按词在正文里出现的次数排，不按路径字母顺序（pj03-2 评测：py20 曾排第 10）
+    vault = _cfg(tmp_path, monkeypatch)
+    (vault / "a").mkdir()
+    (vault / "a" / "顺带提到.md").write_text("字典 get", encoding="utf-8")
+    (vault / "b").mkdir()
+    (vault / "b" / "讲字典的课.md").write_text("字典 字典 字典 get get", encoding="utf-8")
+    (vault / "c").mkdir()
+    (vault / "c" / "字典 get.md").write_text("字典 get", encoding="utf-8")
+    assert [x["path"] for x in chat.search_notes("字典 get")["results"]] == ["c/字典 get.md", "b/讲字典的课.md", "a/顺带提到.md"]
+
+
+def test_notes_search_long_notes_dont_win_by_length(tmp_path, monkeypatch):
+    # BM25 按长度打折：长日志顺带提两次，排不过专门讲它的短笔记（pj03-2 评测：健身计划曾排第 6）
+    vault = _cfg(tmp_path, monkeypatch)
+    (vault / "a").mkdir()
+    (vault / "a" / "开发日志.md").write_text("卧推 " + "x" * 2000 + " 卧推", encoding="utf-8")
+    (vault / "b").mkdir()
+    (vault / "b" / "健身计划.md").write_text("周一 卧推 4 组", encoding="utf-8")
+    assert [x["path"] for x in chat.search_notes("卧推")["results"]] == ["b/健身计划.md", "a/开发日志.md"]
 
 
 def test_private_folders_are_never_searched_or_read(tmp_path, monkeypatch):
@@ -325,6 +349,7 @@ def test_blocked_remember_still_listed_in_calls(tmp_path, monkeypatch):
 def test_chat_api_hides_calls(monkeypatch):
     monkeypatch.setattr(chat, "reply", lambda msgs: {"reply": "好", "actions": [], "calls": [{"tool": "read_note"}], "usage": {}, "models": []})
     monkeypatch.setattr(api.memory, "save_turn", lambda *a, **k: None)
+    monkeypatch.setattr(api, "load_config", lambda: None)  # save_turn 的参数先求值：不替换就去读本机 data/config.json
     r = TestClient(api.app).post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert set(r.json()) == {"reply", "actions"}
 

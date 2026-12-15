@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -19,7 +20,7 @@ from pydantic import BaseModel, Field
 
 import threading
 
-from workbench import chat, events, french, french_daily, freereps,i18n_content, judgment, layout, log, map_sync, mcp_server, memory, notes, practice, progress, remind, vault_log, weekly
+from workbench import backup, chat, events, french, french_daily, freereps, health, i18n_content, judgment, layout, log, map_sync, mcp_server, memory, notes, practice, progress, quant, remind, vault_log, weekly
 from workbench.config import load_config
 from workbench.gym import body, plan, store
 from workbench.gym.rules import MUSCLES, load_exercises
@@ -40,15 +41,23 @@ def _warm_route():
 @asynccontextmanager
 async def lifespan(app):
     events.release_on_exit()
+    health.log_startup()  # 配置问题写进 data/autostart.log，不再悄悄走样
+    try:
+        quant.start()  # 配了 data/quant-live.json 才起后台刷新线程
+    except Exception:  # noqa: BLE001 -- 量化配置再怎么坏也不能让整个工作台起不来
+        logging.getLogger(__name__).exception("量化后台没起来")
     task = asyncio.create_task(events.watch(load_config))
     nag = asyncio.create_task(remind.loop(load_config))  # 到点经 Bark 推提醒；没设 BARK_KEY 就空转
+    bak = asyncio.create_task(backup.loop(load_config))  # 每天备一份 data/ 到 C 盘
     init = asyncio.create_task(asyncio.to_thread(_mirror))  # 启动时重写一次编码课副本和技能清单底账，不卡启动
     warm = asyncio.create_task(asyncio.to_thread(_warm_route))
     yield
+    quant.stop()
     warm.cancel()
     init.cancel()
     task.cancel()
     nag.cancel()
+    bak.cancel()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -92,6 +101,12 @@ async def api_events():
         finally:  # 浏览器断开时 Starlette 会取消这里
             events.unsubscribe(q)
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/health")
+async def api_health():
+    """自启脚本和看门狗用：真去查一下库、日程和配置。卡死时这里根本回不来，脚本等 5 秒就重启。"""
+    return await health.report()
 
 
 @app.get("/api/version")
@@ -364,6 +379,13 @@ def api_weekly_refresh():
     cfg = load_config()
     weekly.start(cfg)
     return weekly.state(cfg)
+
+
+@app.get("/api/quant")
+def api_quant(range: str = "all"):  # noqa: A002 -- 查询参数就叫 range
+    """量化页：5 个在跑的 MT5 账户（只读）。直接返回后台线程缓存的结果，不在请求里连 MT5；没配 data/quant-live.json 返回 configured=false。
+    range = today / 7d / all：曲线和增长率按这个时间范围裁，别的值当 all。"""
+    return quant.snapshot(range)
 
 
 @app.get("/api/home/layout")
@@ -882,6 +904,11 @@ def api_gym_log(b: LogBody):
     if any(i not in known for i in [*b.skipped, *(x for w in b.swaps for x in (w.planned, w.actual))]):
         raise HTTPException(400, "换掉或跳过的动作不认得")
     db = _gym_db()
+    if b.day == date.today():  # 12-12：今天第一次存之前留一份当时的处方（DPO 的「计划 vs 实际」）；出错不挡记录
+        try:
+            plan.snapshot(load_config(), db, b.day, b.kind)
+        except Exception as e:
+            print(f"[gym] 处方快照没存上：{e}")
     sid, changed = store.save_session(db, b.day, b.kind, b.deload, [store.SetLog(**s.model_dump()) for s in b.sets], b.finish)
     if not changed:  # 超时后又点了一次保存：已经存过了
         return {"ok": True}
@@ -889,6 +916,25 @@ def api_gym_log(b: LogBody):
     notes = [f"计划：{known[w.planned].zh} → 实际：{known[w.actual].zh}" for w in b.swaps] + [f"跳过：{known[i].zh}" for i in b.skipped]
     vault_log.gym(load_config(), b.day, b.kind, [(s.exercise_id, s.weight, s.reps, s.pain) for s in whole], b.deload, whole=True,
                   notes=notes)
+    events.publish("gym")
+    return {"ok": True}
+
+
+class FeedbackBody(BaseModel):
+    day: date
+    rpe: int | None = Field(None, ge=1, le=10)
+    state: Literal["good", "ok", "tired"]
+    note: str = Field("", max_length=200)
+
+
+@app.post("/api/gym/feedback")
+def api_gym_feedback(b: FeedbackBody):
+    """练完 10 秒反馈：挂到那天最后一节上，再交一次就覆盖。"""
+    db = _gym_db()
+    sid = store.last_session_id(db, b.day)
+    if sid is None:
+        raise HTTPException(404, "那天没有训练记录")
+    store.save_feedback(db, sid, b.rpe, b.state, b.note.strip())
     events.publish("gym")
     return {"ok": True}
 
