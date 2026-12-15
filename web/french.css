@@ -350,7 +350,7 @@
   .fx-sh p{display:none}.fx-num{font-size:44px;width:24px}.fx-sh h2{font-size:19px}
   .fx-scene{font-size:19px}.fx-mic{width:84px;height:84px}.fx-say{gap:14px}.fx-say p{font-size:12.5px}
   .fx-dkq{font-size:19px}.fx-go{padding:0 18px;font-size:14.5px}
-  .fx-foot{gap:10px}.fx-old-btn{display:none}.fx-ov-ch{display:none}.fx-pill{height:27px;padding:0 9px;font-size:12px}
+  .fx-foot{gap:10px}.fx-old-btn{display:none}.fx-ov-chat .fx-ov-ch{display:none}.fx-pills .fx-pill{height:27px;padding:0 9px;font-size:12px} /* 带父级：基础规则在后面，同优先级会被盖掉 */
   .fx-bars i{width:12px}.fx-bars{gap:5px}.fx-big{font-size:40px}
   .fx-speak{column-gap:22px}.fx-rounds li{padding-right:9px}
   .fx-s2 .fx-focus ul{grid-template-columns:repeat(2,minmax(0,1fr))}.fx-s2 .fx-ex,.fx-s2 .fx-rn i{display:none}
@@ -442,6 +442,8 @@
 .fx-ov-zh{margin:0 0 4px;font:500 12.5px/1.4 var(--font);color:var(--ink2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .fx-ov-sc{margin:0;font-size:clamp(16px,1.45vw,19px);line-height:1.35;color:var(--blue-d);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .fx-ov-ch{display:flex;flex-wrap:wrap;gap:6px}
+/* 开场白长、短句折两行时放不下：短句整行折到看不见的第二列，不压住下面的开聊按钮 */
+.fx-ov-chat:has(>.fx-ov-ch){flex-flow:column wrap;align-content:flex-start;column-gap:24px;overflow:hidden}.fx-ov-chat>.fx-ov-ch,.fx-ov-chat>.fx-ov-open{width:100%}
 .fx-mini-ch{font:600 11.5px/1.2 var(--font);padding:5px 10px;border-radius:999px;background:var(--well);color:var(--ink2);white-space:nowrap}
 .fx-isl-chips{display:flex;flex-wrap:wrap;gap:6px}
 .fx-chip-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;height:30px;padding:0 11px;border-radius:999px;font:600 12.5px/1 var(--font);cursor:pointer;
@@ -589,6 +591,9 @@
 @media (max-height:860px) and (min-width:821px){
   .fx-ov-pills{margin-top:8px}.fx-rdeck{margin:8px 0}.fx-ov-chat{gap:7px;margin-top:8px}
   .fx-ov-open{padding:9px 12px}.fx-ov-zh{font-size:12px}.fx-ov-sc{font-size:16px}
+  /* 牌面矮：情境和原句整行露全，接话提示收起（手机上本来就收起） */
+  .fx-dk{padding-top:12px;padding-bottom:12px}.fx-ov-ctx,.fx-ov-fr{flex:none}.fx-dk .fx-keys{display:none}
+  .fx-s2 .fx-say{padding-top:8px}.fx-ov-chat{gap:5px}
 }
 @media (max-width:820px){
   .fx-ov-pills{margin-top:8px;gap:5px}.fx-pill{height:27px;padding:0 9px;font-size:12px}

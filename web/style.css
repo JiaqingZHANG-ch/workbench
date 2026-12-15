@@ -58,6 +58,12 @@ h1,h2,h3{font-weight:700;letter-spacing:.01em}
 .tools{justify-self:end;display:flex;align-items:center;gap:8px}
 .tools>.tr-wrap{order:1;margin:0}
 @media (max-width:1023px){.rl-code,.rl-fr,.rl-quant{order:2}.rail>.sync{order:3}.rail>.chat-fab{order:4}}
+/* 821–1023 没有窄轨，窄轨的入口都挤到顶栏右边：语言按钮只留图标、同步只留小点（和 ≥1024 窄轨里一样，名字留给读屏和悬停提示），
+   给左上标题和导航腾出约 110px；900 宽时「Aujourd'hui」不再被导航盖住。读取失败时同步的字照样亮着 */
+@media (min-width:821px) and (max-width:1023px){
+ .tools .tr-btn{width:40px;min-height:40px;padding:0;justify-content:center} /* 带上 .tools：基础 .tr-btn 在后面，同优先级会把内边距盖回 14px、图标被压成 12px 宽 */
+ .tr-btn>span,.sync:not(.bad)>b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 /* 窄轨：没到 1024 时不成框，里面的东西就是 #tools 里的一员 */
 .rail{display:contents}
 .rl-home,.rail .sp{display:none}
@@ -115,7 +121,7 @@ body[data-m=code] .rl-code,body[data-m=fr] .rl-fr,body[data-m=quant] .rl-quant{b
 @media (min-width:821px){.top:not(.sub){position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}}
 /* 小笔记本、半屏：日期缩成「30/11」，导航用短名字，胶囊放在剩下的地方中间 */
 @media (min-width:821px) and (max-width:1180px){
- .shell{grid-template-columns:auto minmax(0,1fr) auto}
+ .shell{grid-template-columns:auto minmax(max-content,1fr) auto} /* 中间一栏至少放得下整条导航：挤不下时左上标题打省略号，不再让导航盖住两边 */
  .side-nav{justify-self:center}
  .side-nav a{padding:9px 13px}
  .side-nav .lb,.page-head .dt-l{display:none}.side-nav .lb-s,.page-head .dt-s{display:inline}

@@ -1,9 +1,14 @@
 // 用法：node tools/check_one_screen.mjs [http://127.0.0.1:8791] [--only gym,gym/train] [--extra "#/course?c=X"]
 // 规矩（用户 11-28 定、11-29 再强调）：工作台每一页，电脑和手机都要一屏看完，不往下滑；放不下就收成入口点开看，
-// 或者在手机上做成左右滑的卡片。这个脚本用本机 Edge（无界面）按七种尺寸（电脑、窄电脑、手机、三种矮手机）打开每一页，量三件事：
+// 或者在手机上做成左右滑的卡片。这个脚本用本机 Edge（无界面）按十种尺寸（三种电脑含 1366×768 矮笔记本、三种窄电脑、手机、三种矮手机）打开每一页，量这几件事：
 //   1. 整页能不能往下滑（scrollHeight > 窗口高）
 //   2. 页面里有没有要上下滚的小框（overflow-y: auto/scroll 且内容比框高）——对话记录这种本来就该滚的，元素上加 data-scroll-ok
 //   3. 整页有没有横向溢出（左右滑的卡片条自己 overflow-x 不算）
+//   4. 卡片里被 overflow:hidden 裁掉的元素或文字行（多行省略号、读屏专用的 1px 框、aria-hidden 装饰不算；隔着内层裁切 / 滚动框的归内层管）
+//   5. 本该显示、里面有看得见的东西的块被挤成 0 高或只剩边框（display:none 收起的、空壳不算）
+//   6. 同一个 flex / grid 里的兄弟元素互相压住（比如顶栏导航盖住按钮和标题；子元素溢出框外压到邻居也算；
+//      display:contents 的子项摊平算；sticky、aria-hidden 装饰不算）
+// 量的时候模拟「减少动效」（prefers-reduced-motion: reduce），入场动画不算。
 // 只发 GET，不点任何按钮；禁止连接 8790（真库服务），请指向独立测试服（默认 8791）。任何一页不过就以退出码 1 结束。不打开 #/map。
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -85,6 +90,8 @@ const base = `${parsed.protocol}//${parsed.hostname.toLowerCase()}${parsed.port 
 const expectedOrigin = parsed.origin.toLowerCase();
 
 const ROUTES = ["", "week", "review", "gym", "gym/train", "learn", "code", "french"];
+// 学习页只在电脑上用、不做手机版（PRODUCT.md 2026-12-12），手机尺寸不量
+const DESKTOP_ONLY = /^#\/learn(\?|$)/;
 const only = opt("--only");
 const routes = [...(only !== null ? only.split(",") : ROUTES).map(r => "#/" + r), ...(opt("--extra") ? [opt("--extra")] : [])];
 if (routes.some(r => /^#\/map/.test(r))) { console.error("不检查 #/map"); process.exit(2); }
@@ -103,7 +110,8 @@ try {
 }
 
 // 真 iPhone Safari 带工具栏时看得见的只有约 660–750 高：除了 390×844 再量三种矮手机
-const SIZES = [{ name: "电脑", width: 1440, height: 900, mobile: false }, { name: "电脑", width: 1280, height: 800, mobile: false }, { name: "窄电脑", width: 900, height: 800, mobile: false },
+const SIZES = [{ name: "电脑", width: 1440, height: 900, mobile: false }, { name: "电脑", width: 1280, height: 800, mobile: false }, { name: "电脑", width: 1366, height: 768, mobile: false }, { name: "窄电脑", width: 1180, height: 800, mobile: false },
+  { name: "窄电脑", width: 1024, height: 768, mobile: false }, { name: "窄电脑", width: 900, height: 800, mobile: false },
   { name: "手机", width: 390, height: 844, mobile: true },
   { name: "矮手机", width: 390, height: 750, mobile: true }, { name: "矮手机", width: 390, height: 700, mobile: true }, { name: "矮手机", width: 375, height: 667, mobile: true }];
 const browserCandidates = process.env.ONE_SCREEN_BROWSER !== undefined
@@ -201,12 +209,136 @@ function buildMeasureExpr(expectedHash) {
     if (se.scrollHeight > H + 2) out.push('整页要往下滑 ' + (se.scrollHeight - H) + 'px');
     if (se.scrollWidth > W + 2) out.push('整页横向溢出 ' + (se.scrollWidth - W) + 'px');
     const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 3).map(c => '.' + c).join('');
-    for (const el of document.querySelectorAll('body *')) {
-      const cs = getComputedStyle(el);
+    // 故意的：局部滚动（data-scroll-ok）、关着的弹层、hidden、inert、aria-hidden 的装饰
+    const exempt = el => el.closest('[data-scroll-ok], dialog:not([open]), [hidden], [inert], [aria-hidden="true"]');
+    const all = [...document.querySelectorAll('body *')];
+    const css = new Map(all.map(el => [el, getComputedStyle(el)]));
+    for (const el of all) {
+      const cs = css.get(el);
       if (!/(auto|scroll)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 4) continue;
       const r = el.getBoundingClientRect();
-      if (!r.width || !r.height || cs.visibility === 'hidden' || el.closest('[data-scroll-ok], dialog:not([open]), [hidden]')) continue;
-      out.push('框里要上下滚 ' + name(el) + ' 多出 ' + (el.scrollHeight - el.clientHeight) + 'px');
+      // 宽为 0 是祖先 display:none 收起了；高为 0 却有内容是被挤扁了，照样判
+      if (!r.width || cs.visibility === 'hidden' || exempt(el)) continue;
+      out.push((r.height < 1 ? '被挤成 0 高的滚动框 ' : '框里要上下滚 ') + name(el) + ' 多出 ' + (el.scrollHeight - el.clientHeight) + 'px');
+    }
+    const W_ = el => { const r = el.getBoundingClientRect(); return r.width >= 1 && r.height >= 1; };
+    // 读屏专用的 1×1 框才算「小到不用管」；一边 1–3.9px 的是被挤扁了，照样判
+    const tiny = r => r.width < 1 || r.height < 1 || (r.width < 4 && r.height < 4);
+    // 后代 / 子项层面的豁免：aria-hidden 装饰、hidden、inert、关着的弹层（局部滚动框本身照样量，里面归它自己）
+    // 只给读屏的 sr-only 块（1px + clip-path:inset(50%) / clip:rect(0…)）也看不见，如电脑档 .top:not(.sub)
+    const srOnly = el => { for (let a = el; a; a = a.parentElement) { const c = css.get(a); if (c && (c.clipPath.includes('inset(50%)') || /^rect.0(px)?,? 0/.test(c.clip))) return true; } return false; };
+    const deco = el => el.closest('dialog:not([open]), [hidden], [inert], [aria-hidden="true"]') || srOnly(el);
+    // d 和外框 el 之间隔着自己会裁、会滚的框（含 data-scroll-ok）：d 归那个内层管
+    const innerBoundary = (d, el) => {
+      for (let a = d.parentElement; a && a !== el; a = a.parentElement) {
+        if (a.hasAttribute('data-scroll-ok') || /(hidden|clip|auto|scroll)/.test(css.get(a)?.overflowY || '')) return true;
+      }
+      return false;
+    };
+    // 子树里有没有看得见的东西：非空文字，或 img/svg/canvas/video/input 这类本身就有画面的元素
+    const MEDIA = /^(IMG|SVG|CANVAS|VIDEO|INPUT|TEXTAREA|SELECT|PROGRESS|METER|IFRAME)$/i;
+    const hasContent = el => {
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+        acceptNode: n => {
+          if (n.nodeType === 3) return n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+          const c = css.get(n);
+          if (!c || c.display === 'none' || /(absolute|fixed)/.test(c.position) || deco(n)) return NodeFilter.FILTER_REJECT; // 绝对定位的不靠外框撑高
+          return c.visibility !== 'hidden' && MEDIA.test(n.tagName) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        },
+      });
+      for (let n; (n = tw.nextNode());) if (n.nodeType !== 3 || css.get(n.parentElement)?.visibility !== 'hidden') return true;
+      return false;
+    };
+    // display:contents 的盒子不占地方，它的子项算在外层 flex / grid 里
+    const flowKids = el => [...el.children].flatMap(k => css.get(k)?.display === 'contents' ? flowKids(k) : [k]);
+    // 卡片里被 overflow:hidden/clip 裁掉的：后代元素的下边超出了框的可见区
+    const clipped = [];
+    for (const el of all) {
+      const cs = css.get(el);
+      if (!/(hidden|clip)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 4) continue;
+      const r = el.getBoundingClientRect();
+      if (cs.webkitLineClamp && cs.webkitLineClamp !== 'none') {
+        // 多行省略号藏掉后面的行是故意的；但框被挤得比 N 行还矮，就有该露的行没露、也没有省略号
+        if (tiny(r) || cs.visibility === 'hidden' || exempt(el) || deco(el)) continue;
+        const rg = document.createRange(); rg.selectNodeContents(el);
+        const lines = [];
+        for (const q of [...rg.getClientRects()].sort((a, b) => a.top - b.top)) if (q.width && q.height && !lines.some(b => Math.abs(b.top - q.top) < q.height / 2)) lines.push(q);
+        const want = Math.min(parseInt(cs.webkitLineClamp, 10) || 1, lines.length);
+        const shown = lines.filter(q => q.bottom <= r.top + el.clientTop + el.clientHeight + 4).length;
+        if (shown < want) out.push('多行省略号被挤矮 ' + name(el) + '：该露 ' + want + ' 行，只露 ' + shown + ' 行');
+        continue;
+      }
+      // 读屏专用的 1px 框、看不见的框不算
+      if (tiny(r) || cs.visibility === 'hidden' || exempt(el) || deco(el)) continue;
+      const bottom = r.top + el.clientTop + el.clientHeight;
+      const lost = [];
+      for (const d of el.querySelectorAll('*')) {
+        const dc = css.get(d);
+        if (!dc || d.ownerSVGElement || dc.position === 'fixed' || dc.visibility === 'hidden' || !W_(d) || deco(d) || innerBoundary(d, el)) continue; // 图里的线条算在 svg 本身
+        if (d.getBoundingClientRect().bottom <= bottom + 4 || lost.some(x => x.contains(d))) continue;
+        lost.push(d);
+      }
+      // 只有文字的框：按行量，被裁的行算丢（字形比行高多出的几像素不算）；里层自己裁的（多行省略号等）归里层管
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t; (t = tw.nextNode());) {
+        const p = t.parentElement;
+        if (!t.data.trim() || p.closest('svg') || css.get(p)?.visibility === 'hidden' || deco(p) || lost.some(x => x.contains?.(p))) continue;
+        if (p !== el && (innerBoundary(p, el) || p.hasAttribute('data-scroll-ok') || /(hidden|clip|auto|scroll)/.test(css.get(p).overflowY))) continue;
+        const rg = document.createRange(); rg.selectNodeContents(t);
+        if ([...rg.getClientRects()].some(q => q.bottom > bottom + Math.max(4, q.height / 3))) {
+          const lb = { txt: name(p) + ' 里的文字', bottom: Math.max(...[...rg.getClientRects()].map(q => q.bottom)) };
+          if (!lost.some(x => x.txt === lb.txt)) lost.push(lb);
+        }
+      }
+      if (!lost.length) continue; // 只有字形比行高多出几像素，没有整块元素被裁
+      if (clipped.some(x => x.contains(el))) continue; // 外层卡片已经报过
+      clipped.push(el);
+      const bot = d => d.txt ? d.bottom : d.getBoundingClientRect().bottom;
+      const worst = Math.round(Math.max(...lost.map(bot)) - bottom);
+      out.push('卡片里被裁掉 ' + name(el) + ' 超出可见区 ' + worst + 'px：' + lost.slice(0, 5).map(d => d.txt || name(d)).join('、') + (lost.length > 5 ? ' 等 ' + lost.length + ' 个' : ''));
+    }
+    // 本该显示的块被挤成 0 高：没被 display:none 收起、里面有东西，内容区却没有高度（滚动框上面已经量过）
+    const squashed = [];
+    for (const el of app ? app.querySelectorAll('*') : []) {
+      const cs = css.get(el);
+      if (/^(none|contents|inline)$/.test(cs.display) || /(absolute|fixed)/.test(cs.position) || /(auto|scroll)/.test(cs.overflowY)) continue;
+      if (cs.visibility === 'hidden' || exempt(el) || deco(el) || squashed.some(x => x.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      const inner = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      // svg 里的元素 clientHeight 恒为 0，按外框量；别的元素带边框、内高为 0 照样算被挤扁
+      if (r.width < 1 || inner >= 1 || el.clientHeight === 0 && r.height >= 1 && el instanceof SVGElement) continue;
+      if (!hasContent(el)) continue; // 空的进度条、分隔线、空壳套空壳本来就没高度
+      const kids = [...el.children].filter(k => { const kc = css.get(k); return kc.display !== 'none' && !/(absolute|fixed)/.test(kc.position) && !deco(k); });
+      squashed.push(el);
+      out.push('被挤成 0 高 ' + name(el) + '（里面 ' + (kids.length || '一段文字') + (kids.length ? ' 个元素' : '') + '看不见）');
+    }
+    // 互相压住：同一个 flex / grid 里排在流里的兄弟元素重叠（比如顶栏导航盖住按钮、标题）；
+    // 不裁内容的框，子元素溢出框外（被挤矮的 flex:1 + 居中）也算它占的地方
+    const reach = k => {
+      const r = k.getBoundingClientRect(), box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      if (/(hidden|clip|auto|scroll)/.test(css.get(k).overflowY)) return box;
+      for (const c of flowKids(k)) {
+        const cc = css.get(c);
+        if (!cc || cc.display === 'none' || cc.visibility === 'hidden' || /(absolute|fixed|sticky)/.test(cc.position) || !W_(c) || deco(c)) continue;
+        const q = c.getBoundingClientRect();
+        box.top = Math.min(box.top, q.top); box.bottom = Math.max(box.bottom, q.bottom);
+      }
+      return box;
+    };
+    for (const el of all) {
+      const cs = css.get(el);
+      if (!/(flex|grid)/.test(cs.display) || cs.visibility === 'hidden' || exempt(el)) continue;
+      // sticky 贴边时本来就会盖在别的上面；display:contents 的子项摊平算进来（#tools > #rail）
+      const kids = flowKids(el).filter(k => { const kc = css.get(k); return kc && kc.display !== 'none' && kc.visibility !== 'hidden' && !/(absolute|fixed|sticky)/.test(kc.position) && W_(k) && !deco(k); });
+      for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+        const a = reach(kids[i]), b = reach(kids[j]);
+        const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (ox <= 2 || oy <= 2) continue;
+        const ca = css.get(kids[i]), cb = css.get(kids[j]);
+        // grid 里放进同一格是故意叠的
+        if (/grid/.test(cs.display) && ca.gridRowStart === cb.gridRowStart && ca.gridColumnStart === cb.gridColumnStart && ca.gridRowStart !== 'auto') continue;
+        out.push('互相压住 ' + name(kids[i]) + ' 和 ' + name(kids[j]) + ' 重叠 ' + Math.round(ox) + '×' + Math.round(oy) + 'px');
+      }
     }
     return out;
   })()`;
@@ -256,6 +388,8 @@ try {
   await cdp.send("Page.enable");
   await cdp.send("Network.enable");
   await cdp.send("Runtime.enable");
+  // 入场动画（位移、缩放）量的时候还没走完会算成压住；按「减少动效」量的是静止后的版面
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
 
   let routeState = null;
@@ -342,6 +476,7 @@ try {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: s.mobile });
     for (const r of routes) {
+      if (s.mobile && DESKTOP_ONLY.test(r)) { records.push({ s, r, skipped: true }); continue; }
       routeState = null;
       reqMeta.clear();
       await cdp.send("Page.navigate", { url: "about:blank" });
@@ -389,8 +524,8 @@ try {
       let measureErr = null;
       if (!state.docError && state.docStatus !== null && state.docStatus >= 200 && state.docStatus < 300 && rendered) {
         try {
-          const { result } = await cdp.send("Runtime.evaluate", { expression: buildMeasureExpr(expectedHash), returnByValue: true });
-          measured = Array.isArray(result?.value) ? result.value : ["量不出来"];
+          const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", { expression: buildMeasureExpr(expectedHash), returnByValue: true });
+          measured = Array.isArray(result?.value) ? result.value : ["量不出来" + (exceptionDetails ? "：" + (exceptionDetails.exception?.description || exceptionDetails.text || "").split("\n")[0] : "")];
         } catch (e) {
           measureErr = `测量脚本执行失败：${e.message || e}`;
         }
@@ -410,10 +545,13 @@ try {
   try { cdp?.close(); } catch {}
   try { browser.kill(); } catch {}
   await sleep(500);
-  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  // Windows 上 Edge 子进程退得慢会锁住 profile 文件；删不掉只剩临时目录，不能让检查崩掉
+  try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  catch (e) { console.error(`临时目录没删掉（不影响结果）：${e.code || e.message}`); }
 }
 
-for (const { s, r, state, rendered, settled, measured, measureErr } of records) {
+for (const { s, r, skipped, state, rendered, settled, measured, measureErr } of records) {
+  if (skipped) { console.log(`- ${s.name} ${s.width}×${s.height}  ${r}  电脑专用页，手机不量`); continue; }
   const bad = [];
   for (const msg of new Set(state.blocked)) bad.push(msg);
   if (state.docError) bad.push(`导航失败：${state.docError}`);

@@ -1,5 +1,6 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -616,6 +617,174 @@ def test_browser_chinese_route_hash_passes():
         r = _run_one_screen(url, extra_args=["--extra", "#/course?c=高等数学"])
         assert r.returncode == 0, r.stdout + r.stderr
         assert "✓ 电脑 1440×900  #/course?c=高等数学" in r.stdout
+        assert "全部一屏" in r.stdout
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _one_screen_page(body: str) -> bytes:
+    return (
+        f'<!doctype html><html><head>{WB_HEAD}</head><body style="margin:0"><main id="app"></main>'
+        f"<script>document.getElementById('app').innerHTML = {json.dumps(body)};</script></body></html>"
+    ).encode("utf-8")
+
+
+@pytest.mark.browser
+@requires_browser
+def test_browser_clipped_squashed_and_overlapping_fail():
+    # 首页 12-15 的三种问题：卡片底部被 overflow 裁掉、块被挤成 0 高、顶栏导航压住旁边的按钮
+    body = (
+        '<section class="card" style="height:80px;overflow:hidden"><p style="height:40px;margin:0">进度</p>'
+        '<button class="next" style="display:block;height:60px">下一步</button></section>'
+        '<div style="display:flex;flex-direction:column;height:60px"><div style="height:60px;flex:none">图</div>'
+        '<ul class="fb" style="flex:1 1 0;min-height:0;margin:0;overflow:hidden"><li>反馈</li></ul></div>'
+        '<div style="display:flex;width:200px"><nav class="nav" style="width:120px;height:30px"></nav>'
+        '<button class="lang" style="width:80px;height:30px;margin-left:-30px">Français</button></div>'
+        # 法语页 12-15：被挤矮的 flex:1 居中框，里面的气泡溢出框外压住上面的标签行（框本身没碰到）
+        '<div style="display:flex;flex-direction:column;height:100px;width:200px"><div class="pills" style="height:30px;flex:none"></div>'
+        '<div class="chat" style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center">'
+        '<p style="height:90px;margin:0;flex:none">气泡</p></div></div>'
+    )
+    srv, url = _serve_once(200, _one_screen_page(body))
+    try:
+        r = _run_one_screen(url)
+        assert r.returncode == 1, r.stdout + r.stderr
+        assert "✗ 窄电脑 900×800  #/" in r.stdout
+        assert "卡片里被裁掉 section.card 超出可见区 20px：button.next" in r.stdout
+        assert "被挤成 0 高 ul.fb（里面 1 个元素看不见）" in r.stdout
+        assert "互相压住 nav.nav 和 button.lang 重叠 30×30px" in r.stdout
+        assert "互相压住 div.pills 和 div.chat 重叠 200×10px" in r.stdout
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.browser
+@requires_browser
+def test_browser_short_laptop_and_text_line_clips_fail():
+    # 12-15 漏报：1366×768 路线卡反馈第三行被裁半行，那时只量 1440×900 和 1280×800；
+    # 另外框里只有文字（没有整块子元素）被裁掉一行也该报
+    items = "".join(f'<li style="height:20px">反馈{i}</li>' for i in range(3))
+    body = (
+        "<style>@media (max-height:780px){.fb{height:50px}}</style>"
+        f'<ul class="fb" style="overflow:hidden;margin:0;padding:0;list-style:none">{items}</ul>'
+        f'<p class="goal" style="width:100px;height:30px;overflow:hidden;margin:0;font:16px/20px sans-serif">{"很长的一段目标文字" * 4}</p>'
+        # 法语页 12-15：两行省略号的原句被 flex 挤到只剩一行高，第二行没了也没有省略号
+        '<div style="display:flex;flex-direction:column;height:30px;overflow:hidden"><p class="fr" style="margin:0;width:100px;'
+        f'font:16px/20px sans-serif;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">{"phrase française " * 6}</p></div>'
+    )
+    srv, url = _serve_once(200, _one_screen_page(body))
+    try:
+        r = _run_one_screen(url)
+        assert r.returncode == 1, r.stdout + r.stderr
+        out = r.stdout
+        short = out[out.index("✗ 电脑 1366×768  #/"):].split("\n✗ ")[0]
+        assert "卡片里被裁掉 ul.fb 超出可见区 10px：li" in short
+        assert "卡片里被裁掉 p.goal 超出可见区" in short and "p.goal 里的文字" in short
+        assert "多行省略号被挤矮 p.fr：该露 2 行，只露 1 行" in short
+        tall = out[out.index("电脑 1280×800  #/"):].split("\n✗ ")[0]
+        assert "ul.fb" not in tall and "p.goal 里的文字" in tall
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.browser
+@requires_browser
+def test_browser_review_misses_fail():
+    # 复审 12-15 指出的漏报：一边只剩 1–3.9px 的裁切框、带边框但内高为 0 的块、display:contents 里的兄弟重叠、
+    # 被挤成 0 高的滚动框
+    body = (
+        '<div style="display:flex;flex-direction:column;height:42px"><div style="height:40px;flex:none">头</div>'
+        '<ul class="thin" style="flex:1 1 0;min-height:0;overflow:hidden;margin:0"><li>第一条</li></ul></div>'
+        '<div style="display:flex;flex-direction:column;height:20px"><div style="height:20px;flex:none">头</div>'
+        '<div class="bord" style="flex:1 1 0;min-height:0;border-top:2px solid #000;overflow:hidden"><span>内容</span></div></div>'
+        '<div style="display:flex;width:200px"><nav class="nv2" style="width:120px;height:30px"></nav>'
+        '<div style="display:contents"><button class="b2" style="width:80px;height:30px;margin-left:-30px">X</button></div></div>'
+        '<div style="display:flex;flex-direction:column;height:20px"><div style="height:20px;flex:none">头</div>'
+        '<div class="log" style="flex:1 1 0;min-height:0;overflow-y:auto"><p>记录</p></div></div>'
+    )
+    srv, url = _serve_once(200, _one_screen_page(body))
+    try:
+        r = _run_one_screen(url)
+        assert r.returncode == 1, r.stdout + r.stderr
+        out = r.stdout
+        assert "卡片里被裁掉 ul.thin 超出可见区" in out
+        assert "被挤成 0 高 div.bord（里面 1 个元素看不见）" in out
+        assert "互相压住 nav.nv2 和 button.b2 重叠 30×30px" in out
+        assert "被挤成 0 高的滚动框 div.log 多出" in out
+        # 新加的两种窄电脑都量到了
+        assert "✗ 窄电脑 1180×800  #/" in out and "✗ 窄电脑 1024×768  #/" in out
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.browser
+@requires_browser
+def test_browser_review_false_alarms_pass():
+    # 复审 12-15 指出的误报：空壳套空壳、只装着看不见 / 装饰 / 绝对定位东西的 0 高块，aria-hidden 装饰被裁或压住，
+    # 局部滚动框里的内容超出外框，sticky 贴边盖住兄弟，入场动画还没走完，sr-only 顶栏；学习页手机档不量
+    body = (
+        "<style>@media (prefers-reduced-motion:no-preference){.slide{animation:sl 100s}}"
+        "@keyframes sl{from{transform:translateX(-60px)}}</style>"
+        '<div style="display:flex;flex-direction:column;height:20px"><div style="height:20px;flex:none">头</div>'
+        '<div style="flex:1 1 0;min-height:0"><div><span></span></div></div>'
+        '<div style="flex:1 1 0;min-height:0"><span style="visibility:hidden">藏</span></div>'
+        '<div style="flex:1 1 0;min-height:0"><i aria-hidden="true">✦</i></div>'
+        '<div style="flex:1 1 0;min-height:0;position:relative"><span style="position:absolute;top:0">浮层</span></div></div>'
+        '<div style="height:60px;overflow:hidden"><div data-scroll-ok style="height:50px;overflow-y:auto">'
+        '<p style="height:200px;margin:0">对话记录</p></div><i aria-hidden="true" style="display:block;height:30px">✦</i></div>'
+        '<div style="display:flex;width:200px;margin-top:30px"><b style="width:120px">标题</b>'
+        '<i aria-hidden="true" style="display:block;width:80px;margin-left:-40px">✦</i></div>'
+        '<div style="height:80px;overflow-y:auto;width:200px"><div style="display:flex;flex-direction:column;height:80px">'
+        '<div style="height:50px;flex:none">内容</div><button style="position:sticky;bottom:20px;height:30px;flex:none">完成这组</button></div></div>'
+        '<div style="display:flex;width:200px"><b style="width:100px">左</b><b class="slide" style="width:100px">右</b></div>'
+        # 电脑档顶栏的 sr-only 写法：1px 宽但 min-height 撑到 44px，标题被挤成竖排超出，读屏专用、看不见
+        '<header style="display:flex;align-items:center;position:absolute;width:1px;height:1px;min-height:44px;'
+        'overflow:hidden;clip-path:inset(50%)"><h1 style="margin:0;font-size:30px">本周计划</h1></header>'
+    )
+    srv, url = _serve_once(200, _one_screen_page(body))
+    try:
+        r = _run_one_screen(url, extra_args=["--extra", "#/learn"])
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "全部一屏" in r.stdout
+        assert "✓ 窄电脑 1180×800  #/learn" in r.stdout and "✓ 窄电脑 1024×768  #/learn" in r.stdout
+        assert "- 手机 390×844  #/learn  电脑专用页，手机不量" in r.stdout
+        assert "- 矮手机 375×667  #/learn  电脑专用页，手机不量" in r.stdout
+        assert "✓ 手机 390×844  #/" in r.stdout
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.browser
+@requires_browser
+def test_browser_intentional_clip_scroll_and_collapse_pass():
+    # 不该报的：单行省略号、多行省略号、声明过的局部滚动、读屏专用 1px 框、display:none 收起、
+    # 大字号行高 1 的字形多出几像素、空进度条、grid 里故意叠在同一格
+    long = "很长很长的一段文字" * 8
+    body = (
+        f'<p style="width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{long}</p>'
+        f'<p style="width:120px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{long}<b>结尾</b></p>'
+        '<div data-scroll-ok style="height:40px;overflow-y:auto"><div style="height:200px">对话记录</div></div>'
+        f'<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">{long}</span>'
+        '<div style="display:none"><p>收起的</p></div>'
+        '<div style="overflow:hidden;font:800 40px/1 sans-serif">32</div>'
+        '<i style="display:block;width:50px;height:0"></i>'
+        '<div style="display:grid"><span style="grid-area:1/1">底</span><span style="grid-area:1/1">面</span></div>'
+        # 多行省略号贴着裁切框底：被省略的行归它自己管，不算外框裁掉文字
+        '<ul style="height:40px;overflow:hidden;margin:0;padding:0;list-style:none"><li><span style="display:-webkit-box;'
+        f'-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;width:80px;font:14px/20px sans-serif">{long}</span></li></ul>'
+        # 放不下的整条折到看不见的第二列（首页反馈列表的做法）
+        '<ul style="display:flex;flex-flow:column wrap;height:50px;width:100px;overflow:hidden;margin:0;padding:0;list-style:none">'
+        + "".join(f'<li style="width:100%;height:20px">第{i}条</li>' for i in range(3)) + "</ul>"
+    )
+    srv, url = _serve_once(200, _one_screen_page(body))
+    try:
+        r = _run_one_screen(url)
+        assert r.returncode == 0, r.stdout + r.stderr
         assert "全部一屏" in r.stdout
     finally:
         srv.shutdown()

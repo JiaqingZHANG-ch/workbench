@@ -9,6 +9,7 @@
 """
 import json
 import logging
+import math
 import subprocess
 import sys
 import threading
@@ -25,6 +26,13 @@ FLOW_TYPES = {2, 3, 4, 5, 6}  # DEAL_TYPE_BALANCE / CREDIT / CHARGE / CORRECTION
 REASON_STOP_OUT = 6  # DEAL_REASON_SO
 EA_LOG_MAX_MIN = 60  # EA 日志多久内有动静算「在线」，日结型的 EA 在配置里调大
 EA_DEAL_MAX_H = 24  # 这个 Magic 多久内有成交算「在线」
+DAY = 86400
+DAILY_DAYS = 56  # 每日账本回多少个服务器日
+# 出事汇总的阈值；quant-live.json 的 alerts 可以覆盖（stale_s 默认 3 × 刷新间隔，在 Tracker 里补）
+THRESHOLDS = {"dd_warn": 0.08, "floor_warn": 0.05, "qualify": {"days": 30, "avg_daily": 0.006, "max_dd": 0.08}}
+# alerts 里认识的键和各自的取值范围（health.check_quant 用同一份报不认识的键）
+ALERT_RULES = {"dd_warn": lambda v: v >= 0, "floor_warn": lambda v: v >= 0, "stale_s": lambda v: v > 0}
+QUALIFY_RULES = {"days": lambda v: v >= 0, "avg_daily": lambda v: True, "max_dd": lambda v: v >= 0}
 
 
 log = logging.getLogger(__name__)
@@ -78,6 +86,73 @@ def balance_curve(deals: list, start_balance: float, t0: int) -> list[float]:
     for _, v in pnl_steps(deals, t0):
         cur += v
         out.append(round(cur, 2))
+    return out
+
+
+def srv_date(day: int) -> str:
+    return datetime.fromtimestamp(day * DAY, timezone.utc).strftime("%Y-%m-%d")
+
+
+def daily(s: dict, deals: list, srv_now: int) -> list[dict]:
+    """近 DAILY_DAYS 个服务器日里每个有买卖成交的日子：pnl 口径同「今天」（不含出入金），n 同今天的平仓笔数。
+    ret：真钱 = pnl ÷ capital（没配是 null）；模拟 = pnl ÷ 当天开盘余额（起点余额 + 之前的交易盈亏，出入金不进来）。"""
+    real = s.get("kind") == "real"
+    t0, first = srv_ts(since(s)[0]), srv_now // DAY - (DAILY_DAYS - 1)
+    bal, rows = s.get("start_balance") or 0.0, {}
+    for d in sorted((d for d in deals if d[0] >= t0 and d[1] not in FLOW_TYPES), key=lambda d: d[0]):
+        if d[0] // DAY >= first:
+            r = rows.setdefault(d[0] // DAY, {"open": bal, "pnl": 0.0, "n": 0})
+            r["pnl"] += pnl(d)
+            r["n"] += d[2] != 0
+        bal += pnl(d)
+    out = []
+    for k, r in sorted(rows.items()):
+        base = s.get("capital") if real else r["open"]
+        ok = isinstance(base, (int, float)) and base > 0  # 本金没配、为 0 或亏到负数：收益率没意义
+        out.append({"d": srv_date(k), "pnl": round(r["pnl"], 2), "ret": round(r["pnl"] / base, 6) if ok else None, "n": r["n"]})
+    return out
+
+
+def qualify(v: dict | None, m: dict | None, q: dict) -> dict:
+    """模拟策略够不够格：view(..., "all") 的天数和按天复利的日均；回撤取曲线、余额、净值里最深的（正数）。missing = 没达标的条件。
+    一次都没读成功过（m 是 None）：只有回放的快照，不判达标。"""
+    dds = ([max(0.0, -v["max_dd"])] if v else []) + [x["pct"] for x in ((m or {}).get("dd_balance"), (m or {}).get("dd_equity")) if x]
+    out = {"days": v["days"] if v else 0, "avg_daily": v["rate"] if v else None, "max_dd": max(dds) if dds else None}
+    out["missing"] = [k for k in ("days", "avg_daily", "max_dd")
+                      if m is None or out[k] is None or (out[k] > q[k] if k == "max_dd" else out[k] < q[k])]
+    out["pass"] = not out["missing"]
+    return out
+
+
+def card_alerts(c: dict, v: dict | None, th: dict, now: float) -> list[dict]:
+    """一张卡要报的事：掉线、数据过期、回撤过线、离本金线太近、今天有强平。还在等第一次读取的不报。
+    掉线：模拟账户沿用 ea_state 的推断；真钱账户 EA 本来就是 na，只看终端没运行或没连上服务器。"""
+    if c.get("status") == "loading":
+        return []
+    name, m, ea = c["name"], c.get("metrics") or {}, c.get("ea") or {}
+    out = []
+    def add(kind, level, text):
+        out.append({"id": c["id"], "kind": kind, "level": level, "text": f"{name}：{text}"})
+    if c.get("kind") == "real":
+        if c.get("status") == "offline":
+            add("offline", "bad", "终端没在运行")
+        elif c.get("status") == "ok" and not (c.get("terminal") or {}).get("connected"):
+            add("offline", "bad", "终端没连上服务器")
+    elif ea.get("state") == "off":
+        add("offline", "bad", f"{ea['basis']}（推断）")
+    at = c.get("metrics_at")
+    if at is None:
+        add("stale", "warn", "还没读到过数据")
+    elif now - at > th["stale_s"]:
+        add("stale", "warn", f"数据停在 {ago(now - at)}")
+    if v and v["dd_now"] is not None and -v["dd_now"] > th["dd_warn"]:
+        add("dd", "warn", f"当前回撤 {-v['dd_now']:.1%}（警戒线 {th['dd_warn'] * 100:g}%）")
+    fl = m.get("floor")
+    if fl and fl["pct"] < th["floor_warn"]:
+        add("floor", "bad" if fl["pct"] <= 0 else "warn",
+            "净值已到本金线以下" if fl["pct"] <= 0 else f"离本金线只剩 {fl['pct']:.1%}")
+    if c.get("status") == "ok" and (m.get("today") or {}).get("stop_out"):
+        add("stop_out", "bad", f"今天有 {m['today']['stop_out']} 笔强平")
     return out
 
 
@@ -147,13 +222,16 @@ def view(pts: list, rng: str, r0: float | None) -> dict | None:
         vis = [(r0, before[-1][1])] + [p for p in pts if p[0] > r0]
     base, last = vis[0][1], vis[-1][1]
     days = (vis[-1][0] - vis[0][0]) / 86400
-    change = last / base - 1
-    rate = change if rng == "today" else (last / base) ** (1 / max(1.0, days)) - 1
+    # 倍数可能 ≤0（真钱亏穿本金、模拟亏穿起点靠入金续跑）：起点 ≤0 涨跌没意义给 null；亏到 ≤0 日均记 -100%
+    change = last / base - 1 if base > 0 else None
+    rate = (change if rng == "today" or change is None else
+            (last / base) ** (1 / max(1.0, days)) - 1 if last > 0 else -1.0)
     peak, max_dd, rows = vis[0][1], 0.0, []
     for t, v in vis:
         peak = max(peak, v)
-        dd = v / peak - 1
-        max_dd = min(max_dd, dd)
+        dd = v / peak - 1 if peak > 0 else None  # 最高点都 ≤0：回撤没有分母，这一点不算
+        if dd is not None:
+            max_dd = min(max_dd, dd)
         rows.append((t, v, dd))
     out = [rows[0]]
     if len(rows) > 1:
@@ -162,11 +240,12 @@ def view(pts: list, rng: str, r0: float | None) -> dict | None:
         for r in rows[1:]:
             buckets.setdefault(min(VIEW_POINTS - 1, int((r[0] - a) / span * VIEW_POINTS)), []).append(r)
         for _, b in sorted(buckets.items()):
-            keep = {min(b, key=lambda r: r[1]), max(b, key=lambda r: r[1]), min(b, key=lambda r: r[2]), b[-1]}
+            keep = {min(b, key=lambda r: r[1]), max(b, key=lambda r: r[1]), min(b, key=lambda r: r[2] or 0.0), b[-1]}
             out += sorted(keep)
-    return {"t0": vis[0][0], "t1": vis[-1][0], "base": base, "last": last, "change": round(change, 6), "rate": round(rate, 6),
-            "days": round(days, 3), "peak": peak, "max_dd": round(max_dd, 6), "dd_now": round(last / peak - 1, 6),
-            "points": [[round(t), round(v, 6), round(dd, 6)] for t, v, dd in out]}
+    r6 = lambda x: None if x is None else round(x, 6)
+    return {"t0": vis[0][0], "t1": vis[-1][0], "base": base, "last": last, "change": r6(change), "rate": r6(rate),
+            "days": round(days, 3), "peak": peak, "max_dd": round(max_dd, 6), "dd_now": r6(last / peak - 1 if peak > 0 else None),
+            "points": [[round(t), round(v, 6), r6(dd)] for t, v, dd in out]}
 
 
 def max_drawdown(values: list[float]) -> dict:
@@ -234,15 +313,15 @@ def metrics(s: dict, raw: dict, now: float, track: EquityTrack | None) -> dict:
     off = s.get("server_utc_offset_h", 0) * 3600
     srv_now = int(now + off)
     day0 = srv_now // 86400 * 86400
-    if s.get("start_time"):
-        day0 = max(day0, srv_ts(s["start_time"]))  # 今天的统计不含起点之前的成交（换 EA 时清掉的旧单）
+    day0 = max(day0, srv_ts(since(s)[0]))  # 今天的统计不含起点之前的成交（换 EA 时清掉的旧单）；和 daily 同一个起点
     deals = raw.get("deals", [])
     magics = set(s.get("magics") or [])
     pos = [p for p in raw.get("positions", []) if not magics or p["magic"] in magics]
     m = {"balance": raw["balance"], "equity": raw["equity"], "currency": raw.get("currency", ""),
          "positions": {"n": len(pos), "floating": round(sum(p["profit"] + p["swap"] for p in pos), 2),
                        "n_other": len(raw.get("positions", [])) - len(pos)},
-         "today": {"pnl": trading_pnl(deals, day0), "n_deals": sum(1 for d in deals if d[0] >= day0 and d[1] not in FLOW_TYPES and d[2] != 0)}}
+         "today": {"pnl": trading_pnl(deals, day0), "n_deals": sum(1 for d in deals if d[0] >= day0 and d[1] not in FLOW_TYPES and d[2] != 0),
+                   "stop_out": sum(1 for d in deals if d[0] >= day0 and d[4] == REASON_STOP_OUT)}}
     if s.get("kind") == "real":
         cum0 = srv_ts(s["cum_from"])
         so = [d for d in deals if d[4] == REASON_STOP_OUT and d[0] >= cum0]
@@ -264,7 +343,8 @@ def metrics(s: dict, raw: dict, now: float, track: EquityTrack | None) -> dict:
 def make_card(s: dict, raw: dict | None, err: str | None, now: float, track: EquityTrack | None, prev: dict | None) -> dict:
     """一张卡。出错或终端离线时保留上一次读到的数字（页面灰显并标明是哪时的），不拿旧数当新数。"""
     card = {"id": s["id"], "name": s["name"], "sub": s.get("sub", ""), "kind": s.get("kind", "sim"),
-            "short": s.get("short") or s["name"], "tz": s.get("server_utc_offset_h", 0), "fetched_at": now}
+            "short": s.get("short") or s["name"], "tz": s.get("server_utc_offset_h", 0), "fetched_at": now,
+            "cum_pnl": (prev or {}).get("cum_pnl"), "daily": (prev or {}).get("daily")}
     prev_m = (prev or {}).get("metrics")
     prev_at = (prev or {}).get("metrics_at")
     if err or raw is None:
@@ -278,9 +358,38 @@ def make_card(s: dict, raw: dict | None, err: str | None, now: float, track: Equ
         return {**card, "status": "error", "error": raw["error"], "metrics": prev_m, "metrics_at": prev_at,
                 "terminal": {"running": True, "connected": False, "algo": False}, "ea": {"state": "unknown", "basis": "读取失败", "inferred": True}}
     srv_now = int(now + s.get("server_utc_offset_h", 0) * 3600)
+    deals = raw.get("deals", [])
+    card.update(cum_pnl=trading_pnl(deals, srv_ts(since(s)[0])), daily=daily(s, deals, srv_now))
     return {**card, "status": "ok", "error": None, "metrics": metrics(s, raw, now, track), "metrics_at": now,
             "terminal": {"running": True, "connected": raw["connected"], "algo": raw["algo_allowed"], "real_account": raw.get("real")},
             "ea": ea_state(raw, s, srv_now)}
+
+
+def _good(v, rule) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and rule(v)
+
+
+def thresholds(ov, interval: int) -> dict:
+    """默认阈值 + quant-live.json 的 alerts。按白名单逐项校验：不合法的回退默认值并记日志，不认识的键丢掉不往外带。"""
+    out = {**THRESHOLDS, "stale_s": 3 * interval, "qualify": dict(THRESHOLDS["qualify"])}
+    if ov is None:
+        return out
+    if not isinstance(ov, dict):
+        log.warning("quant-live.json 的 alerts 不是对象，全部用默认阈值")
+        return out
+    q = ov.get("qualify", {})
+    if not isinstance(q, dict):
+        log.warning("quant-live.json 的 alerts.qualify 不是对象，用默认值")
+        q = {}
+    for src, dst, rules, where in ((ov, out, ALERT_RULES, ""), (q, out["qualify"], QUALIFY_RULES, "qualify.")):
+        for k, rule in rules.items():
+            if k not in src:
+                continue
+            if _good(src[k], rule):
+                dst[k] = src[k]
+            else:
+                log.warning("quant-live.json 的 alerts.%s%s 不是合法的数，用默认值", where, k)
+    return out
 
 
 # ---------- 子进程 + 缓存 ----------
@@ -301,12 +410,13 @@ class Tracker:
     def __init__(self, cfg: dict, runner=run_reader, snap_path: Path | None = SNAPSHOTS, clock=time.time):
         self.cfg, self.runner, self.snap_path, self.clock = cfg, runner, snap_path, clock
         self.interval = max(30, min(120, cfg.get("interval_s", 45)))
+        self.thresholds = thresholds(cfg.get("alerts"), self.interval)
         self.cards: dict[str, dict] = {}
         self.tracks = {s["id"]: EquityTrack() for s in cfg["strategies"]}
         self.hist: dict[str, list] = {}  # 成交重建的倍数曲线，每轮读到成交就整条换掉
         self.snaps: dict[str, list] = {s["id"]: [] for s in cfg["strategies"]}  # (t, 净值)，和快照文件同一份
         self.updated_at: float | None = None
-        self._views: tuple | None = None  # ((范围, updated_at), 结果)：曲线只在刷新后才变
+        self._views: dict = {}  # (范围, updated_at) → 结果：曲线只在刷新后才变；出事汇总还要另算一份 all
         self._lock = threading.Lock()
         self._replay()
 
@@ -376,14 +486,20 @@ class Tracker:
     def views(self, rng: str) -> dict:
         """每个策略在这个时间范围里的曲线和数字；同一轮刷新里重复请求直接用上次算的。"""
         key = (rng, self.updated_at)
-        if self._views and self._views[0] == key:
-            return self._views[1]
+        if key in self._views:
+            return self._views[key]
         with self._lock:
             series = {s["id"]: join_series(self.hist.get(s["id"], []), list(self.snaps[s["id"]]), s.get("start_balance"))
                       for s in self.cfg["strategies"]}
         r0 = range_start(rng, self.updated_at or self.clock())
-        out = {k: view(v, rng, r0) for k, v in series.items()}
-        self._views = (key, out)
+        out = {}
+        for k, v in series.items():
+            try:
+                out[k] = view(v, rng, r0)
+            except Exception:  # 一张卡算不出来只让它没有曲线，别让整页 500
+                log.exception("量化曲线 %s 算不出来", k)
+                out[k] = None
+        self._views = {k: v for k, v in self._views.items() if k[1] == self.updated_at} | {key: out}
         return out
 
     def snapshot(self, rng: str = "all") -> dict:
@@ -395,9 +511,16 @@ class Tracker:
                       "color": i, "since": since(s)[0], "since_ts": since(s)[1], "compound": s.get("kind") != "real"}
                      for i, s in enumerate(self.cfg["strategies"])]
         # 按这段的增长速度从快到慢；没有曲线的排最后
-        order = [c["id"] for c in sorted(cards, key=lambda c: -c["view"]["rate"] if c["view"] else float("inf"))]
-        return {"configured": True, "now": self.clock(), "interval": self.interval, "updated_at": self.updated_at, "range": rng,
-                "range_start": range_start(rng, self.updated_at or self.clock()), "order": order, "cards": cards}
+        order = [c["id"] for c in sorted(cards, key=lambda c: -c["view"]["rate"] if c["view"] and c["view"]["rate"] is not None else float("inf"))]
+        now, va, th = self.clock(), self.views("all"), self.thresholds
+        for c, s in zip(cards, self.cfg["strategies"]):
+            if s.get("kind") != "real":
+                c["qualify"] = qualify(va.get(s["id"]), c.get("metrics"), th["qualify"])
+        alerts = [a for c in cards for a in card_alerts(c, va.get(c["id"]), th, now)]
+        alerts.sort(key=lambda a: a["level"] != "bad")  # 稳定排序：同级保持账户顺序
+        return {"configured": True, "now": now, "interval": self.interval, "updated_at": self.updated_at, "range": rng,
+                "range_start": range_start(rng, self.updated_at or now), "order": order, "cards": cards,
+                "thresholds": th, "alerts": alerts}
 
 
 _tracker: Tracker | None = None

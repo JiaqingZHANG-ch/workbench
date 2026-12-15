@@ -1,5 +1,6 @@
 """量化页：交易盈亏剔除出入金、倍数、回撤、离本金线、离线判断、读取脚本的只读保证、缓存和单卡出错。全部用假数据。"""
 import json
+import math
 import subprocess
 import threading
 import time
@@ -417,3 +418,322 @@ def test_api_passes_range_through(monkeypatch):
     monkeypatch.setattr(quant, "_tracker", t)
     got = TestClient(api.app).get("/api/quant?range=7d").json()
     assert got["range"] == "7d" and got["range_start"] == T0 + 100 - 7 * DAY and len(got["order"]) == 2
+
+
+# ---------- 账本：每日盈亏、够格线、出事汇总 ----------
+
+def d_of(t):
+    return time.strftime("%Y-%m-%d", time.gmtime(t))
+
+
+def test_daily_sim_splits_server_days_and_opens_on_rebuilt_balance():
+    s = cfg_sim(start_time=stamp(T0 - 60 * DAY), server_utc_offset_h=2)
+    deals = [deal(T0 - 61 * DAY, 1, 777),  # 起点之前：不算
+             deal(T0 - 58 * DAY, 1, 1000),  # 56 天之外：不出行，但算进之后的开盘余额
+             deal(T0 + 3600, 1, 100), deal(T0 + DAY - 1, 1, -50, comm=-2),  # 服务器日 T0 的最后一秒
+             deal(T0 + DAY, 0, comm=-1, entry=0),  # 下一服务器日的开仓：佣金算盈亏，不算平仓笔数
+             deal(T0 + DAY + 5, 2, 5000, magic=0),  # 入金：不进盈亏，也不进开盘余额
+             deal(T0 + DAY + 60, 1, 220)]
+    now = T0 + DAY + 3600 - 2 * 3600  # 服务器时钟 = T0 + 1 天 + 1 小时
+    rows = quant.daily(s, deals, int(now + 2 * 3600))
+    assert rows == [{"d": d_of(T0), "pnl": 48.0, "ret": round(48 / 11000, 6), "n": 2},
+                    {"d": d_of(T0 + DAY), "pnl": 219.0, "ret": round(219 / 11048, 6), "n": 1}]
+    assert rows[-1]["pnl"] == quant.metrics(s, raw_ok(deals=deals), now, None)["today"]["pnl"]  # 和「今天」同一口径
+
+
+def test_daily_window_is_56_server_days():
+    s = cfg_sim(start_time=stamp(T0 - 100 * DAY))
+    rows = quant.daily(s, [deal(T0 - 56 * DAY, 1, 1), deal(T0 - 55 * DAY, 1, 2)], T0 + 10)
+    assert [r["d"] for r in rows] == [d_of(T0 - 55 * DAY)]
+
+
+def test_daily_empty_and_non_positive_base_give_null_ret():
+    assert quant.daily(cfg_sim(), [], T0 + 10) == []
+    s = cfg_sim(start_balance=100.0)
+    rows = quant.daily(s, [deal(T0 + 10, 1, -150), deal(T0 + DAY + 10, 1, 10), deal(T0 + 2 * DAY + 10, 1, 45)], T0 + 2 * DAY + 99)
+    assert [(r["pnl"], r["ret"]) for r in rows] == [(-150.0, -1.5), (10.0, None), (45.0, None)]  # 开盘余额 -50、-40：不除
+    assert quant.daily(cfg_sim(start_balance=0.0), [deal(T0 + 10, 1, 5)], T0 + 99)[0]["ret"] is None
+    r = {"id": "r", "name": "R", "exe": "x", "kind": "real", "cum_from": stamp(T0)}
+    for cap in (0, -5000.0, "10000"):
+        assert quant.daily({**r, "capital": cap}, [deal(T0 + 10, 1, 5)], T0 + 99)[0]["ret"] is None
+
+
+def test_real_today_and_daily_share_a_timed_cum_from():
+    r = {"id": "r", "name": "R", "exe": "x", "kind": "real", "cum_from": stamp(T0 + 2 * 3600), "capital": 10000.0}
+    deals = [deal(T0 + 3600, 1, 500), deal(T0 + 3 * 3600, 1, 20)]  # 第一笔在起点时分之前
+    now = T0 + 5 * 3600
+    m = quant.metrics(r, raw_ok(balance=0.0, equity=0.0, deals=deals), now, None)
+    assert m["today"]["pnl"] == 20.0 == quant.daily(r, deals, now)[-1]["pnl"]
+    assert quant.make_card(r, raw_ok(deals=deals), None, now, None, None)["cum_pnl"] == 20.0
+
+
+def test_daily_real_ret_over_capital_or_null():
+    r = {"id": "r", "name": "R", "exe": "x", "kind": "real", "cum_from": stamp(T0)}
+    deals = [deal(T0 + 10, 2, 9000, magic=0), deal(T0 + 20, 1, 150), deal(T0 + DAY + 20, 1, -30)]
+    assert [x["ret"] for x in quant.daily(r, deals, T0 + DAY + 99)] == [None, None]  # 没配 capital
+    assert [x["ret"] for x in quant.daily({**r, "capital": 10000.0}, deals, T0 + DAY + 99)] == [0.015, -0.003]
+
+
+Q = {"days": 30, "avg_daily": 0.006, "max_dd": 0.08}
+
+
+def dds(bal, eq):
+    return {"dd_balance": {"pct": bal}, "dd_equity": {"pct": eq}}
+
+
+def test_qualify_takes_deepest_of_view_balance_and_equity_drawdown():
+    v = {"days": 31.0, "rate": 0.007, "max_dd": -0.03}
+    assert quant.qualify(v, dds(0.05, 0.04), Q)["max_dd"] == 0.05  # 余额最深
+    assert quant.qualify({**v, "max_dd": -0.06}, dds(0.05, 0.04), Q)["max_dd"] == 0.06  # 曲线最深
+    assert quant.qualify(v, dds(0.02, 0.07), Q) == {"days": 31.0, "avg_daily": 0.007, "max_dd": 0.07, "missing": [], "pass": True}  # 净值最深
+    got = quant.qualify({**v, "days": 12.5}, dds(0.02, 0.09), Q)
+    assert got["missing"] == ["days", "max_dd"] and got["pass"] is False
+
+
+def test_qualify_limits_are_inclusive_and_each_one_counts():
+    m = dds(0.01, 0.01)
+    edge = quant.qualify({"days": 30, "rate": 0.006, "max_dd": -0.08}, m, Q)
+    assert edge["pass"] is True and edge["max_dd"] == 0.08  # 正好压线算达标
+    assert quant.qualify({"days": 29.99, "rate": 0.01, "max_dd": -0.01}, m, Q)["missing"] == ["days"]
+    assert quant.qualify({"days": 40, "rate": 0.0059, "max_dd": -0.01}, m, Q)["missing"] == ["avg_daily"]
+    assert quant.qualify({"days": 40, "rate": 0.01, "max_dd": -0.0801}, m, Q)["missing"] == ["max_dd"]
+
+
+def test_qualify_never_passes_without_a_successful_read(tmp_path):
+    good_view = {"days": 40, "rate": 0.01, "max_dd": -0.01}
+    assert quant.qualify(good_view, dds(0.0, 0.0), Q)["pass"] is True
+    got = quant.qualify(good_view, None, Q)
+    assert got["pass"] is False and got["missing"] == ["days", "avg_daily", "max_dd"]
+    assert quant.qualify(None, None, Q)["missing"] == ["days", "avg_daily", "max_dd"]
+    # 重启后还没读到：曲线只有回放的快照，看着够格也不判达标
+    f = tmp_path / "snap.jsonl"
+    f.write_text("".join(json.dumps({"id": "s", "t": t, "eq": eq}) + "\n" for t, eq in [(T0 - 40 * DAY, 10000.0), (T0, 13000.0)]), encoding="utf-8")
+    t = quant.Tracker({"python": "py", "strategies": [cfg_sim()]}, snap_path=f, clock=lambda: float(T0))
+    c = t.snapshot()["cards"][0]
+    assert c["status"] == "loading" and c["view"]["rate"] > Q["avg_daily"] and c["view"]["days"] >= 30
+    assert c["qualify"]["pass"] is False and c["qualify"]["missing"] == ["days", "avg_daily", "max_dd"]
+
+
+def test_qualify_max_dd_is_never_negative_zero():
+    got = quant.qualify({"days": 1, "rate": 0.0, "max_dd": 0.0}, {}, Q)
+    assert got["max_dd"] == 0 and math.copysign(1, got["max_dd"]) == 1.0
+    assert "-0.0" not in json.dumps(got)
+
+
+TH = {"dd_warn": 0.08, "floor_warn": 0.05, "stale_s": 135}
+
+
+def test_card_alerts_each_kind():
+    now = float(T0)
+    ok = {"id": "a", "name": "A", "status": "ok", "metrics_at": now - 10, "ea": {"state": "on", "basis": "x"},
+          "metrics": {"today": {"stop_out": 0}, "floor": {"pct": 0.2}}}
+    assert quant.card_alerts(ok, {"dd_now": -0.05}, TH, now) == []
+    assert quant.card_alerts({"id": "a", "name": "A", "status": "loading"}, None, TH, now) == []
+    kinds = lambda c, v=None: [(a["kind"], a["level"]) for a in quant.card_alerts(c, v, TH, now)]
+    off = {**ok, "ea": {"state": "off", "basis": "终端的算法交易开关是关的"}}
+    assert kinds(off) == [("offline", "bad")] and "推断" in quant.card_alerts(off, None, TH, now)[0]["text"]
+    real = {**ok, "kind": "real", "ea": {"state": "na", "basis": "参考账户"}, "terminal": {"running": True, "connected": True}}
+    assert kinds(real) == []  # 真钱账户 EA 本来就是 na：不算掉线
+    assert kinds({**real, "status": "offline"}) == [("offline", "bad")]
+    assert kinds({**real, "terminal": {"running": True, "connected": False}}) == [("offline", "bad")]
+    assert kinds({**ok, "metrics_at": now - 136}) == [("stale", "warn")]
+    assert kinds({**ok, "status": "error", "metrics_at": None, "metrics": None}) == [("stale", "warn")]
+    assert kinds(ok, {"dd_now": -0.081}) == [("dd", "warn")]
+    assert kinds(ok, {"dd_now": -0.08}) == []  # 等于警戒线不报
+    assert kinds({**ok, "metrics": {"floor": {"pct": 0.04}}}) == [("floor", "warn")]
+    assert kinds({**ok, "metrics": {"floor": {"pct": 0.05}}}) == []  # 正好等于阈值：不算「不到」
+    assert kinds({**ok, "metrics": {"floor": {"pct": 0.0}}}) == [("floor", "bad")]
+    assert kinds({**ok, "metrics": {"floor": {"pct": -0.01}}}) == [("floor", "bad")]
+    assert kinds({**ok, "metrics": {"today": {"stop_out": 2}}}) == [("stop_out", "bad")]
+    assert kinds({**ok, "status": "offline", "ea": {"state": "off", "basis": "b"}, "metrics": {"today": {"stop_out": 2}}}) == [("offline", "bad")]  # 旧数里的强平不当今天的
+
+
+def test_dd_alert_text_does_not_round_the_threshold():
+    [a] = quant.card_alerts({"id": "a", "name": "A", "status": "ok", "metrics_at": float(T0)}, {"dd_now": -0.076},
+                            {**TH, "dd_warn": 0.075}, float(T0))
+    assert a["text"] == "A：当前回撤 7.6%（警戒线 7.5%）"  # 以前写成「7.6% 超过 8%」
+
+
+def test_metrics_today_counts_stop_outs_for_sim():
+    deals = [deal(T0 - 10, 1, -5, reason=quant.REASON_STOP_OUT), deal(T0 + 10, 1, -50, reason=quant.REASON_STOP_OUT)]
+    assert quant.metrics(cfg_sim(start_time=stamp(T0 - DAY)), raw_ok(deals=deals), T0 + 99, None)["today"]["stop_out"] == 1
+
+
+def ledger_tracker(cfg_extra=None, eq=10300.0, clock=None):
+    sim = cfg_sim(id="sim", name="模拟", start_time=stamp(T0 - DAY), floor=9900.0)
+    real = {"id": "r", "name": "真钱", "exe": "x", "kind": "real", "cum_from": stamp(T0 - DAY), "capital": 10000.0}
+    deals = {"sim": [deal(T0 - DAY + 60, 1, 100), deal(T0 + 60, 1, 202)],
+             "r": [deal(T0 - DAY + 50, 2, 8000, magic=0), deal(T0 - DAY + 60, 1, 50), deal(T0 + 60, 1, -30, reason=quant.REASON_STOP_OUT)]}
+    cfg = {"python": "py", "strategies": [sim, real], **(cfg_extra or {})}
+    return quant.Tracker(cfg, snap_path=None, clock=clock or (lambda: float(T0 + 3600)),
+                         runner=lambda c, s: raw_ok(deals=deals[s["id"]], balance=10302.0, equity=eq if s["id"] == "sim" else 0.0))
+
+
+def test_snapshot_ledger_fields_and_default_thresholds():
+    t = ledger_tracker()
+    t.refresh_once()
+    snap = t.snapshot("7d")
+    c = {x["id"]: x for x in snap["cards"]}
+    assert c["sim"]["cum_pnl"] == 302.0 and c["r"]["cum_pnl"] == 20.0 == c["r"]["metrics"]["real"]["cum_pnl"]
+    assert c["sim"]["daily"] == [{"d": d_of(T0 - DAY), "pnl": 100.0, "ret": 0.01, "n": 1},
+                                 {"d": d_of(T0), "pnl": 202.0, "ret": 0.02, "n": 1}]
+    assert c["r"]["daily"] == [{"d": d_of(T0 - DAY), "pnl": 50.0, "ret": 0.005, "n": 1},
+                               {"d": d_of(T0), "pnl": -30.0, "ret": -0.003, "n": 1}]  # 入金不进来
+    assert "qualify" not in c["r"]
+    assert c["sim"]["qualify"]["missing"] == ["days"] and c["sim"]["qualify"]["days"] == 1.042
+    assert snap["thresholds"] == {"dd_warn": 0.08, "floor_warn": 0.05, "stale_s": 3 * t.interval,
+                                  "qualify": {"days": 30, "avg_daily": 0.006, "max_dd": 0.08}}
+    # 真钱今天有强平（bad）排在模拟离本金线近（warn）前面，即便配置里模拟在前
+    assert [(a["id"], a["kind"], a["level"]) for a in snap["alerts"]] == [("r", "stop_out", "bad"), ("sim", "floor", "warn")]
+
+
+def test_alerts_config_overrides_thresholds():
+    t = ledger_tracker({"alerts": {"floor_warn": 0.01, "stale_s": 999, "qualify": {"days": 1}}})
+    t.refresh_once()
+    snap = t.snapshot()
+    assert snap["thresholds"]["floor_warn"] == 0.01 and snap["thresholds"]["stale_s"] == 999
+    assert snap["thresholds"]["qualify"] == {"days": 1, "avg_daily": 0.006, "max_dd": 0.08}  # 只覆盖给了的那项
+    assert [a["kind"] for a in snap["alerts"]] == ["stop_out"]  # 离本金线 4% 不再报
+    assert snap["cards"][0]["qualify"]["pass"] is True
+
+
+def test_offline_card_keeps_last_ledger_and_goes_stale():
+    now = [float(T0 + 3600)]
+    t = ledger_tracker(clock=lambda: now[0])
+    t.refresh_once()
+    t.runner = lambda c, s: {"terminal_running": False}
+    now[0] += 600
+    t.refresh_once()
+    snap = t.snapshot()
+    sim = snap["cards"][0]
+    assert sim["status"] == "offline" and sim["cum_pnl"] == 302.0 and len(sim["daily"]) == 2
+    # bad 在前；同级按配置里的账户顺序（sim 在 r 前，和 id 的字母序相反），同一账户按报的先后
+    assert [(a["id"], a["kind"], a["level"]) for a in snap["alerts"]] == [
+        ("sim", "offline", "bad"), ("r", "offline", "bad"), ("sim", "stale", "warn"), ("sim", "floor", "warn"), ("r", "stale", "warn")]
+
+
+def test_qualify_and_dd_alert_use_all_range_not_the_requested_one():
+    s = cfg_sim(id="sim", name="模拟", start_time=stamp(T0 - 40 * DAY))
+    deals = [deal(T0 - 39 * DAY, 1, 2000), deal(T0 - 30 * DAY, 1, -1500)]  # 12000 跌到 10500：回撤 12.5%，发生在 7 天之外
+    t = quant.Tracker({"python": "py", "strategies": [s]}, snap_path=None, clock=lambda: float(T0),
+                      runner=lambda c, x: raw_ok(deals=deals, balance=10500.0, equity=10500.0))
+    t.refresh_once()
+    assert t.snapshot("7d")["cards"][0]["view"]["dd_now"] == 0 and t.snapshot("7d")["cards"][0]["view"]["days"] == 7
+    for rng in ("today", "7d", "all"):
+        snap = t.snapshot(rng)
+        q = snap["cards"][0]["qualify"]
+        assert (q["days"], q["max_dd"], q["missing"]) == (40.0, 0.125, ["avg_daily", "max_dd"]), rng
+        assert [(a["id"], a["kind"], a["level"]) for a in snap["alerts"]] == [("sim", "dd", "warn")], rng
+
+
+DEFAULT_TH = {"dd_warn": 0.08, "floor_warn": 0.05, "stale_s": 135, "qualify": {"days": 30, "avg_daily": 0.006, "max_dd": 0.08}}
+
+
+@pytest.mark.parametrize("bad", [
+    "坏的", 3, True, [],
+    {"dd_warn": "0.1", "floor_warn": None, "stale_s": True, "dd_wran": 0.5},
+    {"dd_warn": -0.1, "floor_warn": float("inf"), "stale_s": 0, "qualify": "x"},
+    {"stale_s": float("nan"), "qualify": {"days": False, "max_dd": -1, "avg_daily": None, "dayz": 3}},
+    {"qualify": {"days": "30", "avg_daily": float("-inf"), "max_dd": [0.1]}},
+])
+def test_bad_alerts_config_falls_back_to_defaults_without_500(bad, monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+    from workbench import api
+    t = ledger_tracker({"alerts": bad})
+    t.refresh_once()
+    monkeypatch.setattr(quant, "_tracker", t)
+    r = TestClient(api.app).get("/api/quant")
+    assert r.status_code == 200 and r.json()["thresholds"] == DEFAULT_TH  # 拼错的键也不往外带
+    assert any("alerts" in rec.getMessage() for rec in caplog.records if rec.levelname == "WARNING")
+
+
+def test_alerts_config_keeps_valid_numbers_and_drops_only_bad_ones(caplog):
+    th = quant.thresholds({"dd_warn": 0, "stale_s": 60, "floor_warn": "x", "qualify": {"days": 7, "avg_daily": -0.001, "max_dd": True}}, 45)
+    assert th == {"dd_warn": 0, "floor_warn": 0.05, "stale_s": 60, "qualify": {"days": 7, "avg_daily": -0.001, "max_dd": 0.08}}
+    assert len(caplog.records) == 2  # floor_warn、qualify.max_dd
+    caplog.clear()
+    assert quant.thresholds(None, 45) == DEFAULT_TH and not caplog.records  # 没配 alerts 是正常情况，不记日志
+
+
+# ---------- 倍数 ≤0：真钱亏穿本金、模拟亏穿起点靠入金续跑；一张卡出事不能让整页 500 ----------
+
+def test_view_curve_through_zero_gives_minus_100_rate_and_keeps_drawdown():
+    v = quant.view([(T0, 1.0), (T0 + 3 * DAY, -0.2)], "all", None)  # 以前：复数 → round 报 TypeError
+    assert v["change"] == -1.2 and v["rate"] == -1.0 and v["max_dd"] == -1.2 and v["dd_now"] == -1.2
+    assert quant.view([(T0, 1.0), (T0 + 3600, 0.0)], "7d", None)["rate"] == -1.0  # 刚好亏到 0 也一样
+
+
+def test_view_non_positive_base_or_peak_gives_null_instead_of_dividing():
+    z = quant.view([(T0, 0.0), (T0 + DAY, 0.5)], "all", None)  # 以前：ZeroDivisionError
+    assert z["change"] is None and z["rate"] is None and z["dd_now"] == 0.0
+    assert [p[2] for p in z["points"]] == [None, 0.0]  # 起点 0 不算回撤；之后峰值 > 0 照常
+    n = quant.view([(T0, -0.5), (T0 + DAY, -0.2), (T0 + 2 * DAY, -0.3)], "all", None)
+    assert n["change"] is None and n["rate"] is None and n["dd_now"] is None and n["max_dd"] == 0.0
+    assert [p[2] for p in n["points"]] == [None, None, None]
+    long = quant.view([(T0 + i * 60, -1.0 + i / 2000) for i in range(1000)], "all", None)  # 一桶多个 null 回撤点：降采样别比较 None
+    assert long["points"][-1][1] == round(-1.0 + 999 / 2000, 6) and long["dd_now"] is None
+    assert quant.view([(T0, -0.5), (T0 + DAY, -0.2)], "today", None)["rate"] is None
+
+
+def bad_curve_tracker():
+    """模拟 a 正常；真钱 r 亏掉 1.2 份本金（倍数 1.0 → -0.2）；模拟 b 的曲线按测试塞进去。"""
+    real = {"id": "r", "name": "真钱", "exe": "x", "kind": "real", "cum_from": stamp(T0 - 3 * DAY), "capital": 10000.0}
+    deals = {"a": [deal(T0 - DAY, 1, 300)], "b": [], "r": [deal(T0 - 2 * DAY, 1, -12000)]}
+    cfg = {"python": "py", "strategies": [cfg_sim(id="a", name="A", start_time=stamp(T0 - 3 * DAY)),
+                                          cfg_sim(id="b", name="B", start_time=stamp(T0 - 3 * DAY)), real]}
+    t = quant.Tracker(cfg, snap_path=None, clock=lambda: float(T0),
+                      runner=lambda c, s: raw_ok(deals=deals[s["id"]], balance=10300.0, equity=10300.0))
+    t.refresh_once()
+    return t
+
+
+def get_quant(t, monkeypatch):
+    from fastapi.testclient import TestClient
+    from workbench import api
+    monkeypatch.setattr(quant, "_tracker", t)
+    out = {}
+    for rng in quant.RANGES:
+        r = TestClient(api.app).get(f"/api/quant?range={rng}")
+        assert r.status_code == 200, rng
+        out[rng] = r.json()
+    return out
+
+
+@pytest.mark.parametrize("b_curve, check", [
+    (None, lambda v: v["rate"] is not None),  # 只有真钱 r 穿过 0
+    ([(T0 - 3 * DAY, 0.0), (T0 - DAY, 0.5)], lambda v: v["rate"] is None and v["change"] is None),  # 起点 0
+    ([(T0 - 3 * DAY, -0.5), (T0 - DAY, -0.2)], lambda v: v["rate"] is None and v["dd_now"] is None),  # 峰值 ≤0
+])
+def test_api_survives_non_positive_curves_and_other_cards_are_untouched(b_curve, check, monkeypatch):
+    t = bad_curve_tracker()
+    before = get_quant(t, monkeypatch)
+    if b_curve:
+        t.hist["b"], t.snaps["b"], t._views = b_curve, [], {}
+    got = get_quant(t, monkeypatch)
+    for rng, snap in got.items():
+        c = {x["id"]: x for x in snap["cards"]}
+        assert c["a"]["view"] == {x["id"]: x for x in before[rng]["cards"]}["a"]["view"] and c["a"]["view"]["rate"] is not None
+        # 真钱 r：自起点 / 7 天从 1.0 亏到 -0.2，日均记 -100%；今天的窗口从 -0.2 起，起点 ≤0 给 null
+        assert c["r"]["view"]["last"] == -0.2 and c["r"]["view"]["rate"] == (None if rng == "today" else -1.0)
+        assert ("r", "dd") in [(a["id"], a["kind"]) for a in snap["alerts"]]  # 亏穿本金照样报回撤（出事汇总用 all）
+        if rng == "all":
+            assert check(c["b"]["view"])
+        if b_curve:
+            assert "avg_daily" in c["b"]["qualify"]["missing"]  # 算不出日均 = 数据不足，不达标
+            assert snap["order"] == (["a", "b", "r"] if rng == "today" else ["a", "r", "b"]) and not [a for a in snap["alerts"] if a["id"] == "b" and a["kind"] == "dd"]
+
+
+def test_one_card_view_crash_only_nulls_its_own_view(monkeypatch, caplog):
+    t = bad_curve_tracker()
+    t.hist["b"], t.snaps["b"], t._views = [(T0 - 3 * DAY, 7.77)], [], {}
+    orig = quant.view
+    def view(pts, rng, r0):
+        if pts and pts[0][1] == 7.77:
+            raise RuntimeError("坏曲线")
+        return orig(pts, rng, r0)
+    monkeypatch.setattr(quant, "view", view)
+    for snap in get_quant(t, monkeypatch).values():
+        c = {x["id"]: x for x in snap["cards"]}
+        assert c["b"]["view"] is None and c["a"]["view"]["rate"] is not None and c["r"]["view"] is not None
+        assert snap["order"][0] == "a" and c["b"]["qualify"]["pass"] is False
+    assert any(r.levelname == "ERROR" and r.exc_info and "b" in r.getMessage() for r in caplog.records)

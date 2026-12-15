@@ -135,8 +135,9 @@ a.dp-t:hover svg:last-child{transform:translateX(3px);color:var(--d-ink)}
 .ai-tb{height:8px;border-radius:99px;background:#ECEEF4;box-shadow:inset 0 1px 2px rgba(15,23,42,.06);overflow:hidden}
 .ai-tb i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#8B5CF6,#6366F1 60%,#0891B2);box-shadow:inset 0 1px 0 rgba(255,255,255,.45)}
 .ai-t1 em{font:800 12.5px/1 var(--num);font-style:normal;text-align:right;color:var(--d-ink);font-variant-numeric:tabular-nums}
-.ai-fb{list-style:none;display:flex;flex-direction:column;gap:8px;margin:14px 0 0;padding:0;overflow:hidden}
-.ai-fb li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:9px;align-items:start;font:500 12.5px/1.4 var(--font);color:var(--d-ink2)}
+/* 放不下的那条整条折到看不见的第二列，不在卡底留半行字（矮屏配量化时会发生；放得下时和单列一样） */
+.ai-fb{list-style:none;display:flex;flex-flow:column wrap;align-content:flex-start;gap:8px 24px;margin:14px 0 0;padding:0;overflow:hidden}
+.ai-fb li{width:100%;display:grid;grid-template-columns:22px minmax(0,1fr);gap:9px;align-items:start;font:500 12.5px/1.4 var(--font);color:var(--d-ink2)}
 .ai-fb li>span{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ai-fb b{color:var(--d-ink);font-weight:650;margin-right:6px}
 .fb-i{width:22px;height:22px;padding:4px;border-radius:7px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;background:var(--d-panel2);color:var(--d-ink2)}
@@ -249,7 +250,7 @@ body.settled .dash :is(.arc-in,.hg-area,.cr-sq i.on::after),body.settled .dash>:
 /* 心率 */
 /* 健身 */
 .hg-main{display:flex;align-items:center;gap:10px;flex:1;min-height:0}
-.hg-rad{position:relative;flex:none;width:150px;height:130px}
+.hg-rad{position:relative;flex:none;height:min(130px,100%);aspect-ratio:15/13} /* 行比雷达矮时跟着缩，不压上下的标题和下次训练 */
 .hg-rad svg{width:100%;height:100%;overflow:visible}
 .hg-grid{fill:none;stroke:#F0E2DF;stroke-width:1}.hg-grid.out{fill:#FFF9F7}
 .hg-area{fill:rgba(225,29,72,.16);stroke:var(--d-red);stroke-width:1.9;filter:drop-shadow(0 3px 8px rgba(225,29,72,.22))}
@@ -341,9 +342,11 @@ body.settled .dash :is(.arc-in,.hg-area,.cr-sq i.on::after),body.settled .dash>:
  .dw-big b{font-size:28px}
  .dd{width:min(230px,100%)}
  .fr-dl,.fr-rate,.dw-fr .fr-l .dw-dim,.dw-news .dw-prev{display:none}
- .hg-rad{width:118px;height:102px}.hg-next,.hg-side .dw-dim{display:none}
+ .hg-rad{height:min(102px,100%)}.hg-next,.hg-side .dw-dim{display:none}
  .fr-r:nth-child(3),.gh-r:nth-child(n+3){display:none}.cr-list{gap:3px}
  .fr-days{height:48px}.fr-rg{width:52px;height:52px}
+ /* 配了量化：量化卡占掉路线卡最下一格，知识网（卡里唯一会缩的块）只剩一条 6–19px 灰条，收起来；五条线和反馈照留，点标题去学习页看图 */
+ .dash.has-q .ai-net{display:none}
 }
 /* 平板：两栏，右边的小格挪到下面两行 */
 @media (min-width:821px) and (max-width:1180px){
@@ -351,6 +354,13 @@ body.settled .dash :is(.arc-in,.hg-area,.cr-sq i.on::after),body.settled .dash>:
   grid-template-areas:"hd hd hd hd" "ai ai day day" "gym gym fr fr" "course course news gh"}
  .dash.has-q{grid-template-areas:"hd hd hd hd" "ai ai day day" "gym gym fr fr" "course quant news gh"}
  .dw-fr .fr-l{max-width:50%}
+ /* 路线卡只分到约 250–270px 高：留总进度环、本周目标和「下一步」（一屏先给总体进度和明确下一步），
+    知识网、五条线、反馈在这里本来就被挤成 0 高或裁掉，收起来，点卡片标题去学习页看全 */
+ .ai-net,.ai-thr,.ai-fb{display:none}
+ .ai-top{grid-template-columns:112px minmax(0,1fr)}
+ .ai-rg{width:112px;height:112px}
+ .ai-goal{-webkit-line-clamp:2}
+ .ai-next{margin-top:auto}
 }
 /* 手机：一列为主，球在上，时间线收成一根条 */
 @media (max-width:820px){

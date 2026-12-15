@@ -34,7 +34,7 @@ CONFIG_OPTIONAL = {
     "vault_dir": "健身记录、没懂的问题不抄进知识库，法语纠错本读不到",
 }
 # quant.py 认识的键（tests/test_health.py 用 ast 扫 quant.py，新增的键没登记就失败）
-QUANT_TOP = {"python", "interval_s", "strategies"}
+QUANT_TOP = {"python", "interval_s", "strategies", "alerts"}
 QUANT_STRATEGY = {"id", "name", "short", "sub", "kind", "exe", "login", "ea", "magics", "start_balance", "start_time",
                   "history_from", "server_utc_offset_h", "lot_base", "ea_log_max_min", "ea_deal_max_h", "floor",
                   "capital", "cum_from"}
@@ -100,6 +100,16 @@ def check_quant(path: Path = quant.CONFIG) -> list[dict]:
     elif _missing_path(raw["python"]):
         out.append(_item("warn", "path", "quant-live.json 的 python 指向的路径不存在"))
     out += _unknown(raw, QUANT_TOP, "quant-live.json ")
+    al = raw.get("alerts")
+    if al is not None and not isinstance(al, dict):
+        out.append(_item("warn", "bad", "quant-live.json 的 alerts 不是对象，已忽略，用默认阈值"))
+    elif al:
+        out += _unknown(al, set(quant.ALERT_RULES) | {"qualify"}, "quant-live.json 的 alerts ")
+        q = al.get("qualify")
+        if q is not None and not isinstance(q, dict):
+            out.append(_item("warn", "bad", "quant-live.json 的 alerts.qualify 不是对象，已忽略，用默认值"))
+        elif q:
+            out += _unknown(q, set(quant.QUALIFY_RULES), "quant-live.json 的 alerts.qualify ")
     strategies = raw.get("strategies")
     if not isinstance(strategies, list) or not strategies:
         return out + [_item("error", "bad", "quant-live.json 的 strategies 不是非空列表，量化已关闭")]

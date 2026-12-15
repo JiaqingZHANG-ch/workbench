@@ -146,6 +146,18 @@ def test_quant_bad_strategies_match_what_quant_does(tmp_path):
     assert quant.load(p) is None and any("量化已关闭" in i["msg"] for i in health.check_quant(p))
 
 
+def test_quant_alerts_bad_shape_and_unknown_keys_reported(tmp_path):
+    good = {"id": "a", "name": "A", "exe": "x", "start_balance": 1, "start_time": "2026-01-01"}
+    msgs = lambda **top: [i["msg"] for i in health.check_quant(_quant(tmp_path, [good], **top)) if "alerts" in i["msg"]]
+    assert msgs(alerts={"dd_warn": 0.1, "stale_s": 60, "qualify": {"days": 7, "avg_daily": 0.01, "max_dd": 0.1}}) == []
+    assert msgs(alerts="x") == ["quant-live.json 的 alerts 不是对象，已忽略，用默认阈值"]
+    assert msgs(alerts=[1]) == ["quant-live.json 的 alerts 不是对象，已忽略，用默认阈值"]
+    assert msgs(alerts={"qualify": 3}) == ["quant-live.json 的 alerts.qualify 不是对象，已忽略，用默认值"]
+    got = msgs(alerts={"dd_wran": 0.1, "qualify": {"dayz": 1}})
+    assert got == ["quant-live.json 的 alerts 里有不认识的键 dd_wran（拼错了？已忽略）",
+                   "quant-live.json 的 alerts.qualify 里有不认识的键 dayz（拼错了？已忽略）"]
+
+
 def test_lifespan_survives_null_strategy(tmp_path, monkeypatch):
     async def idle(*a, **k):
         return None

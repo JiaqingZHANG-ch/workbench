@@ -1,7 +1,8 @@
 {
-  "_说明": "复制到 data/quant-live.json（data/ 被 git 忽略）再填真值。这里全是假数据：路径、账号、起点、Magic 都是示例。没配这个文件，量化页和首页小卡都不显示。",
+  "_说明": "复制到 data/quant-live.json（data/ 被 git 忽略）再填真值。这里全是假数据：路径、账号、起点、Magic 都是示例。没配这个文件，量化页和首页小卡都不显示。alerts 可省（省了用代码里的默认阈值，只写要改的那几项）。",
   "python": "C:/path/to/mt5-project/.venv/Scripts/python.exe",
   "interval_s": 45,
+  "alerts": {"dd_warn": 0.08, "floor_warn": 0.05, "stale_s": 135, "qualify": {"days": 30, "avg_daily": 0.006, "max_dd": 0.08}},
   "strategies": [
     {"id": "grid_a", "name": "示例策略 A", "short": "A", "sub": "一句话说明", "exe": "C:/path/to/instances/inst_a/terminal64.exe",
      "login": 1000001, "ea": "ExampleEA_A", "magics": [111101, 111102], "start_balance": 10000.0, "start_time": "2026-01-02 08:00", "history_from": "2026-01-01",
