@@ -134,3 +134,25 @@ export function sharedScale(views, x0s) {
   const pad = Math.max((hi - lo) * 0.06, 0.002);
   return { lo: lo - pad, hi: hi + pad, span: span || 1 };
 }
+
+// ---------- 选哪张卡（上半的大数字、曲线和日历跟着它） ----------
+// 先用存下的 id；它不在这份接口里（卡被删了、换了名）就用默认的稳定版；没有稳定版就第一张模拟卡，再没有就第一张卡。cards 已按接口 order 排好。
+export const DEFAULT_PICK = 'v4_stable';
+export function pickCard(cards, saved) {
+  const has = id => id != null && cards.some(c => c.id === id);
+  if (has(saved)) return saved;
+  if (has(DEFAULT_PICK)) return DEFAULT_PICK;
+  return (cards.find(c => c.kind !== 'real') || cards[0])?.id ?? null;
+}
+
+// 卡的当前倍数：上半卡脚和下方模拟卡同一个口径。实时读数 metrics.multiple 优先，没有才用曲线最后一点（曲线按天采样，会差零点几个千分点）
+export const nowMult = c => c?.metrics?.multiple ?? c?.view?.last ?? null;
+
+// 日历格子放不下完整金额时的紧凑写法：+13,192 → +13.2k，−1,250,000 → −1.3M，不到 1000 写整数。不带币种（币种写在日历标题里）。
+export function kfmt(v) {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const a = Math.abs(v), s = sign(Math.round(a) ? v : 0);
+  const t = a < 999.5 ? String(Math.round(a)) : a < 99950 ? (a / 1000).toFixed(1).replace(/\.0$/, '') + 'k'
+    : a < 999500 ? Math.round(a / 1000) + 'k' : (a / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+  return s + t;
+}

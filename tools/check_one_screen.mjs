@@ -223,6 +223,8 @@ function buildMeasureExpr(expectedHash) {
     }
     const W_ = el => { const r = el.getBoundingClientRect(); return r.width >= 1 && r.height >= 1; };
     // 读屏专用的 1×1 框才算「小到不用管」；一边 1–3.9px 的是被挤扁了，照样判
+    // 计算后的颜色 alpha 为 0：transparent、rgba(0, 0, 0, 0)、rgb(0 0 0 / 0)、color(srgb … / 0)
+    const clear = c => c === 'transparent' || /^rgba\\((?:[^,]+,){3}\\s*0(?:\\.0*)?\\)$|\\/\\s*0(?:\\.0*)?\\s*\\)$/.test(c);
     const tiny = r => r.width < 1 || r.height < 1 || (r.width < 4 && r.height < 4);
     // 后代 / 子项层面的豁免：aria-hidden 装饰、hidden、inert、关着的弹层（局部滚动框本身照样量，里面归它自己）
     // 只给读屏的 sr-only 块（1px + clip-path:inset(50%) / clip:rect(0…)）也看不见，如电脑档 .top:not(.sub)
@@ -255,7 +257,7 @@ function buildMeasureExpr(expectedHash) {
     const clipped = [];
     for (const el of all) {
       const cs = css.get(el);
-      if (!/(hidden|clip)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 4) continue;
+      if (!/(hidden|clip)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight) continue; // 超出多少由下面逐个元素按宽限判
       const r = el.getBoundingClientRect();
       if (cs.webkitLineClamp && cs.webkitLineClamp !== 'none') {
         // 多行省略号藏掉后面的行是故意的；但框被挤得比 N 行还矮，就有该露的行没露、也没有省略号
@@ -275,7 +277,10 @@ function buildMeasureExpr(expectedHash) {
       for (const d of el.querySelectorAll('*')) {
         const dc = css.get(d);
         if (!dc || d.ownerSVGElement || dc.position === 'fixed' || dc.visibility === 'hidden' || !W_(d) || deco(d) || innerBoundary(d, el)) continue; // 图里的线条算在 svg 本身
-        if (d.getBoundingClientRect().bottom <= bottom + 4 || lost.some(x => x.contains(d))) continue;
+        // 字形比行高多出几像素不算，所以给 4px 宽限；画了看得见的下边框的块（卡片、面板）边线裁掉 1px 就看得见，只给 0.5px。透明占位边框（alpha 0）不算
+        const edge = parseFloat(dc.borderBottomWidth) > 0 && dc.borderBottomStyle !== 'none' && !clear(dc.borderBottomColor);
+        const tol = edge ? 0.5 : 4;
+        if (d.getBoundingClientRect().bottom <= bottom + tol || lost.some(x => x.contains(d))) continue;
         lost.push(d);
       }
       // 只有文字的框：按行量，被裁的行算丢（字形比行高多出的几像素不算）；里层自己裁的（多行省略号等）归里层管

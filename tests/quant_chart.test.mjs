@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { niceStep, ticks, decimals, trough, valueAt, pct, mult, span, principal, envelope, giveback, floorText } from '../web/quant-chart.js';
+import { niceStep, ticks, decimals, trough, valueAt, pct, mult, span, principal, envelope, giveback, floorText, pickCard, DEFAULT_PICK, kfmt, nowMult } from '../web/quant-chart.js';
 
 test('刻度：1/2/2.5/5 的整步，覆盖整个范围', () => {
   assert.equal(niceStep(0.4, 4), 0.1);
@@ -181,4 +181,46 @@ test('本金线文案：在线上写「距」，跌破写「跌破」并标 bad'
   assert.equal(b.value, '跌破 5.0%');
   assert.equal(floorText(0).bad, true);
   assert.equal(floorText(null), null);
+});
+
+test('选卡：存下的优先；失效用稳定版；没有稳定版用第一张模拟卡；再没有用第一张卡', () => {
+  const real = { id: 'acc2', kind: 'real' }, st = { id: DEFAULT_PICK, kind: 'sim' }, s7 = { id: 'v4_s7', kind: 'sim' }, cf = { id: 'cf_s', kind: 'sim' };
+  assert.equal(DEFAULT_PICK, 'v4_stable');
+  assert.equal(pickCard([real, st, s7, cf], 'cf_s'), 'cf_s');
+  assert.equal(pickCard([real, st, s7, cf], 'acc2'), 'acc2');
+  assert.equal(pickCard([real, st, s7, cf], null), 'v4_stable'); // 第一次打开
+  assert.equal(pickCard([real, st, s7, cf], 'gone'), 'v4_stable'); // 存下的卡已经不在接口里
+  assert.equal(pickCard([real, s7, cf], 'gone'), 'v4_s7'); // 没有稳定版：第一张模拟卡，不是排在前面的真钱卡
+  assert.equal(pickCard([real], undefined), 'acc2');
+  assert.equal(pickCard([], 'acc2'), null);
+});
+
+test('选卡：接口顺序里稳定版不在第一个、存下的是已删掉的卡，也回落到稳定版', () => {
+  const api = ['v4_s7', 'v4_stable', 'acc2', 'trend_s'].map(id => ({ id, kind: id === 'acc2' ? 'real' : 'sim' })); // 同接口 order
+  assert.equal(pickCard(api, 'v4_roll'), 'v4_stable'); // 滚动版已从配置拿掉
+  assert.equal(pickCard(api, 'cf_s'), 'v4_stable');
+  assert.equal(pickCard(api, null), 'v4_stable'); // 按 id 选，不取第一个
+  assert.equal(pickCard(api, 'trend_s'), 'trend_s');
+});
+
+test('紧凑金额：千写 k、百万写 M，带正负号，不带币种', () => {
+  assert.equal(kfmt(13192), '+13.2k');
+  assert.equal(kfmt(-12152), '−12.2k');
+  assert.equal(kfmt(21794.4), '+21.8k');
+  assert.equal(kfmt(1000), '+1k');
+  assert.equal(kfmt(999.4), '+999');
+  assert.equal(kfmt(-62), '−62');
+  assert.equal(kfmt(0.3), '0');
+  assert.equal(kfmt(123456), '+123k');
+  assert.equal(kfmt(-1250000), '−1.3M');
+  assert.equal(kfmt(null), '—');
+  assert.equal(kfmt(NaN), '—');
+  assert.equal(kfmt(Infinity), '—');
+  assert.equal(kfmt(-Infinity), '—');
+});
+
+test('nowMult：有实时倍数就用它，没有才用曲线最后一点', () => {
+  assert.equal(nowMult({ metrics: { multiple: 1.563 }, view: { last: 1.561 } }), 1.563);
+  assert.equal(nowMult({ metrics: {}, view: { last: 1.561 } }), 1.561);
+  assert.equal(nowMult({ metrics: null, view: null }), null);
 });

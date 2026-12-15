@@ -54,7 +54,15 @@ body[data-m=quant]::before,body[data-m=quant]::after{display:none} /* 全站的�
 .qx .q-link:hover{background:#E6DFD2}
 
 .qx .q-stmt{padding:12px 16px 11px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
-.qx .q-sth{display:flex;align-items:center;justify-content:space-between;flex:none}
+.qx .q-sth{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+.qx .q-accs{margin-right:auto;display:inline-flex}
+/* 真钱卡的切换按钮（选中 = 墨色实底）；手机上标题行让位，同一个按钮放进大数字卡的卡头 */
+.qx .q-acc{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--surface);border:1px solid var(--line);white-space:nowrap;min-height:24px}
+.qx .q-acc i{width:6px;height:6px;border-radius:50%;border:1.5px solid currentColor}
+.qx .q-acc:hover{background:var(--well)}
+.qx .q-acc[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.qx .q-acc[aria-pressed=true] i{background:currentColor}
+.qx .q-rhead .q-acc{display:none}
 .qx .q-real{flex:1;display:flex;flex-direction:column;gap:8px;justify-content:space-between}
 .qx .q-rcard{padding:9px 12px;border-radius:8px;background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 2px 8px rgba(28,25,23,.08);display:flex;flex-direction:column;gap:4px;flex:none}
 .qx .q-rcard.hot{background:var(--neg-bg);border-color:var(--neg);box-shadow:0 2px 8px rgba(184,50,39,.14)}
@@ -102,7 +110,7 @@ body[data-m=quant]::before,body[data-m=quant]::after{display:none} /* 全站的�
 .qx .q-plot.hot .q-line{stroke:#B83227}.qx .q-plot.hot .q-end{fill:#B83227}
 .qx .q-vl{stroke:#57534E;stroke-width:1;stroke-dasharray:2 2}
 .qx .q-vc{fill:#FFFDF9;stroke:#57534E;stroke-width:1.6}
-.qx .q-vt{fill:#292524;font-size:11.5px;font-weight:600;font-family:var(--sans)}
+.qx .q-vt{fill:#292524;font-size:11.5px;font-weight:600;font-family:var(--sans);paint-order:stroke;stroke:var(--surface);stroke-width:6px;stroke-linejoin:round} /* 纸色描边（两侧各 3px，盖住字缝）：曲线从标注下穿过时字还清楚 */
 .qx .q-plot.hot .q-vt{fill:#8B221A}
 .qx .q-lg line{stroke:#78716C;stroke-width:1.35;stroke-dasharray:4 3}
 .qx .q-lg rect{fill:rgba(120,113,108,.34);stroke:rgba(120,113,108,.6)}
@@ -145,8 +153,11 @@ body[data-m=quant]::before,body[data-m=quant]::after{display:none} /* 全站的�
 .qx .q-sims{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(min-content,1fr);gap:9px}
 .qx .q-sim{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 11px;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;min-height:0;min-width:0}
 .qx .q-sim:hover{background:var(--well);border-color:rgba(28,25,23,.24)}
+.qx .q-sims.many{grid-template-columns:repeat(3,minmax(0,1fr))}
 .qx .q-sim.ok{background:#F4FAF6;border-color:rgba(19,111,72,.34)}
 .qx .q-sim.broken{background:var(--neg-bg);border-color:rgba(184,50,39,.42)}
+/* 选中的卡：和上半大数字卡一样的墨色框（多出的半像素用内阴影补，不挤动版面） */
+.qx .q-sim.sel{border-color:var(--ink);box-shadow:inset 0 0 0 .5px var(--ink),0 2px 8px rgba(28,25,23,.08)}
 .qx .q-sim.dim :is(.q-msvg,.q-gt){opacity:.55}.qx .q-sim.dim .q-gv{color:var(--muted)}
 .qx .q-stop{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;flex:none}
 .qx .q-sid{display:flex;flex-direction:column;min-width:0}
@@ -271,6 +282,8 @@ body[data-m=quant]::before,body[data-m=quant]::after{display:none} /* 全站的�
   /* 手机：外壳上下占掉约 170px，「实盘账户」标题行让位，「明细」挪进卡片右上角 */
   .qx .q-sth{display:none}
   .qx .q-rmore{display:inline-flex;align-items:center;font-size:10px;padding:1.5px 6px}
+  .qx .q-rhead .q-acc{display:inline-flex;font-size:10px;padding:1.5px 6px;gap:4px}
+  .qx .q-rhead .q-acc[aria-pressed=true]{display:none} /* 选的就是真钱：卡头已经写着它 */
   .qx.alerting .q-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap} /* 红条已写明几项异常；状态行留给读屏 */
   .qx .q-link{font-size:10px;padding:1.5px 6px}
   .qx .q-rcard{padding:5px 8px;border-radius:6px;gap:2px}
@@ -290,6 +303,7 @@ body[data-m=quant]::before,body[data-m=quant]::after{display:none} /* 全站的�
   .qx .q-curve{padding:4px 8px}
   .qx .q-ctop{display:none}
   .qx .q-plot{flex:none;height:94px}
+  .qx.alerting .q-plot{height:80px} /* 警报条占了一行：曲线让出来，别让备选池底边被裁 */
   .qx .q-note{display:none} /* 口径说明在明细抽屉里也有 */
   .qx .q-ax,.qx .q-lg text{font-size:10px}
   .qx .q-vt{font-size:10px}

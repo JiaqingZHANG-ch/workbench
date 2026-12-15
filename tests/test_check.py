@@ -567,6 +567,37 @@ def test_browser_empty_page_nav_error_and_pageerror_fail():
         srv_err.server_close()
 
 
+@pytest.mark.browser
+@requires_browser
+def test_browser_clipped_bottom_border_fails_transparent_and_borderless_pass():
+    # 卡片 overflow:hidden 高 100px，里面的块下边超出 2px：在 4px 字形宽限之内，只有「看得见的下边框」被裁才判 ✗
+    def page(inner_style: str) -> bytes:
+        card = (
+            '<div style="width:300px;height:100px;overflow:hidden;background:#fff">'
+            f'<div style="box-sizing:border-box;height:100px;margin-top:2px;{inner_style}">卡片内容</div></div>'
+        )
+        return (
+            f'<!doctype html><html><head>{WB_HEAD}</head><body><main id="app"></main>'
+            f"<script>document.getElementById('app').innerHTML = '{card}';</script>"
+            "</body></html>"
+        ).encode("utf-8")
+
+    cases = [
+        ("border-bottom:1px solid #1C1917", 1),  # 可见下边框被裁 2px
+        ("border-bottom:1px solid transparent", 0),  # 透明占位边框：仍给 4px 宽限
+        ("", 0),  # 没有边框
+    ]
+    for style, want in cases:
+        srv, url = _serve_once(200, page(style))
+        try:
+            r = _run_one_screen(url, render_wait_ms=1500, settle_ms=50)
+            assert r.returncode == want, f"{style!r}: " + r.stdout + r.stderr
+            assert ("卡片里被裁掉" in r.stdout) == bool(want), f"{style!r}: " + r.stdout
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 def test_font_origins_rejects_8790_and_non_local_and_check_py_strips_env(monkeypatch, tmp_path):
     # 1) 环境变量 ONE_SCREEN_FONT_ORIGINS 含 8790 或非本机 origin 时，check_one_screen.mjs 直接判 ✗ 并退出
     for bad_origin in ("http://127.0.0.1:8790", "http://localhost:8790", "https://evil.example"):
