@@ -211,7 +211,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-cap.big{display:flex;flex-direction:column;height:180px;margin-top:16px;padding:0}
 .gy-cap.big .gy-d7{font-size:11px;margin-top:8px}
 
-/* ===== 体重一条：大字 + 「→ 72 kg · 还差 13」+ 细进度条 + 「+」 ===== */
+/* ===== 体重一条：大字 + 「→ 目标体重 · 还差多少」+ 细进度条 + 「+」 ===== */
 .gy-wtl{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;padding:14px 18px}
 .gy-wtl>h2{flex:none;font:700 14px/1 var(--font)}
 .gy-hb{all:unset;cursor:pointer;border-radius:6px}
