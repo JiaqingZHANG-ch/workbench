@@ -119,7 +119,7 @@ def test_build_four_groups_in_order(tmp_path):
     _put_review(tmp_path, "模式识别", ["- [x] 01 贝叶斯决策", "- [ ] 02 线性分类"])
 
     text = skills.build(c, [])
-    assert text.startswith("# 技能清单\n\n工作台自动生成，只用来看：学完一课、勾完一章就整份重写。写进简历的说法在 [[技能清单｜简历说法]]。")
+    assert text.startswith("# 技能清单\n\n工作台自动生成，只用来看：学完一课、勾完一章就整份重写。")
     assert "Python 编码 1 课 · AI 原理与 Agent 1 课 · 学习路线 1 步 · 学校课程 1 章" in text
     heads = ["## Python 编码", "## AI 原理与 Agent 工程", "## 学习路线", "## 学校课程"]
     pos = [text.index(h) for h in heads]

@@ -979,7 +979,7 @@ export async function render(root, alive) {
     open([shut(), el('h3', name), top, ch, ol, el('p', k === 'sleep' ? '从 Apple Watch 读；手表没戴的那晚是空的，不算进平均' : '从 iPhone / Apple Watch 读', { className: 'note' })]);
   }
 
-  // 体重一条：最近一次（没称过就是计划起点）大字 + 「→ 72 kg · 还差 13」+ 一根细进度条 + 「+」称重；点开看历次称重、曲线、改目标
+  // 体重一条：最近一次（没称过就是计划起点）大字 + 「→ 目标体重 · 还差多少」+ 一根细进度条 + 「+」称重；点开看历次称重、曲线、改目标
   function weightTile(b) {
     const c = card('gy-wtl tap'), g = b?.goal, head = el('h2');
     if (!g) {

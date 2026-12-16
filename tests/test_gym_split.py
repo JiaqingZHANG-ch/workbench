@@ -1,11 +1,12 @@
 """五分化：健身页练哪天跟着日程里健身那一格走（01-每日/健身计划.md）。"""
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from workbench.config import Config
-from workbench.gym import plan, store
+from workbench.gym import plan, rules, store
 from workbench.gym.rules import MUSCLES, load_demos, load_exercises, load_split, pick_day
 from workbench.gym.store import SetLog
 from workbench.schedule import gym_days
@@ -32,11 +33,12 @@ def test_gym_days_skip_rows_that_only_mention_gym(tmp_path):
 
 
 @pytest.mark.parametrize("text,last,want", [
-    ("健身：肩 + 三头 + 腹（递减组）", None, 4),
-    ("健身：背+二头", None, 2),
+    ("健身：推（胸+三头）", None, 1),
+    ("健身：拉（背 + 二头）", None, 2),
     ("健身：腿", "d4", 3),
     ("健身：第 1 天", "d3", 1),
-    ("健身：背 + 二头 + 肩强化", None, 5),
+    ("健身：肩（强化）", None, 4),
+    ("健身：手臂 + 核心", None, 5),
     ("健身（下午有空，必去）", "d4", 5),  # 没写部位：接着上次练到的那天
     ("健身（下午有空，必去）", "d5", 1),
     ("健身（下午有空，必去）", None, 1),
@@ -46,14 +48,13 @@ def test_pick_day(text, last, want):
 
 
 def test_today_follows_schedule_parts(tmp_path):
-    cfg = cfg_with(tmp_path, {MON: ["健身：肩 + 三头 + 腹（递减组）"]})
+    cfg = cfg_with(tmp_path, {MON: ["健身：肩"]})
     r = plan.next_session(cfg, store.connect(cfg.db_path), MON)
-    assert r["kind"] == "d4" and r["title"] == "第 4 天 · 肩 + 三头 + 腹"
-    assert ids(r) == ["seated_db_press", "db_lateral_raise", "reverse_pec_deck", "cable_pushdown",
-                      "overhead_cable_extension", "cable_crunch", "cable_woodchop"]
+    assert r["kind"] == "d4" and r["title"] == "第 4 天 · 肩"
+    assert ids(r) == ["seated_db_press", "db_lateral_raise", "reverse_pec_deck", "cable_lateral_raise"]
     first = r["pairs"][0]["a"]
-    assert (first["sets"], first["rep_low"], first["rep_high"]) == (4, 6, 10)
-    assert "递减" in first["note"]
+    assert (first["sets"], first["rep_low"], first["rep_high"]) == (3, 8, 12)
+    assert first["note"]
     assert first["primary"] == "front_delts" and "triceps" in first["secondary"]
 
 
@@ -75,10 +76,34 @@ def test_unnamed_row_picks_the_day_not_trained_longest(tmp_path):
     assert r["rotation"]["next"] == "d4" and r["kind"] == "d4"
 
 
+def _write_rule_fixture_split(tmp_path, monkeypatch):
+    """独立测试计划：用来测减量周去技巧、缺失换替代、痛停跳肌群，不耦合通用模板里的具体动作和组数。"""
+    p = tmp_path / "data" / "gym-split.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    split = {
+        "warmup": [{"name": "轻重量热身", "time": "5 分钟", "video_of": "first", "cues": ["轻重量试动作"]}],
+        "warmup_videos": {},
+        "days": [
+            {"n": 1, "name": "日1", "groups": [[{"id": "db_bench", "sets": 3, "reps": [8, 12]}]]},
+            {"n": 2, "name": "日2", "groups": [[{"id": "lat_pulldown", "sets": 3, "reps": [8, 12]}]]},
+            {"n": 3, "name": "日3", "groups": [[{"id": "smith_squat", "sets": 3, "reps": [8, 12]}]]},
+            {"n": 4, "name": "肩 + 三头 + 腹", "groups": [
+                [{"id": "seated_db_press", "sets": 4, "reps": [6, 10], "note": "最后一组递减"}],
+                [{"id": "cable_pushdown", "sets": 3, "reps": [10, 12]},
+                 {"id": "overhead_cable_extension", "sets": 3, "reps": [12, 15]}],
+                [{"id": "cable_crunch", "sets": 3, "reps": [12, 15]}],
+            ]},
+            {"n": 5, "name": "日5", "groups": [[{"id": "db_curl", "sets": 3, "reps": [10, 12]}]]},
+        ],
+    }
+    p.write_text(json.dumps(split, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(rules, "USER_SPLIT", p)
+
+
 def test_pump_day_keeps_its_supersets(tmp_path):
-    cfg = cfg_with(tmp_path, {MON: ["健身：背 + 二头 + 肩强化"]})
+    cfg = cfg_with(tmp_path, {MON: ["健身：手臂 + 核心"]})
     r = plan.next_session(cfg, store.connect(cfg.db_path), MON)
-    assert r["pairs"][2]["a"]["id"] == "straight_arm_pulldown" and r["pairs"][2]["b"]["id"] == "face_pull"
+    assert r["pairs"][2]["a"]["id"] == "cable_pushdown" and r["pairs"][2]["b"]["id"] == "rope_hammer_curl"
     # 同器械原则：所有超级组（len==2）两端必须使用同一类器械
     ex = load_exercises()
     for d in load_split()["days"]:
@@ -97,6 +122,7 @@ def test_warmup_steps_have_text_and_video(tmp_path):
 
 
 def test_deload_halves_sets_and_drops_techniques(tmp_path, monkeypatch):
+    _write_rule_fixture_split(tmp_path, monkeypatch)
     monkeypatch.setattr(plan, "deload_next_week", lambda *a: True)
     cfg = cfg_with(tmp_path, {MON: ["健身：肩 + 三头 + 腹"]})
     db = store.connect(cfg.db_path)
@@ -105,7 +131,8 @@ def test_deload_halves_sets_and_drops_techniques(tmp_path, monkeypatch):
     assert r["deload"] and r["pairs"][0]["a"]["sets"] == 2 and r["pairs"][0]["a"]["note"] == "减量周：不做技巧"
 
 
-def test_unavailable_uses_alt_and_pain_skips_muscle(tmp_path):
+def test_unavailable_uses_alt_and_pain_skips_muscle(tmp_path, monkeypatch):
+    _write_rule_fixture_split(tmp_path, monkeypatch)
     cfg = cfg_with(tmp_path, {MON: ["健身：肩 + 三头 + 腹"]})
     db = store.connect(cfg.db_path)
     store.mark_unavailable(db, "seated_db_press")
@@ -132,3 +159,31 @@ def test_split_data_is_complete():
     for s in load_split()["warmup"]:
         assert s["cues"]
     assert all(demos[e]["video"] for e in ex)
+
+
+def test_load_split_reads_user_data_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules, "USER_SPLIT", Path("data/gym-split.json"))
+    monkeypatch.chdir(tmp_path)
+    p = tmp_path / "data" / "gym-split.json"
+    p.parent.mkdir(parents=True)
+    custom = {"warmup": [], "warmup_videos": {}, "days": [{"n": 1, "name": "自定义推", "groups": []}]}
+    p.write_text(json.dumps(custom, ensure_ascii=False), encoding="utf-8")
+    assert load_split() == custom
+
+
+def test_load_split_falls_back_to_template_without_user_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules, "USER_SPLIT", Path("data/gym-split.json"))
+    monkeypatch.chdir(tmp_path)
+    got = load_split()
+    assert [d["n"] for d in got["days"]] == [1, 2, 3, 4, 5]
+    assert got["days"][0]["name"] == "推（胸 + 三头）"
+
+
+def test_load_split_raises_on_corrupt_user_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules, "USER_SPLIT", Path("data/gym-split.json"))
+    monkeypatch.chdir(tmp_path)
+    p = tmp_path / "data" / "gym-split.json"
+    p.parent.mkdir(parents=True)
+    p.write_text("{坏了", encoding="utf-8")
+    with pytest.raises(ValueError, match="gym-split.json"):
+        load_split()

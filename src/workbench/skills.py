@@ -6,7 +6,7 @@ from workbench import code_course, lessons, review, route
 from workbench.schedule_edit import _write_atomic
 
 FILE = "技能清单.md"
-HEAD = "# 技能清单\n\n工作台自动生成，只用来看：学完一课、勾完一章就整份重写。写进简历的说法在 [[技能清单｜简历说法]]。"
+HEAD = "# 技能清单\n\n工作台自动生成，只用来看：学完一课、勾完一章就整份重写。"
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _RECORD_RE = re.compile(r"<!--\s*lesson:([^\s>]+)\s*-->\s*\r?\n###\s*(\d{4}-\d{2}-\d{2})\b")
 _WIKILINK_RE = re.compile(r"\[\[(?:[^\]|]+\|)?([^\]]+)\]\]")

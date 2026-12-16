@@ -94,3 +94,10 @@ def no_background_ai(monkeypatch):
     """法语页打开时会在后台叫 AI 出今天的新句；测试里不许真的去调（会花钱、还会在测试结束后写临时目录）。"""
     from workbench import french_life
     monkeypatch.setattr(french_life, "_kick", lambda cfg, today: False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_user_split(monkeypatch, tmp_path):
+    """测试默认不读本机 data/gym-split.json，免得主仓库跑 pytest 读到个人计划；测用户文件的用例显式覆盖 USER_SPLIT。"""
+    from workbench.gym import rules
+    monkeypatch.setattr(rules, "USER_SPLIT", tmp_path / "no-such-gym-split.json")

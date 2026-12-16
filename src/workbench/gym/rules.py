@@ -4,6 +4,9 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from importlib import resources
+from pathlib import Path
+
+USER_SPLIT = Path("data/gym-split.json")  # 个人训练计划（相对仓库根，不进 git）；存在时优先读它
 
 MUSCLES = ["chest", "back", "front_delts", "side_delts", "rear_delts", "biceps", "brachialis", "forearms",
            "triceps", "abs", "obliques", "quads", "hamstrings", "glutes", "calves"]
@@ -46,6 +49,15 @@ def load_demos() -> dict[str, dict]:
 
 
 def load_split() -> dict:
+    """优先读本机 data/gym-split.json；没有才用仓库自带的通用模板。JSON 坏了直接报错，不悄悄退回模板。"""
+    if USER_SPLIT.exists():
+        try:
+            data = json.loads(USER_SPLIT.read_text("utf-8"))
+        except json.JSONDecodeError as e:
+            raise ValueError(f"训练计划文件 {USER_SPLIT} JSON 格式错误（第 {e.lineno} 行第 {e.colno} 列）：{e.msg}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"训练计划文件 {USER_SPLIT} 顶层必须是 JSON 对象")
+        return data
     return json.loads(resources.files("workbench.gym").joinpath("split.json").read_text("utf-8"))
 
 
