@@ -4,8 +4,11 @@
 HTTP 请求链路里绝不联网，所有抓取由 tools/radar_fetch.py 在定时任务中执行。
 """
 import json
+import os
 import re
+import shutil
 import sqlite3
+import subprocess
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -32,7 +35,6 @@ STATE_KEYS = frozenset({"is_read", "saved_to_topic", "queued_for_deep_dive"})
 STALE_HOURS = 36
 MAX_ONE_LINER_LEN = 40
 MAX_SECTION_MD_LEN = 6000
-X_NOT_SELECTED_ERROR = "X 采集器还没选定"
 
 # 公开 AI 关键词表：短词按词边界匹配，长词/短语按子串（大小写不敏感）匹配
 AI_WORD_RE = re.compile(
@@ -446,9 +448,7 @@ def get_board(
 
     as_of = last_ok["started_at"] if last_ok else None
     stale = is_stale(as_of, now=now)
-    if last_run is None:
-        error = X_NOT_SELECTED_ERROR if board == "x_hot" else None
-    elif last_run["ok"]:
+    if last_run is None or last_run["ok"]:
         error = None
     else:
         error = last_run["error"] or "抓取失败"
@@ -769,3 +769,141 @@ def health_status(db_path: Path, *, now: datetime | None = None) -> dict:
     if not problems:
         return {"status": "ok", "detail": f"三个榜均在 {STALE_HOURS} 小时内更新"}
     return {"status": "warn", "detail": "；".join(problems)}
+
+
+# ---- X 采集器（卡 B，jackwener/twitter-cli v0.9.0）----
+# 只读：只调 `twitter user-posts <handle> --max 20 --json`，不发帖、不点赞、不关注。
+X_COOKIE_FILE = "x_cookie.env"  # 放在 data/ 下，内容是小号的完整 Cookie 请求头；.env 后缀 backup.py 不备份
+X_CLI_HOME = "x_cli_home"  # data/ 下的空目录，当 twitter-cli 的家目录和浏览器目录
+X_MAX_PER_HANDLE = 20
+X_TOP_N = 20
+X_TIMEOUT_SECONDS = 60
+X_WINDOW_HOURS = 48
+X_HANDLE_RE = re.compile(r"[A-Za-z0-9_]{1,15}")
+_X_ERROR_CODE_RE = re.compile(r"[a-z_]{1,30}")
+_X_PASS_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "TEMP", "TMP",
+               "TWITTER_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+
+
+class XFetchError(RuntimeError):
+    """X 抓取失败；消息直接进 fetch_runs.error，只写中文原因，绝不带 cookie 或工具原始输出。"""
+
+
+def parse_twitter_cli_posts(stdout: str, handle: str = "?") -> list[dict]:
+    """把 twitter-cli 的 JSON 输出 {ok, schema_version, data:[tweet]} 转成 save_board_snapshot 要的条目。
+
+    转推和广告跳过（不是作者本人的帖子）；账号不存在返回 []，其余错误抛 XFetchError。
+    """
+    try:
+        payload = json.loads(stdout)
+    except ValueError:
+        raise XFetchError(f"twitter-cli 输出解析失败（@{handle}：不是 JSON）") from None
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        code = (payload.get("error") or {}).get("code") if isinstance(payload.get("error"), dict) else None
+        code = code if isinstance(code, str) and _X_ERROR_CODE_RE.fullmatch(code) else "未知错误"
+        if code == "not_authenticated":
+            raise XFetchError(f"X cookie 失效或不完整，请用小号重新登录并更新 data/{X_COOKIE_FILE}")
+        if code == "not_found":
+            return []  # 账号改名或注销：跳过这一个，不拖垮整个榜
+        raise XFetchError(f"X 抓取失败（@{handle}：{code}）")
+    try:
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise ValueError
+        out: list[dict] = []
+        for tw in payload["data"]:
+            if tw.get("isRetweet") or tw.get("isPromoted"):
+                continue
+            tweet_id = str(tw["id"])
+            screen = str(tw["author"]["screenName"])
+            if not tweet_id.isdigit() or not X_HANDLE_RE.fullmatch(screen):
+                raise ValueError
+            likes = int(tw["metrics"]["likes"])
+            text = " ".join(str(tw.get("text") or "").split())
+            try:
+                dt = datetime.fromisoformat(tw.get("createdAtISO") or "")
+                posted_at = dt.isoformat() if dt.tzinfo else None
+            except ValueError:
+                posted_at = None
+            out.append({
+                "id": f"x:{tweet_id}",
+                "tweet_id": tweet_id,
+                "source": "x",
+                "title": text[:80],
+                "author_name": tw["author"].get("name") or None,
+                "handle": f"@{screen}",
+                "avatar_url": tw["author"].get("profileImageUrl") or None,
+                "url": f"https://x.com/{screen}/status/{tweet_id}",
+                "desc": text or None,
+                "lang": None,
+                "ai_related": is_ai_related(text),
+                "posted_at": posted_at,
+                "likes": likes,
+                "metric_value": likes,
+                "metric_total": likes,
+            })
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise XFetchError(f"twitter-cli 输出解析失败（@{handle}：格式不对）") from None
+    return out
+
+
+def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"),
+            timeout: float = X_TIMEOUT_SECONDS, now: datetime | None = None) -> list[dict]:
+    """可插拔的 X 采集器入口：每个账号取最近 20 条，只留 48 小时内的，合并后按点赞数取前 20。失败抛 XFetchError。"""
+    names = [str(h).strip().lstrip("@") for h in (handles or [])]
+    unique: dict[str, str] = {}
+    for n in names:
+        unique.setdefault(n.lower(), n)  # X 账号名不分大小写，按小写去重
+    names = list(unique.values())
+    if not names:
+        raise XFetchError("没配置 radar_x_handles")
+    if not all(X_HANDLE_RE.fullmatch(n) for n in names):
+        raise XFetchError("radar_x_handles 里有非法账号名（只能是字母、数字、下划线，最多 15 位）")
+    exe = shutil.which("twitter")
+    if not exe:
+        raise XFetchError("twitter-cli 未安装")
+    data_dir = Path(data_dir)
+    try:
+        cookie = (data_dir / X_COOKIE_FILE).read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        cookie = ""
+    except (OSError, UnicodeError):
+        # 不带原异常：UnicodeDecodeError 里有文件的原始字节
+        raise XFetchError(f"X cookie 文件读不了（data/{X_COOKIE_FILE} 要是 UTF-8 文本）") from None
+    if not cookie:
+        raise XFetchError(f"没有 X cookie（data/{X_COOKIE_FILE} 不存在或为空）")
+
+    # cookie 走环境变量不走命令行；家目录和浏览器目录指向空沙箱，cookie 失效时 twitter-cli
+    # 会回退去读本机浏览器 cookie（可能是主号），这里让它什么也读不到。
+    home = (data_dir / X_CLI_HOME).resolve()  # 相对路径会在子进程 cwd 里再嵌套一层
+    home.mkdir(parents=True, exist_ok=True)
+    env = {k: os.environ[k] for k in _X_PASS_ENV if k in os.environ}
+    env.update({k: str(home) for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")})
+    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", TWITTER_COOKIE_STRING=cookie)
+
+    tweets: dict[str, dict] = {}
+    ref = now if now is not None else datetime.now().astimezone()
+    if ref.tzinfo is None:
+        ref = ref.astimezone()
+    cutoff = ref - timedelta(hours=X_WINDOW_HOURS)
+    fetched_any = False
+    for name in names:
+        try:
+            proc = subprocess.run(
+                [exe, "user-posts", name, "--max", str(X_MAX_PER_HANDLE), "--json"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=timeout, env=env, cwd=str(home),
+            )
+        except subprocess.TimeoutExpired:
+            raise XFetchError(f"twitter-cli 超时（@{name}，超过 {timeout:g} 秒）") from None
+        except OSError:
+            raise XFetchError("twitter-cli 无法启动") from None
+        posts = parse_twitter_cli_posts(proc.stdout, name)
+        fetched_any = fetched_any or bool(posts)
+        for it in posts:
+            if it["posted_at"] and datetime.fromisoformat(it["posted_at"]) >= cutoff:
+                tweets[it["tweet_id"]] = it
+    if not tweets:
+        if not fetched_any:
+            raise XFetchError("X 一条帖子都没抓到（关注名单里的账号都不存在，或最近 20 条全是转推、广告）")
+        raise XFetchError("X 账号都正常，只是 48 小时内没人发新帖（不是账号坏了，旧数据先留着）")
+    return sorted(tweets.values(), key=lambda it: it["likes"], reverse=True)[:X_TOP_N]

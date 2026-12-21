@@ -1,4 +1,4 @@
-"""AI 前沿雷达抓取脚本：抓 GitHub Trending（今日/本周）与 X 占位接口，写入 <data-dir>/radar.db。
+"""AI 前沿雷达抓取脚本：抓 GitHub Trending（今日/本周）与 X 关注名单热帖（twitter-cli），写入 <data-dir>/radar.db。
 
 用法：
     python tools/radar_fetch.py --board github_daily|github_weekly|x_hot|all [--data-dir data]
@@ -7,7 +7,7 @@
 - 只用 Python 标准库（urllib + html.parser + subprocess 调用本机 gh api），不新增依赖。
 - 不在工作台 HTTP 请求链路里联网，只由定时任务或手动命令行跑。
 - 解析出 0 条或少于 10 条视为失败（GitHub 改版信号），写进 fetch_runs.error、保留旧数据、退出码 1。
-- 不读取、不打印 data/config.json 或任何凭证。
+- 只从 data/config.json 读 radar_x_handles 这一个键；X cookie 只交给 radar.fetch_x，不打印、不写日志。
 """
 import argparse
 import json
@@ -36,10 +36,6 @@ RECENT_SNAPSHOT_DAYS = 8
 USER_AGENT = "workbench-radar/1.0 (+https://github.com)"
 _NUM_RE = re.compile(r"([\d,]+)")
 _STARS_PERIOD_RE = re.compile(r"([\d,]+)\s+stars?", re.IGNORECASE)
-
-
-class XCollectorNotConfigured(RuntimeError):
-    """卡 A 阶段 X 采集器尚未选定。"""
 
 
 class _TrendingParser(HTMLParser):
@@ -257,9 +253,14 @@ def fetch_repo_meta_gh(owner_repo: str, *, timeout: float = 15.0) -> dict | None
     }
 
 
-def fetch_x(handles: list[str]) -> list[dict]:
-    """可插拔的 X 采集器入口（卡 B 实现）。卡 A 阶段统一报未选定。"""
-    raise XCollectorNotConfigured(radar.X_NOT_SELECTED_ERROR)
+def load_x_handles(data_dir: Path | str) -> list:
+    """只取 <data-dir>/config.json 里的 radar_x_handles；文件缺失或格式不对都当没配置。"""
+    try:
+        cfg = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    handles = cfg.get("radar_x_handles") if isinstance(cfg, dict) else None
+    return handles if isinstance(handles, list) else []
 
 
 def _fetch_github_board(
@@ -334,19 +335,18 @@ def _fetch_github_board(
     return True
 
 
-def _fetch_x_board(db, *, day: str, started_at: str) -> str:
-    """返回 'ok' | 'not_configured' | 'error'。"""
+def _fetch_x_board(db, *, day: str, started_at: str, data_dir: Path, now: datetime) -> bool:
+    """X 失败只记进 fetch_runs.error、保留旧数据，不影响 GitHub 两个榜。"""
     try:
-        raw_items = fetch_x([])
+        raw_items = radar.fetch_x(load_x_handles(data_dir), data_dir=data_dir, now=now)
         radar.save_board_snapshot(db, "x_hot", day, raw_items, started_at=started_at)
-    except XCollectorNotConfigured as e:
+    except radar.XFetchError as e:
         radar.record_fetch_run(db, "x_hot", ok=False, error=str(e), started_at=started_at)
-        return "not_configured"
-    except Exception as e:  # noqa: BLE001
+        return False
+    except Exception as e:  # noqa: BLE001 -- 只记异常类型名，异常文本可能带工具原始输出
         radar.record_fetch_run(db, "x_hot", ok=False, error=f"X 抓取失败：{type(e).__name__}", started_at=started_at)
-        return "error"
-
-    return "ok"
+        return False
+    return True
 
 
 def run_fetch(
@@ -390,14 +390,13 @@ def run_fetch(
                     print(f"[fail] {b}: {data['error']}", file=sys.stderr)
                     failed = True
             elif b == "x_hot":
-                status = _fetch_x_board(db, day=day, started_at=started_at)
-                if status == "ok":
-                    data = radar.get_board(db, b, now=ref)
-                    print(f"[ok] x_hot: {len(data['items'])} 条")
-                elif status == "not_configured":
-                    print(f"[skip] x_hot: {radar.X_NOT_SELECTED_ERROR}")
+                ok = _fetch_x_board(db, day=day, started_at=started_at, data_dir=Path(data_dir), now=ref)
+                data = radar.get_board(db, b, now=ref)
+                if ok:
+                    all_data = radar.get_board(db, b, include_all=True, now=ref)
+                    print(f"[ok] x_hot: 总计 {len(all_data['items'])} 条，AI 相关 {len(data['items'])} 条")
                 else:
-                    print("[fail] x_hot: X 抓取失败", file=sys.stderr)
+                    print(f"[fail] x_hot: {data['error']}", file=sys.stderr)
                     failed = True
     finally:
         db.close()
