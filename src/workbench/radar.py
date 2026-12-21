@@ -719,7 +719,8 @@ def save_analysis(
 def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
     """定时任务深拆解队列：
     1. queued_for_deep_dive = true 的条目（按 queued_at 从早到晚）；
-    2. 当天三个榜里 is_new 为真且 has_deep_dive 为假的条目，每个榜各取前 3 条，去重。
+    2. 当天三个榜（和榜单页一样只看 AI 相关）里 has_deep_dive 为假的全部条目，
+       按 github_daily → github_weekly → x_hot、榜内名次排，跨榜去重。
     另给 needs_one_liner：当天三个榜（和榜单页一样只看 AI 相关）里 one_liner 为空的全部条目，
     按榜、榜内名次排，跨榜去重。
     """
@@ -739,12 +740,10 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
     needs_seen: set[str] = set()
     for board in BOARDS:
         board_data = get_board(db, board, include_all=False, now=now)
-        candidates = [it for it in board_data["items"] if it["is_new"] and not it["has_deep_dive"]]
-        for it in candidates[:3]:
-            if it["id"] not in seen:
+        for it in board_data["items"]:
+            if not it["has_deep_dive"] and it["id"] not in seen:
                 seen.add(it["id"])
                 result.append(it)
-        for it in board_data["items"]:
             if it["one_liner"] is None and it["id"] not in needs_seen:
                 needs_seen.add(it["id"])
                 needs.append(it)

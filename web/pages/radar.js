@@ -1,29 +1,34 @@
-// AI 前沿雷达页（第 3 轮改版 · 方向 C 账本排行表，DESIGN.md「AI 前沿雷达」）
+// AI 前沿雷达页（第 4 轮改版 · v1 杂志头版，DESIGN.md「AI 前沿雷达」）
 // 只调合同接口：/api/radar?board=...、/api/radar/items/<id>、/api/radar/items/<id>/state（只发 is_read / saved_to_topic / queued_for_deep_dive）
-// 安全：所有后端文字经 escHtml 转义后再插；深拆解 Markdown 使用纯 DOM 构造的 notemd.js（wiki:false，零 innerHTML）
+// 安全：所有后端文字经 escHtml 转义后再插；封面仅认 /api/radar/media/ 且 cover_kind 为 readme/social/tweet_media；
+// 深拆解 Markdown 使用纯 DOM 构造的 notemd.js（wiki:false，零 innerHTML）。
 import { live, onLeave } from '../app.js';
 import { render as renderNoteMd } from '../notemd.js';
 import {
   boardFirstDayState,
   boardUrl,
+  coverTheme,
   displayItems,
   escHtml,
   fmtNum,
   fmtPostedAt,
+  fmtTotalShort,
   itemCopy,
+  itemInitial,
   itemStateUrl,
   itemUrl,
-  metricLabel,
+  partitionFrontPage,
   rankBadge,
   readerNav,
   safeUrl,
-  sparkGeometry,
+  splitRepo,
+  streakKpiText,
   streakLabel,
   updatedLabel,
+  usableAvatar,
+  usableCover,
   xEmptyState,
 } from '../radar.js';
-
-let sparkUid = 0;
 
 async function fetchRadarJson(url, opts = {}) {
   let resp;
@@ -72,172 +77,251 @@ function renderQueuedHtml(item) {
   return !item.has_deep_dive && item.queued_for_deep_dive ? `<span class="r-queued-tag">已排队</span>` : '';
 }
 
-function renderTagsRowHtml(item, { maxTags = 3 } = {}) {
-  const tags = Array.isArray(item.tags) ? item.tags.slice(0, maxTags) : [];
-  const hasTags = tags.length > 0;
-  const hasLang = !!item.lang;
-  if (!hasTags && !hasLang) return '';
-  const tagsHtml = hasTags ? tags.map(t => `<span class="r-tag">${escHtml(t)}</span>`).join('') : '';
-  const langHtml = hasLang ? `<span class="r-lang"><i class="r-lang-dot" data-lang="${escHtml(item.lang)}"></i>${escHtml(item.lang)}</span>` : '';
-  return `<div class="r-meta-tags">${tagsHtml}${langHtml}</div>`;
-}
-
-function renderSparkHtml(spark, { width = 70, height = 18, accent = false, quietEmpty = false } = {}) {
-  const g = sparkGeometry(spark, { width, height });
-  if (!g) {
-    if (quietEmpty) {
-      return `<div class="r-spark r-spark-quiet" aria-hidden="true"><span class="r-spark-dash"></span></div>`;
-    }
-    return `<div class="r-spark r-spark-empty" aria-label="首日收录，暂无 7 天涨星走势"><span class="r-spark-dash" aria-hidden="true"></span><span>首日收录</span></div>`;
+function renderCardChipsHtml(item, { hideNewBadge = false, missingZh = false, includeRankBadge = false } = {}) {
+  const parts = [];
+  if (includeRankBadge) {
+    const rb = renderRankBadgeHtml(item, { shortNew: true, hideNew: hideNewBadge });
+    if (rb) parts.push(rb);
   }
-  const id = `rspg-${++sparkUid}`;
-  const color = accent ? 'var(--primary)' : 'var(--ink-2)';
-  const strokeCls = accent ? 'r-sp-line accent' : 'r-sp-line';
-  return `<div class="r-spark" role="img" aria-label="近 ${g.values.length} 天涨星走势：${escHtml(g.values.join('、'))}">
-    <svg viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${color}" stop-opacity="${accent ? '0.24' : '0.14'}"/>
-          <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <path d="${g.areaD}" fill="url(#${id})"/>
-      <path d="${g.lineD}" class="${strokeCls}"/>
-      <circle cx="${g.last[0].toFixed(1)}" cy="${g.last[1].toFixed(1)}" r="${accent ? '2.6' : '2.2'}" class="r-sp-dot ${accent ? 'accent' : ''}"/>
-    </svg>
-  </div>`;
+  if (missingZh) parts.push('<span class="r-miss-zh">中文待补</span>');
+  const st = renderStreakHtml(item);
+  if (st) parts.push(st);
+  const sv = renderSavedHtml(item);
+  if (sv) parts.push(sv);
+  const rd = renderReadHtml(item);
+  if (rd) parts.push(rd);
+  const qd = renderQueuedHtml(item);
+  if (qd) parts.push(qd);
+  return parts.length ? `<span class="r-chips">${parts.join('')}</span>` : '';
 }
 
-function renderTableRowHtml(item, idx, { hideNewBadge = false, quietEmptySpark = false } = {}) {
-  const m = metricLabel(item);
-  const copy = itemCopy(item);
-  const top3 = idx < 3;
-  const rkStr = String(item.displayRank ?? (idx + 1)).padStart(2, '0');
-  const cls = ['r-row', top3 ? 'is-top3' : '', item.is_read ? 'is-read' : ''].filter(Boolean).join(' ');
-  const missingTag = copy.missingZh ? `<span class="r-miss-zh">中文待补</span>` : '';
-  const extraBadges = [
-    missingTag,
-    renderStreakHtml(item),
-    renderSavedHtml(item),
-    renderReadHtml(item),
-    renderQueuedHtml(item),
-  ].filter(Boolean).join('');
+function coverImgAttrs(cover, { lazy = true } = {}) {
+  const parts = [`src="${escHtml(cover.url)}"`, 'alt=""'];
+  if (lazy) parts.push('loading="lazy"');
+  else parts.push('fetchpriority="high"');
+  parts.push('decoding="async"');
+  if (cover.w && cover.h) {
+    parts.push(`width="${cover.w}"`, `height="${cover.h}"`, `style="aspect-ratio:${cover.aspectRatio}"`);
+  }
+  return parts.join(' ');
+}
 
-  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh">
-    <span class="r-rk-cell">
-      <span class="r-rk-num">${escHtml(rkStr)}</span>
-      ${renderRankBadgeHtml(item, { shortNew: true, hideNew: hideNewBadge })}
-    </span>
-    <span class="r-desc-cell">
-      <span class="r-zh-line">
-        <span class="r-zh">${escHtml(copy.primary || item.title)}</span>
-        ${extraBadges}
+function renderAvatarVisualHtml(item, cls, { lazy = true } = {}) {
+  const av = usableAvatar(item);
+  if (av) {
+    return `<img class="${cls}" src="${escHtml(av)}" alt="" ${lazy ? 'loading="lazy" ' : ''}decoding="async" />`;
+  }
+  const ch = itemInitial(item);
+  return `<span class="${cls} r-av-init" aria-hidden="true">${escHtml(ch)}</span>`;
+}
+
+// 排版封面安全断行：先转义，再仅在 / 和 - 后插 <wbr>，保证长仓库名不截断出「…」也不在单词中间乱断
+function breakRepoHtml(text) {
+  return escHtml(text).replace(/([/-])/g, '$1<wbr>');
+}
+
+function repoSizeCls(repo) {
+  const len = String(repo || '').length;
+  if (len > 24) return ' is-xl';
+  if (len > 14) return ' is-md';
+  return '';
+}
+
+function typoCoverAttrs(item) {
+  const t = coverTheme(item.id || item.title);
+  return `data-pat="${t.pattern}" style="--tc-ang:${t.angle}deg;--tc-px:${t.posX}px;--tc-py:${t.posY}px"`;
+}
+
+function renderStarBoxHtml(item, variant = '') {
+  const m = item.metric || {};
+  const isWeek = m.kind === 'stars_week';
+  const gain = Number(m.value || 0);
+  const totalShort = fmtTotalShort(m.total || 0);
+  const cls = variant ? `r-star-box ${variant}` : 'r-star-box';
+  const sub = variant === 'is-hero'
+    ? `${isWeek ? '本周' : '今日'} · 总 ${totalShort}`
+    : `总 ${totalShort}`;
+  return `<span class="${cls}">
+    <span class="r-sb-up"><span class="r-sb-tri" aria-hidden="true">▲</span>+${escHtml(fmtNum(gain))}</span>
+    <span class="r-sb-sub">${escHtml(sub)}</span>
+  </span>`;
+}
+
+function renderHeroCardHtml(item, { hideNewBadge = false, board = 'github_daily' } = {}) {
+  const copy = itemCopy(item);
+  const cover = usableCover(item);
+  const av = usableAvatar(item);
+  const { owner, repo } = splitRepo(item.title);
+  const repoLabel = repo || item.title;
+  const isWeek = board === 'github_weekly';
+  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
+  const cls = ['r-hero', cover ? '' : 'is-noimg', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
+  const ctaText = item.has_deep_dive ? '读 5 段深度拆解' : '查看条目快览';
+
+  const rightHtml = cover
+    ? `<span class="r-hero-right"><img ${coverImgAttrs(cover, { lazy: false })} /></span>`
+    : `<span class="r-hero-right is-noimg r-typo-cover${av ? ' has-av' : ''}" ${typoCoverAttrs(item)}>
+        ${av ? `<img class="r-tc-av" src="${escHtml(av)}" alt="" decoding="async" />` : ''}
+        <span class="r-tc-body">
+          ${owner ? `<span class="r-tc-owner">${breakRepoHtml(owner)}</span>` : ''}
+          <span class="r-tc-repo${repoSizeCls(repoLabel)}">${breakRepoHtml(repoLabel)}</span>
+        </span>
+      </span>`;
+
+  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="hero">
+    <span class="r-hero-left">
+      <span class="r-hero-kicker">
+        <span class="r-hero-rank-badge"><i>头条 · #${escHtml(item.displayRank ?? 1)}</i>${isWeek ? '本周最热' : '今日最热'}</span>
+        ${chips}
       </span>
-      ${copy.subtitle ? `<span class="r-en">${escHtml(copy.subtitle)}</span>` : ''}
+      <span class="r-hero-copy">
+        <span class="r-hero-title">${escHtml(copy.primary || item.title)}</span>
+        ${copy.subtitle ? `<span class="r-hero-lead">${escHtml(copy.subtitle)}</span>` : ''}
+      </span>
+      <span class="r-hero-foot">
+        ${renderStarBoxHtml(item, 'is-hero')}
+        <span class="r-hero-cta">${escHtml(ctaText)}</span>
+      </span>
     </span>
-    <span class="r-repo-cell">
-      <span class="r-repo">${escHtml(item.title)}</span>
-      ${renderTagsRowHtml(item)}
-    </span>
-    <span class="r-spark-cell">${renderSparkHtml(item.spark, { width: 70, height: 18, accent: top3 && !item.is_read, quietEmpty: quietEmptySpark })}</span>
-    <span class="r-num-cell">
-      <b class="r-gain r-stars-val">${escHtml(m.primary)}</b>
-      <small class="r-total">${escHtml(m.total)}</small>
+    ${rightHtml}
+  </button>`;
+}
+
+function renderBigCardHtml(item, { hideNewBadge = false } = {}) {
+  const copy = itemCopy(item);
+  const cover = usableCover(item);
+  const av = usableAvatar(item);
+  const rk = item.displayRank ?? item.rank ?? '';
+  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
+  const cls = ['r-vcard', cover ? '' : 'is-noimg', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
+  const { owner, repo } = splitRepo(item.title);
+  const repoLabel = repo || item.title;
+
+  const mediaHtml = cover
+    ? `<span class="r-vcover">
+        <img ${coverImgAttrs(cover, { lazy: true })} />
+        <span class="r-vrank-pin">#${escHtml(rk)}</span>
+      </span>`
+    : `<span class="r-vcover is-noimg r-typo-cover${av ? ' has-av' : ''}" ${typoCoverAttrs(item)}>
+        <span class="r-vrank-pin is-light">#${escHtml(rk)}</span>
+        ${av ? `<img class="r-tc-av" src="${escHtml(av)}" alt="" loading="lazy" decoding="async" />` : ''}
+        <span class="r-tc-body">
+          ${owner ? `<span class="r-tc-owner">${breakRepoHtml(owner)}</span>` : ''}
+          <span class="r-tc-repo${repoSizeCls(repoLabel)}">${breakRepoHtml(repoLabel)}</span>
+        </span>
+      </span>`;
+
+  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="big">
+    ${mediaHtml}
+    <span class="r-vbody">
+      ${renderStarBoxHtml(item)}
+      <span class="r-vtext">
+        <span class="r-vtitle">${escHtml(copy.primary || item.title)}</span>
+        ${chips}
+      </span>
     </span>
   </button>`;
 }
 
-function renderXCardHtml(item, { compact = false, hideNewBadge = false } = {}) {
-  const m = metricLabel(item);
+function renderCompactCardHtml(item, { hideNewBadge = false } = {}) {
   const copy = itemCopy(item);
-  const cls = ['r-x-item', compact ? 'is-compact' : '', item.is_read ? 'is-read' : ''].filter(Boolean).join(' ');
-  const author = item.author_name || item.handle || '';
-  const handleMeta = [item.handle, item.posted_at ? fmtPostedAt(item.posted_at) : ''].filter(Boolean).join(' · ');
-  const missingTag = copy.missingZh ? `<span class="r-miss-zh">中文待补</span>` : '';
+  const cover = usableCover(item);
+  const av = usableAvatar(item);
+  const rk = item.displayRank ?? item.rank ?? '';
+  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
+  const cls = ['r-ccard', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
 
-  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="x_hot">
-    <span class="r-x-hd-row">
-      <span class="r-x-author-row">
-        <span class="r-x-pill">X #${escHtml(item.displayRank ?? item.rank ?? 1)}</span>
-        <b class="r-x-author">${escHtml(author)}</b>
-        ${handleMeta ? `<span class="r-x-handle">${escHtml(handleMeta)}</span>` : ''}
-        ${renderRankBadgeHtml(item, { hideNew: hideNewBadge })}
-        ${renderStreakHtml(item)}
-        ${renderSavedHtml(item)}
-        ${renderReadHtml(item)}
-        ${renderQueuedHtml(item)}
-        ${missingTag}
-      </span>
-      <span class="r-x-likes r-stars-val">${escHtml(m.primary)}<small>${escHtml(m.unit)}</small></span>
+  const thumbHtml = cover
+    ? `<span class="r-cthumb"><img ${coverImgAttrs(cover, { lazy: true })} /><span class="r-crk-badge">#${escHtml(rk)}</span></span>`
+    : `<span class="r-cthumb is-noimg r-typo-cover" ${typoCoverAttrs(item)}>
+        ${av
+          ? `<img class="r-cnoimg-av" src="${escHtml(av)}" alt="" loading="lazy" decoding="async" />`
+          : `<span class="r-cthumb-init" aria-hidden="true">${escHtml(itemInitial(item))}</span>`}
+        <span class="r-crk-badge">#${escHtml(rk)}</span>
+      </span>`;
+
+  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="compact">
+    ${thumbHtml}
+    <span class="r-cmid">
+      <span class="r-ctitle">${escHtml(copy.primary || item.title)}</span>
+      ${chips}
     </span>
-    <span class="r-zh r-x-zh">${escHtml(copy.primary || item.title)}</span>
-    <span class="r-x-foot">
-      ${copy.subtitle ? `<span class="r-en">${escHtml(copy.subtitle)}</span>` : '<span></span>'}
-      ${renderTagsRowHtml(item, { maxTags: compact ? 2 : 3 })}
-    </span>
+    ${renderStarBoxHtml(item, 'is-mini')}
   </button>`;
 }
 
-function renderXBottomHtml(xSlot, xItems, { compactLaptop = false } = {}) {
+function renderXItemHtml(item, { hideNewBadge = false } = {}) {
+  const copy = itemCopy(item);
+  const cover = usableCover(item);
+  const rk = item.displayRank ?? item.rank ?? 1;
+  const author = item.author_name || item.handle || 'X';
+  const likesVal = Number(item.metric?.value || 0);
+  const likesStr = `${fmtTotalShort(likesVal)} 赞`;
+  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: false });
+  const readCls = item.is_read ? ' is-read-card' : '';
+
+  if (cover) {
+    const wrapStyle = cover.aspectRatio ? ` style="aspect-ratio:${cover.aspectRatio}"` : '';
+    return `<button type="button" class="r-x-card r-x-photo${readCls}" data-open="${escHtml(item.id)}" data-src="x_hot">
+      <span class="r-x-photo-wrap"${wrapStyle}>
+        <img ${coverImgAttrs(cover, { lazy: true })} />
+        <span class="r-x-top-flag${rk >= 2 ? ' is-t2' : ''}">TOP ${escHtml(rk)}</span>
+      </span>
+      <span class="r-x-photo-body">
+        <span class="r-x-zh">${escHtml(copy.primary || item.title)}</span>
+        ${chips}
+        <span class="r-x-meta">
+          <span class="r-x-who">
+            ${renderAvatarVisualHtml(item, 'r-x-av', { lazy: true })}
+            <span class="r-x-name">${escHtml(author)}</span>
+          </span>
+          <span class="r-x-likes">${escHtml(likesStr)}</span>
+        </span>
+      </span>
+    </button>`;
+  }
+
+  return `<button type="button" class="r-x-card r-x-text${readCls}" data-open="${escHtml(item.id)}" data-src="x_hot">
+    <span class="r-x-text-top">
+      <span class="r-x-text-who">
+        ${renderAvatarVisualHtml(item, 'r-x-text-av', { lazy: true })}
+        <span class="r-x-text-author">
+          <b>${escHtml(author)}</b>
+          <small>TOP ${escHtml(rk)} · X 热帖</small>
+        </span>
+      </span>
+      <span class="r-x-likes">${escHtml(likesStr)}</span>
+    </span>
+    <span class="r-x-zh">${escHtml(copy.primary || item.title)}</span>
+    ${chips}
+  </button>`;
+}
+
+function renderXAsideHtml(xSlot, xItems) {
   const xb = xSlot.data;
+  const countText = xItems.length ? `今日 ${xItems.length} 条` : '状态';
+  let bodyHtml = '';
+
   if (xSlot.err || !xb || !xItems.length) {
     const empty = xEmptyState(xb, xSlot.err);
-    const showPill = Boolean(xSlot.err || xb?.error);
-    return `<section class="r-x-bottom is-empty" aria-label="X 热点状态">
-      <div class="r-x-single-row is-static" role="status">
-        <span class="r-x-tag">X 热点</span>
-        <span class="${showPill ? 'r-x-err-pill' : 'r-x-muted-pill'}">${escHtml(empty.message)}</span>
-        <span class="r-x-hint">${xb && !xb.as_of && !xb.error && !xSlot.err ? '接入抓手后在此展示 1–3 条高信噪比动态' : ''}</span>
-        ${xSlot.err ? `<button type="button" class="r-x-retry" data-act="retry-x">重试加载</button>` : '<span></span>'}
-      </div>
-    </section>`;
+    const isErr = Boolean(xSlot.err || xb?.error);
+    bodyHtml = `<div class="r-x-aside-empty" role="status">
+      <p class="${isErr ? 'r-x-err-pill' : 'r-x-muted-pill'}">${escHtml(empty.message)}</p>
+      ${xb && !xb.as_of && !xb.error && !xSlot.err ? '<p class="r-x-aside-hint">接入抓手后在此展示高信噪比动态</p>' : ''}
+      ${xSlot.err ? '<button type="button" class="r-x-empty-btn" data-act="retry-x">重试加载</button>' : ''}
+    </div>`;
+  } else {
+    const xFirstDay = boardFirstDayState(xItems);
+    bodyHtml = `<div class="r-x-list">${xItems.map(it => renderXItemHtml(it, { hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>`;
   }
 
-  if (xItems.length === 1) {
-    const x0 = xItems[0];
-    const m = metricLabel(x0);
-    const copy = itemCopy(x0);
-    const author = x0.author_name || x0.handle || '';
-    const missingTag = copy.missingZh ? `<span class="r-miss-zh">中文待补</span>` : '';
-    return `<section class="r-x-bottom is-single" aria-label="X 热点精选">
-      <button type="button" class="r-x-single-row ${x0.is_read ? 'is-read' : ''}" data-open="${escHtml(x0.id)}" data-src="x_hot">
-        <span class="r-x-tag">X 热点 · 1 条</span>
-        <span class="r-x-who"><b>${escHtml(author)}</b>${x0.handle ? `<small>${escHtml(x0.handle)}</small>` : ''}</span>
-        <span class="r-x-sub">
-          <span class="r-x-zh-line"><span class="r-zh">${escHtml(copy.primary || x0.title)}</span>${missingTag}</span>
-          ${copy.subtitle ? `<span class="r-en">${escHtml(copy.subtitle)}</span>` : ''}
-        </span>
-        <span class="r-x-likes r-stars-val">${escHtml(m.primary)}<small>${escHtml(m.unit)}</small></span>
-      </button>
-    </section>`;
-  }
-
-  // 多条（最多展示 3 条）：矮笔记本上收成单行入口防溢出，1440 桌面展开 2–3 列横带
-  const shown = xItems.slice(0, 3);
-  if (compactLaptop) {
-    const x0 = shown[0];
-    const copy = itemCopy(x0);
-    return `<section class="r-x-bottom is-single" aria-label="X 热点精选">
-      <button type="button" class="r-x-single-row" data-tab="x_hot">
-        <span class="r-x-tag">X 热点 · ${escHtml(shown.length)} 条</span>
-        <span class="r-x-who"><b>${escHtml(x0.author_name || x0.handle || '')}</b></span>
-        <span class="r-x-sub"><span class="r-zh">${escHtml(copy.primary || x0.title)}</span></span>
-        <span class="r-x-more-cta">展开全部 ${escHtml(shown.length)} 条 →</span>
-      </button>
-    </section>`;
-  }
-
-  const xFirstDay = boardFirstDayState(xItems);
-  return `<section class="r-x-bottom is-multi is-n${shown.length}" aria-label="X 热点精选">
-    <div class="r-x-band-hd">
-      <div class="r-x-band-title">
-        <b>X 热点精选</b>
-        <span class="r-x-count">今日 ${escHtml(shown.length)} 条</span>
-      </div>
-      <span class="r-x-band-sub">点卡片居中阅读拆解</span>
+  return `<aside class="r-aside" aria-label="X 热点">
+    <div class="r-x-hd">
+      <h2>X 热点</h2>
+      <span>${escHtml(countText)}</span>
     </div>
-    <div class="r-x-cards">${shown.map(it => renderXCardHtml(it, { compact: true, hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>
-  </section>`;
+    ${bodyHtml}
+  </aside>`;
 }
 
 function renderXFullEmptyHtml(boardObj, netErr) {
@@ -287,11 +371,14 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
   const isGH = item.source === 'github';
   const m = item.metric || {};
   const copy = itemCopy(item);
-  const kpi1 = isGH ? { k: '总星', v: fmtNum(m.total) } : { k: '当前点赞', v: fmtNum(m.value) };
-  const kpi2 = isGH
+  const cover = usableCover(item);
+  const kpi1 = isGH
     ? { k: m.kind === 'stars_week' ? '本周涨星' : '今日涨星', v: `+${fmtNum(m.value)}`, accent: true }
-    : { k: '所在排名', v: `#${displayRank || item.rank || '—'}`, accent: true };
-  const kpi3 = { k: '上榜天数', v: `第 ${item.streak_days || 1} 天` };
+    : { k: '当前点赞', v: fmtNum(m.value), accent: true };
+  const kpi2 = isGH
+    ? { k: '总星', v: fmtNum(m.total), accent: false }
+    : { k: '所在排名', v: `#${displayRank || item.rank || '—'}`, accent: false };
+  const kpi3 = { k: '上榜天数', v: streakKpiText(item.streak_days), accent: false };
 
   const safeHref = safeUrl(item.url);
   const rkShown = displayRank ?? item.displayRank ?? item.rank;
@@ -309,14 +396,18 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
     ? item.title
     : [item.author_name, item.handle, item.posted_at ? fmtPostedAt(item.posted_at) : ''].filter(Boolean).join(' · ');
 
+  const coverStyle = cover?.aspectRatio ? ` style="aspect-ratio:${cover.aspectRatio}"` : '';
+  const coverHtml = cover
+    ? `<div class="r-rd-cover"${coverStyle}><img ${coverImgAttrs(cover, { lazy: false })} /></div>`
+    : '';
+
   const dd = item.deep_dive || null;
   const hasDive = Boolean(item.has_deep_dive && dd);
-  // 未拆解时不显示「一句话总结」框，避免与标题重复
   const tldrText = hasDive && dd.tldr ? dd.tldr : '';
-  const tldrHtml = tldrText ? `<p class="r-tldr"><b>一句话总结：</b>${escHtml(tldrText)}</p>` : '';
+  const tldrHtml = tldrText ? `<p class="r-tldr"><b>一句话拆解：</b>${escHtml(tldrText)}</p>` : '';
 
   const kpiGrid = `<div class="r-det-kpis">
-    <div class="r-kpi"><span>${kpi1.k}</span><b>${escHtml(kpi1.v)}</b></div>
+    <div class="r-kpi ${kpi1.accent ? 'accent' : ''}"><span>${kpi1.k}</span><b>${escHtml(kpi1.v)}</b></div>
     <div class="r-kpi ${kpi2.accent ? 'accent' : ''}"><span>${kpi2.k}</span><b>${escHtml(kpi2.v)}</b></div>
     <div class="r-kpi"><span>${kpi3.k}</span><b>${escHtml(kpi3.v)}</b></div>
   </div>`;
@@ -342,12 +433,12 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
   article.innerHTML = `<header class="r-det-head">
     ${badgesLine}
     <h2 class="r-det-title" id="rRdTitle">${escHtml(mainHeading)}</h2>
-    ${subIdent ? `<div class="r-det-ident r-repo-wrap">${escHtml(subIdent)}</div>` : ''}
-    ${tldrHtml}
+    ${subIdent ? `<div class="r-det-ident-row">${renderAvatarVisualHtml(item, 'r-det-av', { lazy: false })}<span class="r-det-ident r-repo-wrap">${escHtml(subIdent)}</span></div>` : ''}
+    ${coverHtml}
     ${kpiGrid}
     ${actionBar}
     ${stateErr ? `<p class="r-inline-err" role="alert">${escHtml(stateErr)}</p>` : ''}
-  </header>`;
+  </header>${tldrHtml}`;
 
   if (loading) {
     const ld = document.createElement('p');
@@ -478,7 +569,7 @@ export async function render(root, alive, q) {
   const detailCache = new Map();
 
   const host = document.createElement('div');
-  host.className = 'rx fit';
+  host.className = 'rx';
   host.dataset.noI18n = '';
   host.innerHTML = `<header class="r-mast">
       <div class="r-mast-l">
@@ -526,12 +617,10 @@ export async function render(root, alive, q) {
 
   const $ = s => host.querySelector(s);
   const dlg = $('#rReader');
-  const isMobile = () => window.innerWidth <= 820;
-  const isShortLaptop = () => !isMobile() && (window.innerHeight <= 820 || window.innerWidth <= 1180);
 
   function boardList(name) {
     const raw = boards[name]?.data?.items;
-    return displayItems(raw, 10);
+    return displayItems(raw, 10, name);
   }
 
   function findItemWithBoard(id) {
@@ -590,71 +679,65 @@ export async function render(root, alive, q) {
     });
 
     const stage = $('#rStage');
-    const mob = isMobile();
-    const shortDesk = isShortLaptop();
-    stage.classList.toggle('has-x-multi', !mob && !shortDesk && activeTab !== 'x_hot' && xItems.length >= 2);
 
     if (activeTab === 'x_hot') {
       if (xSlot.err) {
-        stage.innerHTML = `<section class="r-x-view" data-scroll-ok>${renderXFullEmptyHtml(null, xSlot.err)}</section>`;
+        stage.innerHTML = `<section class="r-x-view">${renderXFullEmptyHtml(null, xSlot.err)}</section>`;
       } else if (!xSlot.data) {
-        stage.innerHTML = `<section class="r-x-view" data-scroll-ok><p class="r-empty-board">读取 X 热点中…</p></section>`;
+        stage.innerHTML = `<section class="r-x-view"><p class="r-empty-board">读取 X 热点中…</p></section>`;
       } else if (!xItems.length) {
-        stage.innerHTML = `<section class="r-x-view" data-scroll-ok>${renderXFullEmptyHtml(xSlot.data, '')}</section>`;
+        stage.innerHTML = `<section class="r-x-view">${renderXFullEmptyHtml(xSlot.data, '')}</section>`;
       } else {
         const xFirstDay = boardFirstDayState(xItems);
-        stage.innerHTML = `<section class="r-x-view" data-scroll-ok>
-          <div class="r-x-view-hd"><b>今日 X 热点 · ${escHtml(xItems.length)} 条</b><span>点击任意一条居中阅读拆解</span></div>
-          <div class="r-x-view-list">${xItems.map(it => renderXCardHtml(it, { hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>
+        stage.innerHTML = `<section class="r-x-view">
+          <div class="r-x-view-hd"><h2>今日 X 热点 · ${escHtml(xItems.length)} 条</h2><span>点击任意一条居中阅读拆解</span></div>
+          <div class="r-x-view-grid">${xItems.map(it => renderXItemHtml(it, { hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>
         </section>`;
       }
       return;
     }
 
-    // GitHub 排行表（今日涨星 / 本周）
+    // GitHub 杂志头版（今日涨星 / 本周）
     if (curSlot.err) {
       stage.innerHTML = `<div class="r-err-box" role="alert"><p>${escHtml(curSlot.err)}</p><button type="button" class="r-x-empty-btn" data-act="retry-cur">重试加载</button></div>`;
       return;
     }
 
     if (!curBoard) {
-      stage.innerHTML = `<section class="r-table-card"><div class="r-tbody" data-scroll-ok><p class="r-empty-board">读取榜单中…</p></div></section>`;
+      stage.innerHTML = `<div class="r-front" data-state="loading"><div class="r-main"><p class="r-empty-board">读取榜单中…</p></div>${renderXAsideHtml(xSlot, xItems)}</div>`;
       return;
     }
 
     const list = boardList(activeTab);
     const firstDay = boardFirstDayState(list);
-    const gainColTitle = activeTab === 'github_weekly' ? '本周涨星' : '今日涨星';
-    const sparkColTitle = firstDay.allSparkEmpty ? '7 日趋势 · 明天起有' : '7 日趋势';
-    const tableCls = [
-      'r-table-card',
-      firstDay.hideNewBadges ? 'is-no-rank-badge' : '',
-      firstDay.allSparkEmpty ? 'is-spark-firstday' : '',
-    ].filter(Boolean).join(' ');
-    const tbodyHtml = list.length
-      ? list.map((it, idx) => renderTableRowHtml(it, idx, {
-        hideNewBadge: firstDay.hideNewBadges,
-        quietEmptySpark: firstDay.allSparkEmpty,
-      })).join('')
-      : `<div class="r-empty-board" role="status">${escHtml(curBoard.error || '当前榜单还没有上榜项目')}</div>`;
+    const { hero, bigCards, compactCards } = partitionFrontPage(list);
+    const sortHint = activeTab === 'github_weekly' ? '按本周涨星排列 · 点开看原仓库与拆解' : '按今日涨星排列 · 点开看原仓库与拆解';
 
-    const mobileFirstDayBar = mob && firstDay.allSparkEmpty
-      ? `<div class="r-m-firstday-hint">首日收录 · 明天起显示 7 日趋势与名次变化</div>`
-      : '';
-    const xBottom = mob ? '' : renderXBottomHtml(xSlot, xItems, { compactLaptop: shortDesk });
+    let mainInner = '';
+    if (!hero) {
+      mainInner = `<div class="r-empty-board" role="status">${escHtml(curBoard.error || '当前榜单还没有上榜项目')}</div>`;
+    } else {
+      const heroHtml = renderHeroCardHtml(hero, { hideNewBadge: firstDay.hideNewBadges, board: activeTab });
+      const top3Html = bigCards.length
+        ? `<div class="r-top3 is-n${bigCards.length}">${bigCards.map(it => renderBigCardHtml(it, { hideNewBadge: firstDay.hideNewBadges })).join('')}</div>`
+        : '';
+      const compactRange = compactCards.length === 1 ? '#5' : `#5 – #${4 + compactCards.length}`;
+      const moreHtml = compactCards.length
+        ? `<section class="r-more" aria-label="继续上榜">
+            <div class="r-more-hd">
+              <h2>继续上榜 · ${escHtml(compactRange)}</h2>
+              <span>${escHtml(sortHint)}</span>
+            </div>
+            <div class="r-compact-grid is-n${compactCards.length}">${compactCards.map(it => renderCompactCardHtml(it, { hideNewBadge: firstDay.hideNewBadges })).join('')}</div>
+          </section>`
+        : '';
+      mainInner = `${heroHtml}${top3Html}${moreHtml}`;
+    }
 
-    stage.innerHTML = `<section class="${tableCls}" aria-label="AI 前沿排行表">
-        <div class="r-thead" aria-hidden="true">
-          <span>排名</span>
-          <span>项目内容（中文主文案 / 英文原文）</span>
-          <span>仓库 · 标签 · 语言</span>
-          <span class="ta-c">${escHtml(sparkColTitle)}</span>
-          <span class="ta-r">${escHtml(gainColTitle)}</span>
-        </div>
-        ${mobileFirstDayBar}
-        <div class="r-tbody" data-scroll-ok>${tbodyHtml}</div>
-      </section>
-      ${xBottom}`;
+    stage.innerHTML = `<div class="r-front" data-state="ready" data-count="${list.length}">
+      <div class="r-main">${mainInner}</div>
+      ${renderXAsideHtml(xSlot, xItems)}
+    </div>`;
   }
 
   function paintReader({ focusAct = null, initialFocus = false } = {}) {
@@ -673,14 +756,17 @@ export async function render(root, alive, q) {
     const navFirstDay = boardFirstDayState(navList);
     const nav = readerNav(navList, activeId);
     const found = findItemWithBoard(activeId);
-    const item = activeDetail || found.item;
+    // 保留列表中可能存在的 cover_* 与 displayRank（合并 detail 时以 detail 为主，但若列表有 cover 而详情无则保留）
+    const item = activeDetail
+      ? { ...(found.item || {}), ...activeDetail, displayRank: nav.index >= 0 ? nav.index + 1 : found.item?.displayRank }
+      : found.item;
     const displayRank = nav.index >= 0 ? nav.index + 1 : (found.item?.displayRank ?? item?.rank ?? null);
 
     const hasDive = Boolean(item && item.has_deep_dive);
     $('#rRdLabel').textContent = detailLoading
       ? '读取详情中…'
       : hasDive
-        ? '第一性原理深拆解'
+        ? '深度拆解 · 5 段'
         : '条目快览 · 未拆解';
 
     const posEl = $('#rRdPos');
@@ -732,7 +818,6 @@ export async function render(root, alive, q) {
       const nextBtn = bodyEl.querySelector(`[data-act="${CSS.escape(keepAct)}"]`);
       if (nextBtn) nextBtn.focus({ preventScroll: true });
     } else if (!wasOpen || initialFocus) {
-      // 打开阅读层时焦点进入阅读容器（键盘可直接翻页/Tab，鼠标与触屏点击不出现多余按钮焦点框）
       bodyEl.focus({ preventScroll: true });
     }
   }
@@ -763,7 +848,6 @@ export async function render(root, alive, q) {
     detailErr = '';
     if (!silent) stateErr = '';
 
-    // 浏览器后退键关闭阅读层：首次从列表打开时 pushState（同 URL，不触发 app.js hashchange 重画），翻条时 replaceState
     if (openingFresh && !skipHistoryPush && !fromStep) {
       try {
         history.pushState({ ...(history.state || {}), radarOpen: id, radarModal: true }, '', location.href);
@@ -870,7 +954,6 @@ export async function render(root, alive, q) {
     if (!activeId && !dlg.open && !pushedModal) return;
     const prevId = activeId;
     const wasPushed = pushedModal;
-    // 先同步清掉状态再调 dlg.close()，避免 close 事件异步触发前被 resize / loadBoard / live 重开
     activeId = null;
     activeDetail = null;
     detailLoading = false;
@@ -891,7 +974,6 @@ export async function render(root, alive, q) {
     }
 
     if (restoreFocus) {
-      // 关掉阅读层后，焦点回到当前正在看的那一条（翻条后回当前行），找不到再退回最早触发按钮
       const sel = prevId ? `[data-open="${CSS.escape(prevId)}"]` : '';
       const trig = (sel && host.querySelector(sel))
         || (lastTrigger && lastTrigger.isConnected ? lastTrigger : null);
@@ -907,7 +989,6 @@ export async function render(root, alive, q) {
   $('#rPrevMob').addEventListener('click', () => stepReader(-1));
   $('#rNextMob').addEventListener('click', () => stepReader(1));
 
-  // 点阅读层外暗色背景关闭；Esc 走 cancel 事件同步走 closeReader()
   dlg.addEventListener('click', e => {
     if (e.target === dlg || e.target === $('#rRdStage')) closeReader();
   });
@@ -935,7 +1016,6 @@ export async function render(root, alive, q) {
     else if (e.key === 'ArrowRight') { e.preventDefault(); stepReader(1); }
   };
   const onResize = () => {
-    paintBoards();
     if (activeId) paintReader();
   };
   const onDocNavClick = e => {

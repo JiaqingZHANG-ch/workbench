@@ -22,6 +22,20 @@ export function fmtCompact(n) {
   return fmtNum(v);
 }
 
+// 涨星方块副行使用的紧凑总数：981 / 7.5k / 13.2万
+export function fmtTotalShort(n) {
+  const v = Number(n || 0);
+  if (Math.abs(v) >= 10000) {
+    const w = v / 10000;
+    return `${w >= 100 ? Math.round(w) : Number(w.toFixed(1))}万`;
+  }
+  if (Math.abs(v) >= 1000) {
+    const k = v / 1000;
+    return `${Number(k.toFixed(1))}k`;
+  }
+  return fmtNum(v);
+}
+
 export function fmtTimeHM(iso) {
   if (!iso) return '从没更新过';
   const m = String(iso).match(/T(\d{2}:\d{2})/);
@@ -47,7 +61,7 @@ export function summaryText(item) {
   return item.one_liner || item.desc || '';
 }
 
-// 列表行主文案与副标题：one_liner 为中文主文案、desc 为灰字副标题；one_liner 缺失时用 desc 兜底并标「中文待补」
+// 卡片主文案与英文说明：one_liner 为中文主文案、desc 为副标题；one_liner 缺失时用 desc 兜底并标「中文待补」
 export function itemCopy(item) {
   const zh = typeof item?.one_liner === 'string' ? item.one_liner.trim() : '';
   const desc = typeof item?.desc === 'string' ? item.desc.trim() : '';
@@ -65,15 +79,109 @@ export function itemCopy(item) {
   };
 }
 
-// 保持后端返回顺序，按 1–N 连续编号（不暴露 GitHub 原榜空号），最多取 limit 条
-export function displayItems(items, limit = 10) {
-  return topItems(items, limit).map((it, idx) => ({
+// GitHub 今日榜和本周榜按 metric.value 降序排列（值相同时保持接口顺序），再取前 limit 条并 1–N 连续编号；
+// X 热点不重排，严格照接口顺序。
+export function displayItems(items, limit = 10, board = null) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const shouldSort = board === 'x_hot'
+    ? false
+    : (board === 'github_daily' || board === 'github_weekly'
+      ? true
+      : !items.every(it => it?.source === 'x'));
+  const ordered = shouldSort
+    ? items
+      .map((it, idx) => ({ it, idx }))
+      .sort((a, b) => {
+        const av = Number(a.it?.metric?.value);
+        const bv = Number(b.it?.metric?.value);
+        const an = Number.isFinite(av) ? av : 0;
+        const bn = Number.isFinite(bv) ? bv : 0;
+        return (bn - an) || (a.idx - b.idx);
+      })
+      .map(x => x.it)
+    : items;
+  return topItems(ordered, limit).map((it, idx) => ({
     ...it,
     displayRank: idx + 1,
   }));
 }
 
-// 阅读层上一条 / 下一条定位（按当前榜列表顺序）
+// 杂志头版分层：第 1 条头条大卡、第 2–4 条大图卡、第 5–10 条紧凑小卡
+export function partitionFrontPage(items) {
+  const list = Array.isArray(items) ? items : [];
+  return {
+    hero: list[0] || null,
+    bigCards: list.slice(1, 4),
+    compactCards: list.slice(4, 10),
+  };
+}
+
+const BIG_COVER_KINDS = new Set(['readme', 'social', 'tweet_media']);
+
+export function isLocalMediaUrl(u) {
+  if (typeof u !== 'string') return false;
+  if (!u.startsWith('/api/radar/media/')) return false;
+  const rest = u.slice('/api/radar/media/'.length);
+  if (!rest || rest.includes('..') || /[\s\\<>'"]/.test(rest)) return false;
+  return true;
+}
+
+// 封面规则（卡 H 合同）：cover_url 以 /api/radar/media/ 开头且 cover_kind 为 readme / social / tweet_media 才出大图
+export function usableCover(item) {
+  if (!item || !BIG_COVER_KINDS.has(item.cover_kind)) return null;
+  if (!isLocalMediaUrl(item.cover_url)) return null;
+  const w = Number(item.cover_w);
+  const h = Number(item.cover_h);
+  const hasDim = Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0;
+  return {
+    url: item.cover_url,
+    kind: item.cover_kind,
+    w: hasDim ? w : null,
+    h: hasDim ? h : null,
+    aspectRatio: hasDim ? `${w} / ${h}` : '',
+  };
+}
+
+// 头像只认同源 /api/radar/media/ 缓存地址（禁止外链与 javascript:），无可用头像时前端退回首字母块
+export function usableAvatar(item) {
+  if (!item) return '';
+  if (isLocalMediaUrl(item.avatar_url)) return item.avatar_url;
+  if (item.cover_kind === 'avatar' && isLocalMediaUrl(item.cover_url)) return item.cover_url;
+  return '';
+}
+
+// 无头像时的首字母兜底：GitHub 取仓库名首字母，X 取作者名/handle 首字母
+export function itemInitial(item) {
+  if (!item) return '?';
+  let base = '';
+  if (item.source === 'x') {
+    base = String(item.author_name || item.handle || item.title || '').replace(/^@+/, '').trim();
+  } else {
+    const { repo, owner } = splitRepo(item.title);
+    base = (repo || owner || String(item.title || '')).trim();
+  }
+  const m = base.match(/[\p{L}\p{N}]/u);
+  return m ? m[0].toUpperCase() : '?';
+}
+
+// 没封面时的「排版封面」稳定纹理参数：按条目 id 计算确定性的渐变角度、纹理样式与偏移
+const COVER_ANGLES = [118, 134, 152, 206, 224, 242];
+export function coverTheme(id) {
+  const s = String(id || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return {
+    angle: COVER_ANGLES[h % COVER_ANGLES.length],
+    pattern: ((h >>> 4) & 1) === 0 ? 'dots' : 'grid',
+    posX: ((h >>> 8) % 16),
+    posY: ((h >>> 12) % 16),
+  };
+}
+
+// 阅读层上一条 / 下一条定位（按当前榜显示顺序）
 export function readerNav(items, activeId) {
   const list = Array.isArray(items) ? items : [];
   const total = list.length;
@@ -96,9 +204,13 @@ export function streakLabel(days) {
   return n >= 2 ? `还在涨 · 第 ${n} 天` : '';
 }
 
+export function streakKpiText(days) {
+  return typeof days === 'number' && Number.isFinite(days) && days > 0 ? `第 ${days} 天` : '—';
+}
+
 // 判断整榜是否处于首日状态：
 // - 整榜没有任何一条有前一天排名（rank_prev 全为 null）时，不出「新」签
-// - 整榜没有任何一条有走势数组（spark 全空）时，表头提示一次，单元格不再逐行重复「首日收录」
+// - 整榜没有任何一条有走势数组（spark 全空）时，allSparkEmpty 为 true
 export function boardFirstDayState(items) {
   const list = Array.isArray(items) ? items : [];
   const hasAnyRankPrev = list.some(it => it && it.rank_prev != null);
