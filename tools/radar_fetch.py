@@ -1,13 +1,14 @@
-"""AI 前沿雷达抓取脚本：抓 GitHub Trending（今日/本周）与 X 关注名单热帖（twitter-cli），写入 <data-dir>/radar.db。
+"""AI 前沿雷达抓取脚本：抓 GitHub Trending（今日/本周）与 X 关注名单热帖（默认本机 RSSHub，可切 X 官方 API），写入 <data-dir>/radar.db。
 
 用法：
     python tools/radar_fetch.py --board github_daily|github_weekly|x_hot|all [--data-dir data]
 
 设计约束：
-- 只用 Python 标准库（urllib + html.parser + subprocess 调用本机 gh api），不新增依赖。
+- 只用 Python 标准库（urllib + html.parser + subprocess 调用本机 gh api），不新增依赖；X 也走 urllib。
 - 不在工作台 HTTP 请求链路里联网，只由定时任务或手动命令行跑。
 - 解析出 0 条或少于 10 条视为失败（GitHub 改版信号），写进 fetch_runs.error、保留旧数据、退出码 1。
-- 只从 data/config.json 读 radar_x_handles 这一个键；X cookie 只交给 radar.fetch_x，不打印、不写日志。
+- X 只从 data/config.json 读 radar_x_source（"rsshub" 默认 / "api"）、radar_x_handles、radar_rsshub_dir、
+  radar_x_max_per_handle、radar_x_max_reads_per_run；X token 由 radar.fetch_x 自己读，这里不碰、不打印、不写日志。
 """
 import argparse
 import json
@@ -253,14 +254,20 @@ def fetch_repo_meta_gh(owner_repo: str, *, timeout: float = 15.0) -> dict | None
     }
 
 
-def load_x_handles(data_dir: Path | str) -> list:
-    """只取 <data-dir>/config.json 里的 radar_x_handles；文件缺失或格式不对都当没配置。"""
+def load_x_config(data_dir: Path | str) -> dict:
+    """只取 <data-dir>/config.json 里 X 的几个键；文件缺失或格式不对都当没配置（数值由 radar 校验）。"""
     try:
         cfg = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
-    handles = cfg.get("radar_x_handles") if isinstance(cfg, dict) else None
-    return handles if isinstance(handles, list) else []
+        cfg = {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    handles = cfg.get("radar_x_handles")
+    out = {"handles": handles if isinstance(handles, list) else [],
+           "source": cfg.get("radar_x_source", "rsshub"), "rsshub_dir": cfg.get("radar_rsshub_dir")}
+    for key, arg in (("radar_x_max_per_handle", "max_per_handle"), ("radar_x_max_reads_per_run", "max_reads_per_run")):
+        if key in cfg:
+            out[arg] = cfg[key]
+    return out
 
 
 def _fetch_github_board(
@@ -336,14 +343,28 @@ def _fetch_github_board(
 
 
 def _fetch_x_board(db, *, day: str, started_at: str, data_dir: Path, now: datetime) -> bool:
-    """X 失败只记进 fetch_runs.error、保留旧数据，不影响 GitHub 两个榜。"""
+    """X 失败只记进 fetch_runs.error、保留旧数据，不影响 GitHub 两个榜。
+
+    部分成功（有账号不存在、为了省钱跳过了账号）：读到的照常写入，再记一条失败说明原因，退出码 1。
+    """
     try:
-        raw_items = radar.fetch_x(load_x_handles(data_dir), data_dir=data_dir, now=now)
+        cfg = load_x_config(data_dir)
+        handles, source, rsshub_dir = cfg.pop("handles"), cfg.pop("source"), cfg.pop("rsshub_dir")
+        if source == "rsshub":
+            raw_items = radar.fetch_x_rsshub(handles, rsshub_dir=rsshub_dir, data_dir=data_dir, now=now)
+        elif source == "api":
+            raw_items = radar.fetch_x(handles, data_dir=data_dir, now=now, **cfg)
+        else:
+            raise radar.XFetchError('radar_x_source 只能填 "rsshub"（默认）或 "api"')
         radar.save_board_snapshot(db, "x_hot", day, raw_items, started_at=started_at)
+    except radar.XPartialFetch as e:
+        radar.save_board_snapshot(db, "x_hot", day, e.items, started_at=started_at)
+        radar.record_fetch_run(db, "x_hot", ok=False, error=str(e), started_at=started_at)
+        return False
     except radar.XFetchError as e:
         radar.record_fetch_run(db, "x_hot", ok=False, error=str(e), started_at=started_at)
         return False
-    except Exception as e:  # noqa: BLE001 -- 只记异常类型名，异常文本可能带工具原始输出
+    except Exception as e:  # noqa: BLE001 -- 只记异常类型名，异常文本可能带接口原始响应
         radar.record_fetch_run(db, "x_hot", ok=False, error=f"X 抓取失败：{type(e).__name__}", started_at=started_at)
         return False
     return True

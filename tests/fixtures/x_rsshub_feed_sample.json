@@ -1,0 +1,50 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Twitter @Fixture Account",
+  "home_page_url": "https://x.com/fixture_acct",
+  "description": "[fixture] 编的账号简介 - Powered by RSSHub",
+  "icon": "https://pbs.twimg.com/profile_images/1000000001/fixture.jpg",
+  "language": "zh-cn",
+  "items": [
+    {
+      "id": "https://twitter.com/fixture_acct/status/1990000000000000101",
+      "url": "https://x.com/fixture_acct/status/1990000000000000101",
+      "title": "[18000] [fixture] We just open-sourced a small agent harness for long-running coding tasks: https://example.com/...",
+      "content_html": "[fixture] We just open-sourced a small agent harness for long-running coding tasks:<br><br>https://example.com/agent-harness",
+      "date_published": "2026-12-20T01:00:00.000Z",
+      "authors": [{"name": "Fixture Account", "url": "https://x.com/fixture_acct", "avatar": "https://pbs.twimg.com/profile_images/1000000001/fixture_normal.jpg"}]
+    },
+    {
+      "id": "https://twitter.com/fixture_acct/status/1990000000000000102",
+      "url": "https://x.com/fixture_acct/status/1990000000000000102",
+      "title": "[7000] [fixture] Went hiking today, the view was great",
+      "content_html": "[fixture] Went hiking today, the view was great",
+      "date_published": "2026-12-19T12:00:00.000Z",
+      "authors": [{"name": "Fixture Account", "url": "https://x.com/fixture_acct", "avatar": "https://pbs.twimg.com/profile_images/1000000001/fixture_normal.jpg"}]
+    },
+    {
+      "id": "https://twitter.com/fixture_acct/status/1990000000000000103",
+      "url": "https://x.com/fixture_acct/status/1990000000000000103",
+      "title": "[26000] [fixture] New LLM eval results &amp; a short write-up on context engineering",
+      "content_html": "[fixture] New LLM eval results &amp; a short write-up on <b>context engineering</b>",
+      "date_published": "2026-12-19T03:00:00.000Z",
+      "authors": [{"name": "Fixture Account", "url": "https://x.com/fixture_acct", "avatar": "https://pbs.twimg.com/profile_images/1000000001/fixture_normal.jpg"}]
+    },
+    {
+      "id": "https://twitter.com/fixture_acct/status/1990000000000000104",
+      "url": "https://x.com/fixture_acct/status/1990000000000000104",
+      "title": "[24000]",
+      "content_html": "<img src=\"https://pbs.twimg.com/media/fixture.jpg\">",
+      "date_published": "2026-12-18T20:00:00.000Z",
+      "authors": [{"name": "Fixture Account", "url": "https://x.com/fixture_acct", "avatar": "https://pbs.twimg.com/profile_images/1000000001/fixture_normal.jpg"}]
+    },
+    {
+      "id": "https://twitter.com/fixture_acct/status/1990000000000000105",
+      "url": "https://x.com/fixture_acct/status/1990000000000000105",
+      "title": "[900] [fixture] Pinned post from years ago about a neural network demo",
+      "content_html": "[fixture] Pinned post from years ago about a neural network demo",
+      "date_published": "2020-07-10T00:00:00.000Z",
+      "authors": [{"name": "Fixture Account", "url": "https://x.com/fixture_acct", "avatar": "https://pbs.twimg.com/profile_images/1000000001/fixture_normal.jpg"}]
+    }
+  ]
+}

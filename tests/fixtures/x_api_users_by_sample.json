@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "1000000001",
+      "name": "Andrej Karpathy (fixture)",
+      "username": "karpathy",
+      "profile_image_url": "https://pbs.twimg.com/profile_images/0000000000/fixture_normal.jpg"
+    }
+  ],
+  "errors": [
+    {
+      "value": "ghost_account_x",
+      "detail": "Could not find user with usernames: [ghost_account_x].",
+      "title": "Not Found Error",
+      "resource_type": "user",
+      "parameter": "usernames",
+      "resource_id": "ghost_account_x",
+      "type": "https://api.x.com/2/problems/resource-not-found"
+    }
+  ]
+}

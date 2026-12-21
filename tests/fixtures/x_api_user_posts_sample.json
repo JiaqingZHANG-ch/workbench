@@ -1,0 +1,213 @@
+{
+  "data": [
+    {
+      "id": "1990000000000000001",
+      "text": "[fixture] Fake post about LLM agents and tool use, number 1.",
+      "created_at": "2026-12-20T09:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000001"
+      ],
+      "public_metrics": {
+        "repost_count": 520,
+        "reply_count": 260,
+        "like_count": 5200,
+        "quote_count": 104,
+        "bookmark_count": 650,
+        "impression_count": 208000
+      }
+    },
+    {
+      "id": "1990000000000000002",
+      "text": "[fixture] 假数据：关于 Claude Code 和上下文工程的示例帖子 2。",
+      "created_at": "2026-12-20T06:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000002"
+      ],
+      "public_metrics": {
+        "repost_count": 88,
+        "reply_count": 44,
+        "like_count": 880,
+        "quote_count": 17,
+        "bookmark_count": 110,
+        "impression_count": 35200
+      }
+    },
+    {
+      "id": "1990000000000000003",
+      "text": "[fixture] Fake thread on training small GPT models from scratch, part 3.",
+      "created_at": "2026-12-20T03:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000003"
+      ],
+      "public_metrics": {
+        "repost_count": 1240,
+        "reply_count": 620,
+        "like_count": 12400,
+        "quote_count": 248,
+        "bookmark_count": 1550,
+        "impression_count": 496000
+      }
+    },
+    {
+      "id": "1990000000000000004",
+      "text": "[fixture] Fake post about a weekend hiking trip, photo 4.",
+      "created_at": "2026-12-20T00:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000004"
+      ],
+      "public_metrics": {
+        "repost_count": 31,
+        "reply_count": 15,
+        "like_count": 310,
+        "quote_count": 6,
+        "bookmark_count": 38,
+        "impression_count": 12400
+      }
+    },
+    {
+      "id": "1990000000000000005",
+      "text": "[fixture] Fake post about LLM agents and tool use, number 5.",
+      "created_at": "2026-12-19T21:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000005"
+      ],
+      "public_metrics": {
+        "repost_count": 275,
+        "reply_count": 137,
+        "like_count": 2750,
+        "quote_count": 55,
+        "bookmark_count": 343,
+        "impression_count": 110000
+      }
+    },
+    {
+      "id": "1990000000000000006",
+      "text": "[fixture] 假数据：关于 Claude Code 和上下文工程的示例帖子 6。",
+      "created_at": "2026-12-19T18:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000006"
+      ],
+      "public_metrics": {
+        "repost_count": 64,
+        "reply_count": 32,
+        "like_count": 640,
+        "quote_count": 12,
+        "bookmark_count": 80,
+        "impression_count": 25600
+      }
+    },
+    {
+      "id": "1990000000000000007",
+      "text": "[fixture] Fake thread on training small GPT models from scratch, part 7.",
+      "created_at": "2026-12-19T15:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000007"
+      ],
+      "public_metrics": {
+        "repost_count": 910,
+        "reply_count": 455,
+        "like_count": 9100,
+        "quote_count": 182,
+        "bookmark_count": 1137,
+        "impression_count": 364000
+      }
+    },
+    {
+      "id": "1990000000000000008",
+      "text": "[fixture] Fake post about a weekend hiking trip, photo 8.",
+      "created_at": "2026-12-19T12:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000008"
+      ],
+      "public_metrics": {
+        "repost_count": 15,
+        "reply_count": 7,
+        "like_count": 150,
+        "quote_count": 3,
+        "bookmark_count": 18,
+        "impression_count": 6000
+      }
+    },
+    {
+      "id": "1990000000000000009",
+      "text": "[fixture] Fake post about LLM agents and tool use, number 9.",
+      "created_at": "2026-12-19T09:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000009"
+      ],
+      "public_metrics": {
+        "repost_count": 430,
+        "reply_count": 215,
+        "like_count": 4300,
+        "quote_count": 86,
+        "bookmark_count": 537,
+        "impression_count": 172000
+      }
+    },
+    {
+      "id": "1990000000000000010",
+      "text": "[fixture] 假数据：关于 Claude Code 和上下文工程的示例帖子 10。",
+      "created_at": "2026-12-19T06:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000010"
+      ],
+      "public_metrics": {
+        "repost_count": 199,
+        "reply_count": 99,
+        "like_count": 1990,
+        "quote_count": 39,
+        "bookmark_count": 248,
+        "impression_count": 79600
+      }
+    },
+    {
+      "id": "1990000000000000011",
+      "text": "[fixture] Fake thread on training small GPT models from scratch, part 11.",
+      "created_at": "2026-12-19T03:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000011"
+      ],
+      "public_metrics": {
+        "repost_count": 72,
+        "reply_count": 36,
+        "like_count": 720,
+        "quote_count": 14,
+        "bookmark_count": 90,
+        "impression_count": 28800
+      }
+    },
+    {
+      "id": "1990000000000000012",
+      "text": "[fixture] Fake post about a weekend hiking trip, photo 12.",
+      "created_at": "2026-12-19T00:00:00.000Z",
+      "author_id": "1000000001",
+      "edit_history_post_ids": [
+        "1990000000000000012"
+      ],
+      "public_metrics": {
+        "repost_count": 360,
+        "reply_count": 180,
+        "like_count": 3600,
+        "quote_count": 72,
+        "bookmark_count": 450,
+        "impression_count": 144000
+      }
+    }
+  ],
+  "meta": {
+    "result_count": 12,
+    "newest_id": "1990000000000000001",
+    "oldest_id": "1990000000000000012"
+  }
+}

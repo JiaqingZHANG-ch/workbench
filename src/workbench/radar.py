@@ -3,13 +3,22 @@
 独立数据库 data/radar.db（backup.py 会自动备份 data/*.db）。
 HTTP 请求链路里绝不联网，所有抓取由 tools/radar_fetch.py 在定时任务中执行。
 """
+import contextlib
+import html
+import http.client
 import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
+import statistics
 import subprocess
-from datetime import date, datetime, timedelta
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 BOARDS = ("github_daily", "github_weekly", "x_hot")
@@ -577,7 +586,7 @@ def update_state(
     return out
 
 
-def _validate_analysis(payload: dict, *, now: datetime | None = None) -> tuple[str, list[str], dict]:
+def _validate_analysis(payload: dict, *, now: datetime | None = None) -> tuple[str, list[str], dict | None]:
     if not isinstance(payload, dict):
         raise ValidationError("请求体必须是 JSON 对象")
 
@@ -595,6 +604,8 @@ def _validate_analysis(payload: dict, *, now: datetime | None = None) -> tuple[s
         clean_tags.append(t)
 
     dd = payload.get("deep_dive")
+    if dd is None:  # 合同 v1.2：不带 deep_dive 就只写一句话和标签
+        return one_liner, clean_tags, None
     if not isinstance(dd, dict):
         raise ValidationError("deep_dive 必须是对象")
 
@@ -675,25 +686,31 @@ def save_analysis(
         raise NotFoundError(f"找不到条目 {item_id}")
 
     with db:
-        db.execute(
-            """
-            UPDATE items
-            SET one_liner=?,
-                tags=?,
-                deep_dive=?,
-                deep_dive_at=?,
-                queued_for_deep_dive=0,
-                queued_at=NULL
-            WHERE id=?
-            """,
-            (
-                one_liner,
-                json.dumps(clean_tags, ensure_ascii=False),
-                json.dumps(clean_dd, ensure_ascii=False),
-                clean_dd["generated_at"],
-                item_id,
-            ),
-        )
+        if clean_dd is None:
+            db.execute(
+                "UPDATE items SET one_liner=?, tags=? WHERE id=?",
+                (one_liner, json.dumps(clean_tags, ensure_ascii=False), item_id),
+            )
+        else:
+            db.execute(
+                """
+                UPDATE items
+                SET one_liner=?,
+                    tags=?,
+                    deep_dive=?,
+                    deep_dive_at=?,
+                    queued_for_deep_dive=0,
+                    queued_at=NULL
+                WHERE id=?
+                """,
+                (
+                    one_liner,
+                    json.dumps(clean_tags, ensure_ascii=False),
+                    json.dumps(clean_dd, ensure_ascii=False),
+                    clean_dd["generated_at"],
+                    item_id,
+                ),
+            )
     out = get_item(db, item_id, include_deep_dive=True)
     assert out is not None
     return out
@@ -703,6 +720,8 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
     """定时任务深拆解队列：
     1. queued_for_deep_dive = true 的条目（按 queued_at 从早到晚）；
     2. 当天三个榜里 is_new 为真且 has_deep_dive 为假的条目，每个榜各取前 3 条，去重。
+    另给 needs_one_liner：当天三个榜（和榜单页一样只看 AI 相关）里 one_liner 为空的全部条目，
+    按榜、榜内名次排，跨榜去重。
     """
     result: list[dict] = []
     seen: set[str] = set()
@@ -716,6 +735,8 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
             seen.add(item["id"])
             result.append(item)
 
+    needs: list[dict] = []
+    needs_seen: set[str] = set()
     for board in BOARDS:
         board_data = get_board(db, board, include_all=False, now=now)
         candidates = [it for it in board_data["items"] if it["is_new"] and not it["has_deep_dive"]]
@@ -723,8 +744,12 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
             if it["id"] not in seen:
                 seen.add(it["id"])
                 result.append(it)
+        for it in board_data["items"]:
+            if it["one_liner"] is None and it["id"] not in needs_seen:
+                needs_seen.add(it["id"])
+                needs.append(it)
 
-    return {"items": result}
+    return {"items": result, "needs_one_liner": needs}
 
 
 def health_status(db_path: Path, *, now: datetime | None = None) -> dict:
@@ -771,56 +796,152 @@ def health_status(db_path: Path, *, now: datetime | None = None) -> dict:
     return {"status": "warn", "detail": "；".join(problems)}
 
 
-# ---- X 采集器（卡 B，jackwener/twitter-cli v0.9.0）----
-# 只读：只调 `twitter user-posts <handle> --max 20 --json`，不发帖、不点赞、不关注。
-X_COOKIE_FILE = "x_cookie.env"  # 放在 data/ 下，内容是小号的完整 Cookie 请求头；.env 后缀 backup.py 不备份
-X_CLI_HOME = "x_cli_home"  # data/ 下的空目录，当 twitter-cli 的家目录和浏览器目录
-X_MAX_PER_HANDLE = 20
+# ---- X 采集器（卡 C，X 官方 API v2，app-only Bearer token，按量付费）----
+# 只读：只调 GET /2/users/by 和 GET /2/users/:id/tweets，不发帖、不点赞、不关注。
+X_API_BASE = "https://api.x.com/2"
+X_API_ENV_FILE = "x_api.env"  # data/ 下，一行 X_BEARER_TOKEN=...；.env 后缀 backup.py 不备份
+X_USER_CACHE_FILE = "x_users.json"  # data/ 下，handle -> 用户 id、名字、头像，只有新 handle 才去查
+X_DEFAULT_PER_HANDLE = 5  # GET /2/users/:id/tweets 的 max_results 下限 5、上限 100
+X_DEFAULT_READS_PER_RUN = 100
 X_TOP_N = 20
-X_TIMEOUT_SECONDS = 60
+X_TIMEOUT_SECONDS = 30
 X_WINDOW_HOURS = 48
+X_NO_NEW_POSTS = "X 账号都正常，只是 48 小时内没人发新帖（不是账号坏了，旧数据先留着）"
+X_REST_NO_NEW_POSTS = "其余账号 48 小时内都没发新帖（旧数据先留着）"  # 有账号没抓到时用，免得说「账号都正常」
 X_HANDLE_RE = re.compile(r"[A-Za-z0-9_]{1,15}")
-_X_ERROR_CODE_RE = re.compile(r"[a-z_]{1,30}")
-_X_PASS_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "TEMP", "TMP",
-               "TWITTER_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+_X_TOKEN_RE = re.compile(r"[A-Za-z0-9%._~+/=-]{1,1000}")  # 挡住空格、换行（否则 urllib 报错会带出 token）
+_X_USER_ID_RE = re.compile(r"[0-9]{1,19}")
 
 
 class XFetchError(RuntimeError):
-    """X 抓取失败；消息直接进 fetch_runs.error，只写中文原因，绝不带 cookie 或工具原始输出。"""
+    """X 抓取失败；消息直接进 fetch_runs.error，只写中文原因，绝不带 token 或接口原始响应。"""
 
 
-def parse_twitter_cli_posts(stdout: str, handle: str = "?") -> list[dict]:
-    """把 twitter-cli 的 JSON 输出 {ok, schema_version, data:[tweet]} 转成 save_board_snapshot 要的条目。
+class XPartialFetch(XFetchError):
+    """抓到了一部分（有账号不存在或为了省钱跳过了）：items 照常写入，消息照样记成这次的 error。"""
 
-    转推和广告跳过（不是作者本人的帖子）；账号不存在返回 []，其余错误抛 XFetchError。
+    def __init__(self, message: str, items: list[dict]):
+        super().__init__(message)
+        self.items = items
+
+
+def _x_token(data_dir: Path) -> str:
+    token = os.environ.get("X_BEARER_TOKEN", "").strip()
+    if not token:
+        try:
+            text = (data_dir / X_API_ENV_FILE).read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            text = ""
+        except (OSError, UnicodeError):
+            # 不带原异常：UnicodeDecodeError 里有文件的原始字节
+            raise XFetchError(f"X token 文件读不了（data/{X_API_ENV_FILE} 要是 UTF-8 文本）") from None
+        for line in text.splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key.strip() == "X_BEARER_TOKEN":
+                token = value.strip().strip('"').strip("'")
+    if not token:
+        raise XFetchError(f"没配置 X token（环境变量 X_BEARER_TOKEN 或 data/{X_API_ENV_FILE}）")
+    if not _X_TOKEN_RE.fullmatch(token):
+        raise XFetchError("X token 格式不对（含空格、换行或其他非法字符），请从开发者控制台重新复制 Bearer Token")
+    return token
+
+
+def _x_problem_type(body: bytes) -> str:
+    """只取错误体里的 type 末段（如 credits-depleted），其余内容一律不用。"""
+    try:
+        payload = json.loads(body)
+        t = payload.get("type") or ((payload.get("errors") or [{}])[0] or {}).get("type") or ""
+    except (ValueError, AttributeError, IndexError, TypeError):
+        return ""
+    return str(t).rsplit("/", 1)[-1]
+
+
+def _x_get(path: str, params: dict, token: str, timeout: float) -> tuple[int, dict]:
+    """GET 一个 X 接口。返回 (状态码, JSON)；404 原样返回给调用方判断，其余错误转成中文 XFetchError。"""
+    req = urllib.request.Request(f"{X_API_BASE}{path}?{urllib.parse.urlencode(params, safe=',:')}",
+                                 headers={"User-Agent": "workbench-radar/1.0"})
+    req.add_unredirected_header("Authorization", f"Bearer {token}")  # 被重定向到别处时不带 token
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+        status = 200
+    except urllib.error.HTTPError as e:
+        status = e.code
+        try:
+            raw = e.read() or b""
+        except (OSError, AttributeError):
+            raw = b""
+        kind = _x_problem_type(raw)
+        if status == 404 or kind in ("resource-not-found", "user-suspended", "user-deactivated"):
+            return 404, {}
+        if kind in ("spend-cap-reached", "usage-capped"):
+            raise XFetchError("X 到了花费上限或本月用量上限（下个账单周期恢复，或去 console.x.com 调高上限）") from None
+        if status == 402 or kind == "credits-depleted":
+            raise XFetchError("X 额度用完或没充值（402），去 console.x.com 充值") from None
+        if status == 401:
+            raise XFetchError("X token 无效（401），去开发者控制台重新生成 Bearer Token 再换上") from None
+        if status == 429:
+            raise XFetchError("X 接口限流（429），过 15 分钟再试") from None
+        if status == 403:
+            raise XFetchError("X 拒绝访问（403），检查开发者 App 有没有开通读接口") from None
+        raise XFetchError(f"X 接口出错（HTTP {status}）") from None
+    except (TimeoutError, urllib.error.URLError) as e:
+        if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+            raise XFetchError(f"X 接口超时（超过 {timeout:g} 秒）") from None
+        raise XFetchError("连不上 X 接口（网络或代理问题）") from None
+    except (OSError, http.client.HTTPException):  # IncompleteRead、BadStatusLine 不是 OSError
+        raise XFetchError("连不上 X 接口（网络或代理问题）") from None
+    try:
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError
+    except ValueError:
+        raise XFetchError("X 接口返回的不是 JSON") from None
+    return status, payload
+
+
+def _x_load_user_cache(path: Path) -> dict:
+    try:
+        cache = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}  # 缓存坏了就当没有，大不了重新查一次 id
+    if not isinstance(cache, dict):
+        return {}
+    return {k: v for k, v in cache.items()
+            if isinstance(v, dict) and _X_USER_ID_RE.fullmatch(str(v.get("id", "")))
+            and X_HANDLE_RE.fullmatch(str(v.get("username", "")))}
+
+
+def _x_save_user_cache(path: Path, cache: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _x_int(value, default: int, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return min(max(value, lo), hi)
+
+
+def parse_x_api_posts(payload: dict, user: dict) -> list[dict]:
+    """把 GET /2/users/:id/tweets 的响应（data[] 里要有 created_at、public_metrics）转成 save_board_snapshot 要的条目。
+
+    作者名和头像来自 GET /2/users/by 查到并缓存的 user（帖子接口不带 expansions，省 User: Read 的钱）。
     """
     try:
-        payload = json.loads(stdout)
-    except ValueError:
-        raise XFetchError(f"twitter-cli 输出解析失败（@{handle}：不是 JSON）") from None
-    if isinstance(payload, dict) and payload.get("ok") is False:
-        code = (payload.get("error") or {}).get("code") if isinstance(payload.get("error"), dict) else None
-        code = code if isinstance(code, str) and _X_ERROR_CODE_RE.fullmatch(code) else "未知错误"
-        if code == "not_authenticated":
-            raise XFetchError(f"X cookie 失效或不完整，请用小号重新登录并更新 data/{X_COOKIE_FILE}")
-        if code == "not_found":
-            return []  # 账号改名或注销：跳过这一个，不拖垮整个榜
-        raise XFetchError(f"X 抓取失败（@{handle}：{code}）")
-    try:
-        if not isinstance(payload, dict) or payload.get("ok") is not True:
+        screen = str(user["username"])
+        if not X_HANDLE_RE.fullmatch(screen):
             raise ValueError
         out: list[dict] = []
-        for tw in payload["data"]:
-            if tw.get("isRetweet") or tw.get("isPromoted"):
-                continue
+        for tw in payload.get("data") or []:
             tweet_id = str(tw["id"])
-            screen = str(tw["author"]["screenName"])
-            if not tweet_id.isdigit() or not X_HANDLE_RE.fullmatch(screen):
+            if not _X_USER_ID_RE.fullmatch(tweet_id):
                 raise ValueError
-            likes = int(tw["metrics"]["likes"])
+            likes = int(tw["public_metrics"]["like_count"])
             text = " ".join(str(tw.get("text") or "").split())
             try:
-                dt = datetime.fromisoformat(tw.get("createdAtISO") or "")
+                dt = datetime.fromisoformat(tw.get("created_at") or "")
                 posted_at = dt.isoformat() if dt.tzinfo else None
             except ValueError:
                 posted_at = None
@@ -829,9 +950,9 @@ def parse_twitter_cli_posts(stdout: str, handle: str = "?") -> list[dict]:
                 "tweet_id": tweet_id,
                 "source": "x",
                 "title": text[:80],
-                "author_name": tw["author"].get("name") or None,
+                "author_name": user.get("name") or None,
                 "handle": f"@{screen}",
-                "avatar_url": tw["author"].get("profileImageUrl") or None,
+                "avatar_url": user.get("profile_image_url") or None,
                 "url": f"https://x.com/{screen}/status/{tweet_id}",
                 "desc": text or None,
                 "lang": None,
@@ -842,13 +963,11 @@ def parse_twitter_cli_posts(stdout: str, handle: str = "?") -> list[dict]:
                 "metric_total": likes,
             })
     except (KeyError, TypeError, ValueError, AttributeError):
-        raise XFetchError(f"twitter-cli 输出解析失败（@{handle}：格式不对）") from None
+        raise XFetchError(f"X 接口返回的帖子格式不对（@{user.get('username', '?')}）") from None
     return out
 
 
-def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"),
-            timeout: float = X_TIMEOUT_SECONDS, now: datetime | None = None) -> list[dict]:
-    """可插拔的 X 采集器入口：每个账号取最近 20 条，只留 48 小时内的，合并后按点赞数取前 20。失败抛 XFetchError。"""
+def _x_clean_handles(handles) -> list[str]:
     names = [str(h).strip().lstrip("@") for h in (handles or [])]
     unique: dict[str, str] = {}
     for n in names:
@@ -858,52 +977,311 @@ def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"),
         raise XFetchError("没配置 radar_x_handles")
     if not all(X_HANDLE_RE.fullmatch(n) for n in names):
         raise XFetchError("radar_x_handles 里有非法账号名（只能是字母、数字、下划线，最多 15 位）")
-    exe = shutil.which("twitter")
-    if not exe:
-        raise XFetchError("twitter-cli 未安装")
-    data_dir = Path(data_dir)
-    try:
-        cookie = (data_dir / X_COOKIE_FILE).read_text(encoding="utf-8-sig").strip()
-    except FileNotFoundError:
-        cookie = ""
-    except (OSError, UnicodeError):
-        # 不带原异常：UnicodeDecodeError 里有文件的原始字节
-        raise XFetchError(f"X cookie 文件读不了（data/{X_COOKIE_FILE} 要是 UTF-8 文本）") from None
-    if not cookie:
-        raise XFetchError(f"没有 X cookie（data/{X_COOKIE_FILE} 不存在或为空）")
+    return names
 
-    # cookie 走环境变量不走命令行；家目录和浏览器目录指向空沙箱，cookie 失效时 twitter-cli
-    # 会回退去读本机浏览器 cookie（可能是主号），这里让它什么也读不到。
-    home = (data_dir / X_CLI_HOME).resolve()  # 相对路径会在子进程 cwd 里再嵌套一层
-    home.mkdir(parents=True, exist_ok=True)
-    env = {k: os.environ[k] for k in _X_PASS_ENV if k in os.environ}
-    env.update({k: str(home) for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")})
-    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", TWITTER_COOKIE_STRING=cookie)
+
+def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"), now: datetime | None = None,
+            max_per_handle=X_DEFAULT_PER_HANDLE, max_reads_per_run=X_DEFAULT_READS_PER_RUN,
+            timeout: float = X_TIMEOUT_SECONDS) -> list[dict]:
+    """X 采集器入口：每个账号读 48 小时内最多 max_per_handle 条原创帖，合并后按点赞数取前 20。
+
+    全部失败抛 XFetchError；部分账号不存在或为了省钱被跳过时抛 XPartialFetch（带已读到的条目）。
+    """
+    names = _x_clean_handles(handles)
+    data_dir = Path(data_dir)
+    token = _x_token(data_dir)
+    per_handle = _x_int(max_per_handle, X_DEFAULT_PER_HANDLE, 5, 100)
+    reads_cap = _x_int(max_reads_per_run, X_DEFAULT_READS_PER_RUN, 0, 1_000_000)
+
+    ref = now if now is not None else datetime.now().astimezone()
+    if ref.tzinfo is None:
+        ref = ref.astimezone()
+    start_time = (ref - timedelta(hours=X_WINDOW_HOURS)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # 用户名 -> id：只查缓存里没有的（User: Read 按个收钱），一次最多 100 个
+    cache_path = data_dir / X_USER_CACHE_FILE
+    cache = _x_load_user_cache(cache_path)
+    todo = [n for n in names if n.lower() not in cache]
+    for i in range(0, len(todo), 100):
+        _, payload = _x_get("/users/by", {"usernames": ",".join(todo[i:i + 100]),
+                                          "user.fields": "profile_image_url"}, token, timeout)
+        for u in payload.get("data") or []:
+            if isinstance(u, dict) and _X_USER_ID_RE.fullmatch(str(u.get("id", ""))) \
+                    and X_HANDLE_RE.fullmatch(str(u.get("username", ""))):
+                cache[str(u["username"]).lower()] = {k: u.get(k) for k in ("id", "username", "name", "profile_image_url")}
+    if todo:
+        _x_save_user_cache(cache_path, cache)
 
     tweets: dict[str, dict] = {}
+    missing: list[str] = []
+    skipped: list[str] = []
+    reads = 0
+    any_account_ok = False
+    for name in names:
+        user = cache.get(name.lower())
+        if user is None:
+            missing.append(name)
+            continue
+        if reads + per_handle > reads_cap:  # 硬上限：按最坏情况（读满 max_results）预留
+            skipped.append(name)
+            continue
+        status, payload = _x_get(f"/users/{user['id']}/tweets", {
+            "max_results": per_handle, "start_time": start_time, "exclude": "retweets,replies",
+            "tweet.fields": "created_at,public_metrics"}, token, timeout)
+        if status == 404:  # 缓存之后账号没了：跳过并从缓存里删掉
+            missing.append(name)
+            cache.pop(name.lower(), None)
+            _x_save_user_cache(cache_path, cache)
+            continue
+        any_account_ok = True
+        posts = parse_x_api_posts(payload, user)
+        reads += len(posts)
+        for it in posts:
+            tweets[it["tweet_id"]] = it
+
+    notes = []
+    if missing:
+        notes.append(f"X 账号不存在（改名、注销或被封），已跳过：{'、'.join('@' + n for n in missing)}")
+    if skipped:
+        notes.append(f"为了控制花费，跳过了 {len(skipped)} 个账号（{'、'.join('@' + n for n in skipped)}），"
+                     f"本次读帖上限 {reads_cap} 条")
+    if not tweets:
+        if any_account_ok:
+            base = X_NO_NEW_POSTS if not (missing or skipped) else X_REST_NO_NEW_POSTS
+        elif not skipped:
+            base = "X 一条帖子都没抓到（关注名单里的账号都不存在）"
+        else:
+            base = ""
+        raise XFetchError("；".join(m for m in [base, *notes] if m))
+    items = sorted(tweets.values(), key=lambda it: it["likes"], reverse=True)[:X_TOP_N]
+    if notes:
+        raise XPartialFetch("；".join(notes), items)
+    return items
+
+
+# ---- X 采集器（卡 D，默认）：本机 RSSHub，免费、不登录 ----
+# 每次抓取临时起 RSSHub（只听 127.0.0.1、环境变量只传白名单），抓完在 finally 里关掉整棵进程树；
+# 1200 上已经有 RSSHub 在响应就直接用，用完不关。只读：只 GET 公开账号的时间线。
+RSSHUB_PORT = 1200
+RSSHUB_BASE = f"http://127.0.0.1:{RSSHUB_PORT}"
+RSSHUB_READY_TIMEOUT = 90.0
+RSSHUB_POLL_SECONDS = 0.5
+RSSHUB_FETCH_TIMEOUT = 60.0
+RSSHUB_LOG_FILE = "rsshub.log"  # data/ 下，RSSHub 自己的输出，起不来时看它
+X_SOURCE_BROKEN = "X 源今天断了（RSSHub 起不来或 X 改版了，不是没人发帖），旧数据先留着"
+_RSSHUB_LIKES_RE = re.compile(r"^\[(\d+)\]\s*")  # showLikesCountInTitle=1 的标题前缀；正文为空时标题只有 [12345]
+_X_STATUS_URL_RE = re.compile(r"^https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})(?:[/?#]|$)")
+_TAG_RE = re.compile(r"<[^>]+>")
+# RSSHub 是第三方程序、依赖上千个 npm 包：只传它运行要的系统变量和联网用的代理设置，密钥一律不传
+_RSSHUB_ENV_KEEP = frozenset({
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "LANG", "LC_ALL", "TZ",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "PROXY_URI", "PROXY_PROTOCOL", "PROXY_HOST", "PROXY_PORT", "PROXY_AUTH", "PROXY_URL_REGEX", "PROXY_STRATEGY",
+})
+_RSSHUB_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 127.0.0.1 不走系统代理
+
+
+def _rsshub_open(url: str, timeout: float) -> bytes:
+    with _RSSHUB_OPENER.open(url, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _rsshub_probe() -> str:
+    """'rsshub'：1200 上有 RSSHub 在响应；'free'：没人在听；'other'：别的程序占着。"""
+    try:
+        body = _rsshub_open(f"{RSSHUB_BASE}/healthz", 3)
+    except urllib.error.HTTPError:
+        return "other"
+    except urllib.error.URLError as e:
+        return "free" if isinstance(e.reason, ConnectionRefusedError) else "other"
+    except ConnectionRefusedError:
+        return "free"
+    except (OSError, http.client.HTTPException):
+        return "other"
+    return "rsshub" if body.strip() == b"ok" else "other"
+
+
+def _rsshub_node(rdir: Path) -> Path | None:
+    """先找 radar_rsshub_dir/.local/node/ 下的便携 Node（RSSHub 要 Node 26+），没有再用 PATH 里的。"""
+    for rel in ("node.exe", "node", "bin/node"):
+        p = rdir / ".local" / "node" / rel
+        if p.is_file():
+            return p
+    found = shutil.which("node")
+    return Path(found) if found else None
+
+
+def _rsshub_spawn(cmd: list[str], *, cwd: str, env: dict, log_path: Path):
+    kw: dict = {"start_new_session": True} if os.name != "nt" else {
+        "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    with open(log_path, "ab") as log:
+        return subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, **kw)
+
+
+def _kill_tree(proc) -> None:
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):  # taskkill 用不了或卡住：至少把主进程关掉
+            with contextlib.suppress(OSError):
+                proc.kill()
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        if os.name != "nt":
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(OSError):
+            proc.kill()
+
+
+@contextlib.contextmanager
+def _rsshub_session(rsshub_dir, log_path: Path):
+    state = _rsshub_probe()
+    if state == "rsshub":
+        yield
+        return
+    if state == "other":
+        raise XFetchError(f"{X_SOURCE_BROKEN}：端口 {RSSHUB_PORT} 被别的程序占着（不是 RSSHub），关掉它再试")
+    rdir = Path(rsshub_dir).expanduser()
+    entry = rdir / "dist" / "index.mjs"
+    if not entry.is_file():
+        raise XFetchError("radar_rsshub_dir 下没找到 dist/index.mjs（RSSHub 没装好或没构建，照 RSSHub 文档跑 pnpm i 和 pnpm build）")
+    node = _rsshub_node(rdir)
+    if node is None:
+        raise XFetchError("找不到 Node（RSSHub 要 Node 26 以上：放进 radar_rsshub_dir/.local/node/，或装到 PATH 里）")
+    env = {k: v for k, v in os.environ.items() if k.upper() in _RSSHUB_ENV_KEEP}  # 不含 SOCKET、TWITTER_*、各种 key
+    env.update(NODE_ENV="production", LISTEN_INADDR_ANY="0", PORT=str(RSSHUB_PORT), ENABLE_CLUSTER="0",
+               NODE_OPTIONS="--max-http-header-size=32768")
+    env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
+    try:
+        proc = _rsshub_spawn([str(node), str(entry)], cwd=str(rdir), env=env, log_path=log_path)
+    except OSError:
+        raise XFetchError(f"{X_SOURCE_BROKEN}：RSSHub 起不来（Node 启动失败）") from None
+    try:
+        deadline = time.monotonic() + RSSHUB_READY_TIMEOUT
+        while True:
+            code = proc.poll()
+            if code is not None:
+                raise XFetchError(f"{X_SOURCE_BROKEN}：RSSHub 起不来（进程退出了，退出码 {code}；"
+                                  f"看 data/{RSSHUB_LOG_FILE}，常见原因是 Node 低于 26）")
+            if _rsshub_probe() == "rsshub":
+                break
+            if time.monotonic() >= deadline:
+                raise XFetchError(f"{X_SOURCE_BROKEN}：RSSHub 启动超时（{RSSHUB_READY_TIMEOUT:g} 秒内没就绪，"
+                                  f"看 data/{RSSHUB_LOG_FILE}）")
+            time.sleep(RSSHUB_POLL_SECONDS)
+        yield
+    finally:
+        _kill_tree(proc)
+
+
+def parse_rsshub_feed(feed: dict) -> list[dict]:
+    """RSSHub /twitter/user/<handle>/showLikesCountInTitle=1?format=json（JSON Feed 1.1）→ 条目，含置顶老帖。
+
+    没有点赞前缀或不是帖子链接的条目跳过；有条目却一条都解析不出来，当格式变了（抛 ValueError）。
+    """
+    raw_items = feed["items"]
+    if not isinstance(raw_items, list):
+        raise ValueError
+    out: list[dict] = []
+    for it in raw_items:
+        if not isinstance(it, dict):
+            continue
+        m = _RSSHUB_LIKES_RE.match(str(it.get("title") or ""))
+        u = _X_STATUS_URL_RE.match(str(it.get("url") or ""))
+        if not m or not u:
+            continue
+        screen, tweet_id = u.groups()
+        title_text = " ".join(html.unescape(str(it["title"])[m.end():]).split())
+        body = " ".join(html.unescape(_TAG_RE.sub(" ", str(it.get("content_html") or ""))).split())
+        text = body or title_text
+        try:
+            dt = datetime.fromisoformat(str(it.get("date_published") or ""))
+            posted_at = dt.isoformat() if dt.tzinfo else None
+        except ValueError:
+            posted_at = None
+        author = (it.get("authors") or [{}])[0]
+        author = author if isinstance(author, dict) else {}
+        likes = int(m.group(1))
+        out.append({
+            "id": f"x:{tweet_id}",
+            "tweet_id": tweet_id,
+            "source": "x",
+            "title": text[:80] or "（图片或视频帖，没有文字）",
+            "author_name": author.get("name") or None,
+            "handle": f"@{screen}",
+            "avatar_url": author.get("avatar") or None,
+            "url": f"https://x.com/{screen}/status/{tweet_id}",
+            "desc": text or None,
+            "lang": None,
+            "ai_related": is_ai_related(text),
+            "posted_at": posted_at,
+            "likes": likes,
+            "metric_value": likes,
+            "metric_total": likes,
+        })
+    if raw_items and not out:
+        raise ValueError("没有带点赞数的帖子")
+    return out
+
+
+def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Path("data"),
+                   now: datetime | None = None) -> list[dict]:
+    """X 采集器（默认）：经本机 RSSHub 读每个账号最新 5 条原创，只留 48 小时内的，按相对热度取前 20。
+
+    排序分 score = 这条点赞 ÷ 该账号这次返回的全部帖子（含老帖）点赞中位数（中位数 0 按 1 算）；
+    score 只决定 rank，不进合同字段。单个账号失败只跳过它（XPartialFetch），全部失败算 X 源断了。
+    """
+    names = _x_clean_handles(handles)
+    if not rsshub_dir:
+        raise XFetchError("没配置 radar_rsshub_dir")
     ref = now if now is not None else datetime.now().astimezone()
     if ref.tzinfo is None:
         ref = ref.astimezone()
     cutoff = ref - timedelta(hours=X_WINDOW_HOURS)
-    fetched_any = False
-    for name in names:
-        try:
-            proc = subprocess.run(
-                [exe, "user-posts", name, "--max", str(X_MAX_PER_HANDLE), "--json"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=timeout, env=env, cwd=str(home),
-            )
-        except subprocess.TimeoutExpired:
-            raise XFetchError(f"twitter-cli 超时（@{name}，超过 {timeout:g} 秒）") from None
-        except OSError:
-            raise XFetchError("twitter-cli 无法启动") from None
-        posts = parse_twitter_cli_posts(proc.stdout, name)
-        fetched_any = fetched_any or bool(posts)
-        for it in posts:
-            if it["posted_at"] and datetime.fromisoformat(it["posted_at"]) >= cutoff:
-                tweets[it["tweet_id"]] = it
-    if not tweets:
-        if not fetched_any:
-            raise XFetchError("X 一条帖子都没抓到（关注名单里的账号都不存在，或最近 20 条全是转推、广告）")
-        raise XFetchError("X 账号都正常，只是 48 小时内没人发新帖（不是账号坏了，旧数据先留着）")
-    return sorted(tweets.values(), key=lambda it: it["likes"], reverse=True)[:X_TOP_N]
+
+    posts: dict[str, dict] = {}
+    failed: list[str] = []
+    with _rsshub_session(rsshub_dir, Path(data_dir) / RSSHUB_LOG_FILE):
+        for name in names:
+            url = f"{RSSHUB_BASE}/twitter/user/{name}/showLikesCountInTitle=1?format=json"
+            try:
+                got = parse_rsshub_feed(json.loads(_rsshub_open(url, RSSHUB_FETCH_TIMEOUT)))
+            except urllib.error.HTTPError as e:  # RSSHub 对不存在的账号、X 改版都回 503
+                failed.append(f"@{name}（HTTP {e.code}）")
+                continue
+            except urllib.error.URLError as e:
+                failed.append(f"@{name}（{'超时' if isinstance(e.reason, TimeoutError) else '连不上 RSSHub'}）")
+                continue
+            except TimeoutError:
+                failed.append(f"@{name}（超时）")
+                continue
+            except (OSError, http.client.HTTPException):
+                failed.append(f"@{name}（连不上 RSSHub）")
+                continue
+            except (ValueError, KeyError, TypeError, AttributeError):
+                failed.append(f"@{name}（返回格式不对）")
+                continue
+            base = max(statistics.median([p["likes"] for p in got]), 1) if got else 1
+            for p in got:
+                if p["posted_at"] and datetime.fromisoformat(p["posted_at"]) >= cutoff:
+                    p["score"] = p["likes"] / base
+                    posts[p["tweet_id"]] = p
+
+    if len(failed) == len(names):
+        raise XFetchError(f"{X_SOURCE_BROKEN}：{len(names)} 个账号全部没抓到（{'、'.join(failed)}）")
+    note = f"X 有 {len(failed)} 个账号这次没抓到，已跳过：{'、'.join(failed)}" if failed else ""
+    if not posts:
+        raise XFetchError("；".join(m for m in [X_REST_NO_NEW_POSTS if failed else X_NO_NEW_POSTS, note] if m))
+    items = sorted(posts.values(), key=lambda it: (it["score"], it["likes"]), reverse=True)[:X_TOP_N]
+    if note:
+        raise XPartialFetch(note, items)
+    return items
