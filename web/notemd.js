@@ -11,25 +11,26 @@ let katex = null; // 第一次碰到公式才加载
 const IMG = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 export const noteHref = n => '#/note?n=' + encodeURIComponent(n);
 
-function inline(t) {
+function inline(t, opts = {}) {
+  const allowWiki = opts.wiki !== false;
   const out = [];
   let last = 0;
   const re = /`([^`]+)`|!\[\[([^\]]+)\]\]|\[\[([^\]]+)\]\]|\[([^\]]+)\]\((https?:[^)\s]+)\)|\*\*(.+?)\*\*|(?<![\w*])\*([^*\s][^*]*?)\*(?!\w)|(?<![\\$\w])\$([^$\s](?:[^$]*?[^$\s])?)\$(?![\w$])/g;
   for (const m of t.matchAll(re)) {
     out.push(t.slice(last, m.index));
     if (m[1] != null) out.push(el('code', m[1]));
-    else if (m[2] != null) out.push(embed(m[2]));
-    else if (m[3] != null) out.push(wiki(m[3]));
+    else if (m[2] != null) out.push(allowWiki ? embed(m[2]) : m[0]);
+    else if (m[3] != null) out.push(allowWiki ? wiki(m[3]) : m[0]);
     else if (m[4] != null) out.push(el('a', m[4], { href: m[5], target: '_blank', rel: 'noopener' }));
-    else if (m[6] != null) { const b = el('b'); b.append(...inline(m[6])); out.push(b); }
-    else if (m[7] != null) { const i = el('em'); i.append(...inline(m[7])); out.push(i); }
+    else if (m[6] != null) { const b = el('b'); b.append(...inline(m[6], opts)); out.push(b); }
+    else if (m[7] != null) { const i = el('em'); i.append(...inline(m[7], opts)); out.push(i); }
     else out.push(math(m[8], false));
     last = m.index + m[0].length;
   }
   out.push(t.slice(last));
   return out.filter(x => x !== '');
 }
-const node = (tag, t, cls) => { const n = el(tag, null, cls ? { className: cls } : null); n.append(...inline(t)); return n; };
+const node = (tag, t, cls, opts) => { const n = el(tag, null, cls ? { className: cls } : null); n.append(...inline(t, opts)); return n; };
 
 function wiki(raw) {
   const [target, alias] = raw.split('|');
@@ -54,12 +55,12 @@ function math(tex, block) {
   return e;
 }
 
-function table(rows) {
+function table(rows, opts) {
   const cells = r => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
   const t = el('table', null, { className: 'nt-table' });
   rows.filter(r => !/^\|[\s:|-]+$/.test(r.trim())).forEach((r, k) => {
     const tr = el('tr');
-    tr.append(...cells(r).map(c => node(k ? 'td' : 'th', c)));
+    tr.append(...cells(r).map(c => node(k ? 'td' : 'th', c, null, opts)));
     t.append(tr);
   });
   const w = el('div', null, { className: 'nt-tw' });
@@ -68,17 +69,18 @@ function table(rows) {
 }
 
 // callout：> [!example] 标题，正文是后面去掉一层 > 的行，正文里还能再套 callout；[!x]- 默认收起
-function callout(lines) {
+function callout(lines, opts) {
   const m = lines[0].match(/^\[!(\w+)\]([-+]?)\s*(.*)$/);
-  const kind = m[1].toLowerCase(), fold = m[2], body = blocks(lines.slice(1));
-  const head = node(fold ? 'summary' : 'div', m[3] || '', 'nt-ct');
+  const kind = m[1].toLowerCase(), fold = m[2], body = blocks(lines.slice(1), opts);
+  const head = node(fold ? 'summary' : 'div', m[3] || '', 'nt-ct', opts);
   const box = el(fold ? 'details' : 'aside', null, { className: 'nt-co ' + kind });
   if (fold === '+') box.open = true;
   box.append(head, ...body);
   return box;
 }
 
-function blocks(lines) {
+function blocks(lines, opts = {}) {
+  const allowWiki = opts.wiki !== false;
   const out = [];
   for (let i = 0; i < lines.length;) {
     const ln = lines[i];
@@ -97,9 +99,9 @@ function blocks(lines) {
       out.push(math(buf.join('\n').replace(/\$\$\s*$/, '').trim(), true));
     } else if (/^#{1,6} /.test(ln)) {
       const lv = Math.min(ln.match(/^#+/)[0].length + 1, 5); // 笔记的 # 是页标题，页面里往下降一级
-      out.push(node('h' + lv, ln.replace(/^#+ /, '')));
+      out.push(node('h' + lv, ln.replace(/^#+ /, ''), null, opts));
       i++;
-    } else if (/^\s*!\[\[[^\]]+\]\]\s*$/.test(ln)) {
+    } else if (allowWiki && /^\s*!\[\[[^\]]+\]\]\s*$/.test(ln)) {
       const f = el('figure', null, { className: 'nt-fig' });
       f.append(embed(ln.trim().slice(3, -2)));
       out.push(f);
@@ -107,14 +109,14 @@ function blocks(lines) {
     } else if (ln.startsWith('|')) {
       const rows = [];
       while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
-      out.push(table(rows));
+      out.push(table(rows, opts));
     } else if (ln.startsWith('>')) {
       const buf = [];
       while (i < lines.length && lines[i].startsWith('>')) buf.push(lines[i++].replace(/^>\s?/, ''));
-      if (/^\[!\w+\]/.test(buf[0])) out.push(callout(buf));
-      else { const q = el('blockquote', null, { className: 'nt-quote' }); q.append(...blocks(buf)); out.push(q); }
+      if (/^\[!\w+\]/.test(buf[0])) out.push(callout(buf, opts));
+      else { const q = el('blockquote', null, { className: 'nt-quote' }); q.append(...blocks(buf, opts)); out.push(q); }
     } else if (/^\s*([-*+]|\d+[.)]) /.test(ln) && !/^\s*[-*_](\s*[-*_]){2,}\s*$/.test(ln)) {
-      out.push(list(lines, i, n => { i = n; }));
+      out.push(list(lines, i, n => { i = n; }, opts));
     } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(ln)) {
       out.push(el('hr'));
       i++;
@@ -122,7 +124,7 @@ function blocks(lines) {
       const buf = [];
       while (i < lines.length && lines[i].trim() && !/^(\s*```|\s*\$\$|#{1,6} |\||>|\s*([-*+]|\d+[.)]) )/.test(lines[i])) buf.push(lines[i++].trim());
       const p = el('p');
-      buf.forEach((b, k) => { if (k) p.append(el('br')); p.append(...inline(b)); });
+      buf.forEach((b, k) => { if (k) p.append(el('br')); p.append(...inline(b, opts)); });
       out.push(p);
     }
   }
@@ -130,7 +132,7 @@ function blocks(lines) {
 }
 
 // 列表：缩进更深的行挂到上一项下面；- [ ] 显示成小方框（只看，不在这里勾）
-function list(lines, i, setI) {
+function list(lines, i, setI, opts) {
   const ind = lines[i].match(/^\s*/)[0].length, ol = /^\s*\d/.test(lines[i]);
   const l = el(ol ? 'ol' : 'ul', null, { className: 'nt-list' });
   const start = +(lines[i].match(/^\s*(\d+)/) || [])[1];
@@ -140,14 +142,14 @@ function list(lines, i, setI) {
     const ln = lines[i], m = ln.match(/^(\s*)([-*+]|\d+[.)]) (.*)$/);
     if (m && m[1].length === ind) {
       const tk = m[3].match(/^\[([ xX])\]\s*(.*)$/);
-      li = node('li', tk ? tk[2] : m[3]);
+      li = node('li', tk ? tk[2] : m[3], null, opts);
       if (tk) { li.className = 'nt-task' + (tk[1] !== ' ' ? ' done' : ''); li.prepend(el('i', null, { ariaHidden: 'true' })); }
       l.append(li);
       i++;
     } else if (m && m[1].length > ind && li) {
-      li.append(list(lines, i, n => { i = n; }));
+      li.append(list(lines, i, n => { i = n; }, opts));
     } else if (ln.trim() && li && /^\s+/.test(ln) && !m) {
-      li.append(' ', ...inline(ln.trim()));
+      li.append(' ', ...inline(ln.trim(), opts));
       i++;
     } else break;
   }
@@ -155,11 +157,11 @@ function list(lines, i, setI) {
   return l;
 }
 
-export function render(text) {
+export function render(text, opts = {}) {
   const lines = text.replace(/\r/g, '').split('\n');
   let s = 0;
   if (lines[0]?.trim() === '---') { const e = lines.indexOf('---', 1); if (e > 0) s = e + 1; } // 属性区不显示
-  return blocks(lines.slice(s));
+  return blocks(lines.slice(s), opts);
 }
 
 // 12-02 用户说流程图太小：mermaid 按原大画，竖着的图常只有正文栏的六成宽、字 15px。放大到最多 1.45 倍，不超过正文栏

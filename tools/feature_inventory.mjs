@@ -1,0 +1,1012 @@
+// 用法：node tools/feature_inventory.mjs [http://127.0.0.1:8791] [--only home|radar]
+// 旧功能清单检查：首页（#/）与 AI 前沿雷达页（#/radar）改版丢功能就变红（退出码 1）。
+// 退出码：0 测到的全部通过（这份数据测不到的写「没测」，不算在通过里）；1 有检查失败；2 参数/地址/测试服或浏览器不可用；3 其余通过但有可选页没配置（由 check.py 映射为必查 SKIP）。
+// 用本机 Edge（无界面）打开独立测试服（默认 8791），禁止连接 8790；所有非 GET 请求均在网络层拦截，不写数据、不点任何写按钮。
+import {
+  APP_READY_EXPR,
+  buildSettleExpr,
+  getAllowedFontOrigins,
+  installReadOnlyFetchGuard,
+  launchHeadlessBrowser,
+  localExtra,
+  parseTestUrl,
+  probeWorkbench,
+  sleep,
+} from "./browser_helper.mjs";
+
+const ALLOWED_FONT_ORIGINS = getAllowedFontOrigins();
+const args = process.argv.slice(2);
+const opt = name => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
+const positionalUrl = args.find((a, i) => !a.startsWith("--") && !(args[i - 1]?.startsWith("--")));
+const { base, expectedOrigin } = parseTestUrl(positionalUrl ?? "http://127.0.0.1:8791");
+
+const only = opt("--only");
+const allScopes = [...(localExtra.INVENTORY_SCOPES ?? []), "home", "radar"];
+const allowedScopes = new Set(allScopes);
+const scopes = only ? only.split(",").map(s => s.trim()).filter(Boolean) : allScopes;
+if (!scopes.length || scopes.some(s => !allowedScopes.has(s))) {
+  console.error(`用法：node tools/feature_inventory.mjs [http://127.0.0.1:8791] [--only ${allScopes.join("|")}]`);
+  process.exit(2);
+}
+
+await probeWorkbench(base);
+
+const RENDER_WAIT_MS = Math.max(500, Number(process.env.FEATURE_INVENTORY_RENDER_WAIT_MS || process.env.ONE_SCREEN_RENDER_WAIT_MS || 6000));
+const SETTLE_MS = Math.max(0, Number(process.env.FEATURE_INVENTORY_SETTLE_MS || process.env.ONE_SCREEN_SETTLE_MS || 1200));
+const EXIT_OPTIONAL_UNCONFIGURED = 3;
+
+const results = [];
+const blocked = [];
+const pageErrors = [];
+const loadErrors = [];
+
+function record(name, ok, detail = "") {
+  results.push({ name, status: ok ? "pass" : "fail", detail: String(detail || "") });
+}
+
+function recordSkip(name, reason) {
+  results.push({ name, status: "skip", detail: String(reason || "") });
+}
+
+// 这份数据下测不到的：输出里写明，不算通过，也不改退出码（账户全有数据是常态，不能因此一直红）
+function recordUntested(name, reason) {
+  results.push({ name, status: "untested", detail: reason });
+}
+
+async function fetchJson(urlPath) {
+  const r = await fetch(`${base}${urlPath}`, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+  if (r.status !== 200) throw new Error(`${urlPath} 返回 HTTP ${r.status}`);
+  return r.json();
+}
+
+async function evalJs(cdp, expression, awaitPromise = false) {
+  const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+    expression,
+    awaitPromise,
+    returnByValue: true,
+  });
+  if (exceptionDetails) {
+    const msg = exceptionDetails.exception?.description || exceptionDetails.text || "脚本执行失败";
+    throw new Error(String(msg).split("\n")[0]);
+  }
+  return result?.value;
+}
+
+async function waitFor(cdp, expr, timeoutMs = RENDER_WAIT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const val = await evalJs(cdp, expr);
+      if (val) return true;
+    } catch {}
+    await sleep(100);
+  }
+  return false;
+}
+
+async function navigateAndWait(cdp, hash, readyExpr) {
+  await cdp.send("Page.navigate", { url: "about:blank" });
+  await sleep(40);
+  const targetUrl = new URL(hash, `${base}/`).href;
+  const nav = await cdp.send("Page.navigate", { url: targetUrl });
+  if (nav?.errorText) throw new Error(`导航失败：${nav.errorText}`);
+  const appOk = await waitFor(cdp, APP_READY_EXPR);
+  if (!appOk) throw new Error(`等待 #app 渲染超时（${hash}）`);
+  if (readyExpr) {
+    const readyOk = await waitFor(cdp, readyExpr);
+    if (!readyOk) throw new Error(`等待页面内容就绪超时（${hash}）`);
+  }
+  if (SETTLE_MS > 0) {
+    await evalJs(cdp, buildSettleExpr(SETTLE_MS), true).catch(() => {});
+  }
+}
+
+async function clickCenter(cdp, selector, { forbidSelector = null } = {}) {
+  const info = await evalJs(
+    cdp,
+    `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { ok: false, reason: '找不到元素：' + ${JSON.stringify(selector)} };
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return { ok: false, reason: '元素不可见：' + ${JSON.stringify(selector)} };
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return { ok: false, reason: '元素尺寸为 0：' + ${JSON.stringify(selector)} };
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { ok: false, reason: '元素不在视口内：' + ${JSON.stringify(selector)} };
+      const hit = document.elementFromPoint(x, y);
+      const forbid = ${JSON.stringify(forbidSelector)};
+      if (forbid && hit && hit.closest(forbid)) return { ok: false, reason: '点击点落入禁止区域：' + forbid };
+      if (!hit || (!el.contains(hit) && !hit.contains(el))) {
+        return { ok: false, reason: '元素被遮挡，命中了：' + (hit ? hit.tagName + '.' + [...hit.classList].join('.') : 'null') };
+      }
+      return { ok: true, x, y };
+    })()`,
+  );
+  if (!info?.ok) throw new Error(info?.reason || `无法点击 ${selector}`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: info.x, y: info.y });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: info.x, y: info.y, button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: info.x, y: info.y, button: "left", clickCount: 1 });
+}
+
+const HOME_READY_EXPR = `(() => {
+  const dash = document.querySelector('#app .dash');
+  if (!dash) return false;
+  return !!dash.querySelector('.dp-ai') && !!dash.querySelector('.dp-day')
+    && !!dash.querySelector('.dw-gym') && !!dash.querySelector('.dw-fr')
+    && !!dash.querySelector('.dw-course') && !!dash.querySelector('.dw-news')
+    && !!dash.querySelector('.dw-radar');
+})()`;
+
+async function runHomeChecks(cdp) {
+  await navigateAndWait(cdp, "#/", HOME_READY_EXPR);
+  await local?.homeReady(cdp);
+  await sleep(250);
+
+  // 检查首页无 failNote 错误提示
+  const failNotes = await evalJs(
+    cdp,
+    `(() => {
+      const failRe = /读不到.*稍后会自动再试|Impossible de lire|Can['’]t read.*retrying/i;
+      const out = [];
+      for (const el of document.querySelectorAll('#app p.note, #app .dw-dim')) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const txt = (el.textContent || '').trim();
+        if (failRe.test(txt)) out.push(txt);
+      }
+      return out;
+    })()`,
+  );
+  if (failNotes.length) {
+    record("首页：所有模块接口加载正常（无 failNote）", false, failNotes.join("；"));
+  }
+
+  // 逐项检查静态入口可见性与链接属性
+  const checkVisible = async (name, selector, extraCheck = "") => {
+    const res = await evalJs(
+      cdp,
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return { ok: false, detail: '找不到元素：' + ${JSON.stringify(selector)} };
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return { ok: false, detail: '元素隐藏：' + ${JSON.stringify(selector)} };
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return { ok: false, detail: '元素尺寸为 0：' + ${JSON.stringify(selector)} };
+        ${extraCheck}
+        return { ok: true, detail: '' };
+      })()`,
+    );
+    record(name, res.ok, res.detail);
+  };
+
+  // A. 顶部主导航 5 个入口
+  await checkVisible("首页入口 1：顶部导航「主页」（当前高亮）", '#side a[href="#/"][data-r="today"]', "if (!el.classList.contains('on')) return { ok: false, detail: '主页导航项未高亮 .on' };");
+  await checkVisible("首页入口 2：顶部导航「本周计划」", '#side a[href="#/week"][data-r="week"]');
+  await checkVisible("首页入口 3：顶部导航「课程」", '#side a[href="#/review"][data-r="review"]');
+  await checkVisible("首页入口 4：顶部导航「健身」", '#side a[href="#/gym"][data-r="gym"]');
+  await checkVisible("首页入口 5：顶部导航「学习」", '#side a[href="#/learn"][data-r="learn"]');
+
+  // B. 左侧窄轨工具栏 的入口（编码课 / 法语 / 前沿 / 问 Claude）
+  await checkVisible("首页入口 6：左侧窄轨「编码课」", '#rail a.rl-code[href="#/code"]');
+  await checkVisible("首页入口 7：左侧窄轨「法语」", '#rail a.rl-fr[href="#/french"]');
+  await local?.homeNav(checkVisible);
+  await checkVisible("首页入口 8b：左侧窄轨「前沿」", '#rail a.rl-radar[href="#/radar"]');
+
+  // 入口 9：问 Claude 按钮（点击展开面板再关闭，不发请求）
+  {
+    let ok = false, detail = "";
+    try {
+      await clickCenter(cdp, "#rail button.chat-fab");
+      const opened = await waitFor(cdp, "document.querySelector('section.chat') && !document.querySelector('section.chat').hidden", 1500);
+      if (!opened) {
+        detail = "点击「问 Claude」后对话面板未展开";
+      } else {
+        await clickCenter(cdp, "section.chat header button.ic");
+        await waitFor(cdp, "document.querySelector('section.chat')?.hidden === true", 1500);
+        ok = true;
+      }
+    } catch (e) {
+      detail = e.message;
+    }
+    record("首页入口 9：左侧窄轨「问 Claude」对话入口（可开合）", ok, detail);
+  }
+
+  await checkVisible("首页入口 10：顶栏语言切换入口", ".tr-wrap .tr-btn");
+
+  // C. 首页顶栏状态条
+  {
+    const hd = await evalJs(
+      cdp,
+      `(() => {
+        const req = [['.hd .hd-date', '日期'], ['.hd .hd-clock', '时钟'], ['.hd .jd-wrap', '果冻时间胶囊'], ['.hd .hd-now', '当前状态']];
+        const errs = [];
+        for (const [sel, lbl] of req) {
+          const el = document.querySelector(sel);
+          if (!el) { errs.push('缺少' + lbl); continue; }
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 1 || r.height < 1) errs.push(lbl + '不可见');
+        }
+        return errs;
+      })()`,
+    );
+    record("首页入口 11：首页顶栏（日期 / 时钟 / 果冻时间胶囊 / 当前状态）", hd.length === 0, hd.join("；"));
+  }
+
+  // D. AI 学习路线面板入口
+  {
+    const ai = await evalJs(
+      cdp,
+      `(() => {
+        const errs = [];
+        const checks = [
+          ['.dp-ai a.dp-t[href="#/learn"]', 'AI 路线标题链接'],
+          ['.dp-ai a.ai-net[href="#/learn"]', 'AI 知识网入口'],
+          ['.dp-ai a.ai-next[href]', 'AI 下一步入口'],
+        ];
+        for (const [sel, lbl] of checks) {
+          const el = document.querySelector(sel);
+          if (!el) { errs.push('缺少' + lbl); continue; }
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 1 || r.height < 1) errs.push(lbl + '不可见');
+        }
+        return errs;
+      })()`,
+    );
+    record("首页入口 12：AI 学习路线面板（标题 / 知识网 / 下一步入口）", ai.length === 0, ai.join("；"));
+  }
+
+  // E. 今天的计划面板入口
+  {
+    const day = await evalJs(
+      cdp,
+      `(() => {
+        const errs = [];
+        const titleA = document.querySelector('.dp-day a.dp-t[href="#/week"]');
+        const dl = document.querySelector('.dp-day .dl');
+        for (const [el, lbl] of [[titleA, '计划标题链接(#/week)'], [dl, '今日时间线列表']]) {
+          if (!el) { errs.push('缺少' + lbl); continue; }
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 1 || r.height < 1) errs.push(lbl + '不可见');
+        }
+        return errs;
+      })()`,
+    );
+    record("首页入口 13：今天的计划面板（跳 #/week 入口与时间线）", day.length === 0, day.join("；"));
+  }
+
+  // F. 可选的本机小卡（必须在切走路由前检验）
+  await local?.homeCard(cdp);
+
+  // G. 右栏小格点击跳转（健身、法语、课程；健身绝不点喝水按钮 .hg-water）
+  const clickTileNav = async (name, clickSel, expectedHash, opts = {}) => {
+    let ok = false, detail = "";
+    try {
+      await clickCenter(cdp, clickSel, opts);
+      const jumped = await waitFor(cdp, `location.hash === ${JSON.stringify(expectedHash)}`, 2500);
+      if (!jumped) {
+        const actual = await evalJs(cdp, "location.hash");
+        detail = `点击后期望跳到 ${expectedHash}，实际 ${actual}`;
+      } else {
+        ok = true;
+      }
+      await navigateAndWait(cdp, "#/", HOME_READY_EXPR);
+    } catch (e) {
+      detail = e.message;
+    }
+    record(name, ok, detail);
+  };
+
+  await clickTileNav("首页入口 15：健身小格入口（点击跳 #/gym）", "button.dw.dw-gym .dw-t", "#/gym", { forbidSelector: ".hg-water" });
+  await clickTileNav("首页入口 16：法语每日练习小格入口（点击跳 #/french）", "button.dw.dw-fr", "#/french");
+  await clickTileNav("首页入口 17：课程复习小格入口（点击跳 #/review）", "button.dw.dw-course", "#/review");
+
+  // H. 本周大事（新闻）与 AI 前沿雷达小格（新闻弹只读弹窗后关闭，绝不点「重新整理」；雷达小格点击跳 #/radar）
+  const clickTileModal = async (name, tileSel) => {
+    let ok = false, detail = "";
+    try {
+      await clickCenter(cdp, tileSel);
+      const opened = await waitFor(cdp, "document.querySelector('#scrim.on .wkview h3') !== null", 2000);
+      if (!opened) {
+        detail = "点击后未弹出列表弹窗";
+      } else {
+        await clickCenter(cdp, "#modal button.x");
+        await waitFor(cdp, "!document.querySelector('#scrim')?.classList.contains('on')", 1500);
+        ok = true;
+      }
+    } catch (e) {
+      detail = e.message;
+    }
+    record(name, ok, detail);
+  };
+
+  await clickTileModal("首页入口 18：本周大事（新闻）小格入口（弹窗可开合）", "button.dw.dw-news");
+
+  // 首页雷达小格：显示接口 top 那一条（对不上时显示热度最高的一条），底下每个领域一根条数柱
+  {
+    const errs = [];
+    try {
+      const api = await fetchJson("/api/radar/domains");
+      const domains = api.domains || [];
+      const listed = domains.flatMap(dom => dom.items.map(it => ({ dom, it })));
+      const { dom, it: want } = listed.find(x => x.dom.id === api.top?.domain && x.it.id === api.top.id)
+        || [...listed].sort((a, b) => (b.it.score ?? -1) - (a.it.score ?? -1))[0] || {};
+      const tile = await evalJs(
+        cdp,
+        `(() => {
+          const w = document.querySelector('button.dw.dw-radar');
+          const t = sel => (w?.querySelector(sel)?.textContent || '').trim();
+          const r = w?.getBoundingClientRect();
+          return {
+            text: w?.innerText || '',
+            all: w?.textContent || '', // 翻译后中文原文藏在里面，innerText 读不到
+            id: w?.querySelector('[data-top]')?.dataset.top || '',
+            title: t('.rd-h-zh'), dom: t('.rd-h-dom'), stat: t('.rd-h-stat'), label: w?.querySelector('.rd-h-stat')?.getAttribute('aria-label') || '',
+            bars: [...(w?.querySelectorAll('.rd-h-bar') || [])].map(b => ({ n: Number(b.dataset.n), short: b.textContent.trim(), h: b.querySelector('i')?.getBoundingClientRect().height || 0 })),
+            over: w ? w.scrollHeight - w.clientHeight : 0,
+            box: r ? Math.round(r.width) + '×' + Math.round(r.height) : '',
+          };
+        })()`,
+      );
+      if (tile.bars.length !== domains.length) errs.push(`条数柱期望 ${domains.length} 根，实际 ${tile.bars.length} 根`);
+      domains.forEach((d, i) => {
+        const b = tile.bars[i];
+        if (b && b.n !== d.items.length) errs.push(`第 ${i + 1} 根柱期望 ${d.items.length} 条，实际 ${b.n}`);
+        if (b && b.short !== RADAR_SHORT[d.id]) errs.push(`第 ${i + 1} 根柱期望简称「${RADAR_SHORT[d.id]}」，实际「${b.short}」`);
+      });
+      if (want) {
+        if (tile.id !== want.id) errs.push(`小格显示「${tile.id}」，期望「${want.id}」`);
+        if (tile.title !== radarTitle(want)) errs.push(`小格标题「${tile.title}」，期望「${radarTitle(want)}」`);
+        if (!tile.dom.includes(RADAR_SHORT[dom.id])) errs.push(`小格缺少领域简称「${RADAR_SHORT[dom.id]}」（实际「${tile.dom}」）`);
+        if (!tile.label.includes(RADAR_LABEL[want.metric.kind])) errs.push(`小格数字标签期望「${RADAR_LABEL[want.metric.kind]}」，实际「${tile.label}」`);
+        if (want.metric.estimated !== tile.stat.includes("约")) errs.push(`估的数要带「约」、实数不带，实际「${tile.stat}」`);
+      } else if (!tile.all.includes("今天各领域都没有够格的")) {
+        errs.push(`一条都没有时小格要说明今天没有够格的，实际「${tile.text.slice(0, 60)}」`);
+      }
+      if (/null|undefined|NaN/.test(tile.text)) errs.push(`小格出现坏字：「${tile.text.slice(0, 80)}」`);
+      if (tile.over > 1) errs.push(`小格内容撑出 ${tile.over}px（${tile.box}）`);
+      if (want) {
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await sleep(400);
+        const m = await evalJs(
+          cdp,
+          `(() => {
+            const w = document.querySelector('button.dw.dw-radar'), q = s => w.querySelector(s);
+            const dom = q('.rd-h-dom'), zh = q('.rd-h-zh'), box = dom.getBoundingClientRect(), range = document.createRange();
+            const seen = [...dom.childNodes].filter(n => { // 整段都在框里才算看得到
+              range.selectNodeContents(n);
+              const r = range.getBoundingClientRect(), mid = (r.top + r.bottom) / 2;
+              return r.right <= box.right + 1 && mid > box.top && mid < box.bottom;
+            }).map(n => n.textContent).join('').trim();
+            const line = parseFloat(getComputedStyle(zh).lineHeight);
+            return {
+              seen, domCut: dom.scrollWidth - dom.clientWidth, zhCut: zh.scrollHeight - zh.clientHeight, lines: Math.round(zh.clientHeight / line), line,
+              free: q('.rd-h-bars').getBoundingClientRect().top - q('.rd-h-top').getBoundingClientRect().bottom, over: w.scrollHeight - w.clientHeight,
+            };
+          })()`,
+        );
+        const short = RADAR_SHORT[dom.id];
+        if (m.domCut > 0 || ![short, tile.dom].includes(m.seen)) errs.push(`手机 390×844 领域名被截断：完整露出的只有「${m.seen}」，超出 ${m.domCut}px`);
+        if (m.zhCut > 1 && m.lines < 3 && m.free >= m.line) errs.push(`手机 390×844 标题只给 ${m.lines} 行就截断，下面还空着 ${Math.round(m.free)}px`);
+        if (m.over > 1) errs.push(`手机 390×844 小格内容撑出 ${m.over}px`);
+      }
+    } catch (e) {
+      errs.push(`读取或比对首页雷达小格异常：${e.message}`);
+    } finally {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await sleep(200);
+    }
+    record("首页入口 19a：AI 前沿雷达小格显示接口 top，带每个领域的条数柱", errs.length === 0, errs.join("；"));
+  }
+
+  await clickTileNav("首页入口 19：AI 前沿雷达小格入口（点击跳 #/radar）", "button.dw.dw-radar", "#/radar");
+}
+
+const RADAR_SHORT = { ai_product: "AI", creator: "自媒体", learning: "学习", pkm: "知识", workbench: "工程", ui_design: "UI", quant: "量化" };
+const RADAR_LABEL = { stars_week: "本周涨星", stars_today: "今日涨星", likes: "X 点赞" };
+const radarTitle = it => (it.one_liner || "").trim() || it.title.trim();
+
+async function runRadarChecks(cdp) {
+  let domains = null;
+  let api = null;
+  try {
+    api = await fetchJson("/api/radar/domains");
+    domains = api.domains;
+  } catch (e) {
+    record("雷达页预检：读取 /api/radar/domains 接口", false, e.message);
+    return;
+  }
+  const full = domains.filter(d => d.items.length > 0);
+  const lead = full[0]?.items[0] || null; // 第一个有内容的领域的头条
+  const leadTotal = full[0]?.items.length || 0;
+  const LEAD = lead ? `#app .rx .r-lead[data-open="${lead.id}"]` : "#app .rx .r-lead";
+  const idsOf = d => d.items.map(it => it.id);
+
+  // 页面文字里不许出现的东西，加上标签和「中文待补」对不对得上接口
+  const textErrs = (text, items) => {
+    const errs = [];
+    for (const bad of ["null", "undefined", "NaN", "质量分", "已完成筛选评分与中文提炼", "𝕏"]) {
+      if (new RegExp(`(^|[^A-Za-z])${bad}([^A-Za-z]|$)`).test(text)) errs.push(`页面出现「${bad}」`);
+    }
+    for (const [kind, label] of Object.entries(RADAR_LABEL)) {
+      const has = items.some(it => it.metric?.kind === kind);
+      if (!has && text.includes(label)) errs.push(`没有 ${kind} 的条目却写了「${label}」`);
+    }
+    const want = items.filter(it => !(it.one_liner || "").trim()).length;
+    const got = text.split("中文待补").length - 1;
+    if (want !== got) errs.push(`「中文待补」期望 ${want} 处，实际 ${got} 处`);
+    return errs;
+  };
+
+  await navigateAndWait(cdp, "#/radar", null);
+  await waitFor(cdp, "!!document.querySelector('#app .rx .r-ov[data-state=\"ready\"]')", 3500);
+  await sleep(250);
+
+  const info = await evalJs(
+    cdp,
+    `(() => {
+      const rx = document.querySelector('#app .rx');
+      const rail = document.querySelector('#rail a.rl-radar[href="#/radar"]');
+      const rr = rail?.getBoundingClientRect();
+      const txt = (el, sel) => (el.querySelector(sel)?.textContent || '').trim();
+      return {
+        hash: location.hash,
+        hasRx: !!rx,
+        rxHasFit: !!rx && rx.classList.contains('fit'),
+        railVis: !!rr && rr.width > 0 && rr.height > 0 && getComputedStyle(rail).visibility !== 'hidden',
+        hasReader: !!document.querySelector('#app .rx dialog.r-reader'),
+        hasOld: !!document.querySelector('#app .rx [data-tab], #app .rx .r-front, #app .rx .r-aside, #app .rx .r-table-card, #app .rx .r-drawer'),
+        text: rx?.innerText || '',
+        cards: [...document.querySelectorAll('#app .rx .r-dom')].map(c => ({
+          id: c.dataset.dom, name: txt(c, 'h2'), all: txt(c, '.r-dom-all'), href: c.querySelector('a.r-dom-all')?.getAttribute('href') || '',
+          icon: !!c.querySelector('.r-dom-hd svg'), lead: c.querySelector('.r-lead')?.dataset.open || null,
+          leadZh: txt(c, '.r-lead-zh'), rows: [...c.querySelectorAll('.r-li')].map(l => ({ id: l.dataset.open, zh: txt(l, '.r-li-zh'), thumb: !!l.querySelector('.r-li-th'), num: txt(l, '.r-minl') })),
+          text: c.innerText,
+        })),
+      };
+    })()`,
+  );
+
+  record(
+    "雷达页 1：#/radar 能打开且左侧工具栏有雷达入口",
+    info.hasRx && info.hash === "#/radar" && info.railVis,
+    [
+      !info.hasRx && "未渲染 #app .rx",
+      info.hash !== "#/radar" && `路由为 ${info.hash}`,
+      !info.railVis && "左侧工具栏缺少可见的 #rail a.rl-radar[href=\"#/radar\"]",
+    ].filter(Boolean).join("；"),
+  );
+
+  {
+    const errs = [];
+    if (info.cards.map(c => c.id).join() !== domains.map(d => d.id).join()) errs.push(`领域卡期望 [${domains.map(d => d.id)}]，实际 [${info.cards.map(c => c.id)}]`);
+    else domains.forEach((d, i) => {
+      const c = info.cards[i];
+      const n = d.items.length;
+      if (c.name !== d.name) errs.push(`第 ${i + 1} 张领域名期望「${d.name}」，实际「${c.name}」`);
+      if (!c.icon) errs.push(`${d.name} 缺图标`);
+      if (!c.all.startsWith(`${n} 条`)) errs.push(`${d.name} 条数期望「${n} 条」，实际「${c.all}」`);
+      if (c.href !== `#/radar?d=${d.id}`) errs.push(`${d.name} 的「全部」指向 ${c.href}`);
+      if ([c.lead, ...c.rows.map(r => r.id)].filter(Boolean).join() !== idsOf(d).join()) errs.push(`${d.name} 的条目或顺序和接口不一样`);
+      if (n && c.leadZh !== radarTitle(d.items[0])) errs.push(`${d.name} 头条文案「${c.leadZh.slice(0, 30)}」不对`);
+      c.rows.forEach((r, k) => {
+        const it = d.items[k + 1];
+        if (!it) return;
+        if (r.zh !== radarTitle(it)) errs.push(`${d.name} 第 ${k + 2} 条文案「${r.zh.slice(0, 30)}」不对`);
+        if (!r.thumb) errs.push(`${d.name} 第 ${k + 2} 条没有缩略图`);
+        if (Boolean(it.metric.estimated) !== r.num.includes("约")) errs.push(`${d.name} 第 ${k + 2} 条的「约」不对（${r.num}）`);
+      });
+      const none = c.text.split("今天没有够格的").length - 1;
+      if (n === 0 && none !== (!d.note || d.note.includes("今天没有够格的") ? 1 : 0)) errs.push(`${d.name} 0 条，「今天没有够格的」出现 ${none} 次`);
+      if (d.note && !c.text.replace(/\s/g, "").includes(d.note.replace(/\s/g, ""))) errs.push(`${d.name} 没写出领域说明「${d.note}」`);
+    });
+    record(`雷达页 2：总览 ${domains.length} 张领域卡，顺序、条数、条目照接口`, errs.length === 0, errs.slice(0, 6).join("；"));
+  }
+
+  record(
+    "雷达页 3：允许整页自然滚动，阅读层在，旧的三档切换和旧版式都没了",
+    !info.rxHasFit && info.hasReader && !info.hasOld,
+    [
+      info.rxHasFit && ".rx 仍带 .fit 锁死一屏高",
+      !info.hasReader && "缺少居中阅读层 dialog.r-reader",
+      info.hasOld && "仍残留旧的三档切换 / 杂志头版 / X 栏",
+    ].filter(Boolean).join("；"),
+  );
+
+  {
+    const errs = textErrs(info.text, domains.flatMap(d => d.items));
+    record("雷达页 4：标签按接口写，没有坏字和写死的不实文案，没中文的都标「中文待补」", errs.length === 0, errs.join("；"));
+  }
+
+  // 4a. 单领域页：从最下面一张卡点「全部」进去，后退回到原来的滚动位置
+  {
+    const errs = [];
+    const d = full[full.length - 1] || domains[domains.length - 1];
+    const readPage = `(() => {
+      const rx = document.querySelector('#app .rx');
+      return {
+        tabs: [...document.querySelectorAll('#app .rx .r-tab')].map(t => t.dataset.dom),
+        on: document.querySelector('#app .rx .r-tab[aria-current="page"]')?.dataset.dom || '',
+        hero: document.querySelector('#app .rx .r-dhero')?.dataset.open || null,
+        cards: [...document.querySelectorAll('#app .rx .r-dcard')].map(c => c.dataset.open),
+        stage: document.querySelector('#app .rx .r-stage')?.innerText || '',
+        text: rx?.innerText || '',
+      };
+    })()`;
+    try {
+      const sel = `#app .rx .r-dom[data-dom="${d.id}"] .r-dom-all`;
+      await evalJs(cdp, `document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
+      await sleep(120);
+      const y0 = await evalJs(cdp, "Math.round(scrollY)");
+      await clickCenter(cdp, sel);
+      const ready = await waitFor(cdp, "!!document.querySelector('#app .rx .r-stage[data-state=\"ready\"]')", 3000);
+      if (!ready) errs.push("点「全部 ›」没有打开单领域页");
+      else {
+        const hash = await evalJs(cdp, "location.hash");
+        if (hash !== `#/radar?d=${d.id}`) errs.push(`地址期望 #/radar?d=${d.id}，实际 ${hash}`);
+        const pg = await evalJs(cdp, readPage);
+        if (pg.tabs.join() !== domains.map(x => x.id).join()) errs.push(`页签期望 [${domains.map(x => x.id)}]，实际 [${pg.tabs}]`);
+        if (pg.on !== d.id) errs.push(`选中的页签是「${pg.on}」，期望「${d.id}」`);
+        if ([pg.hero, ...pg.cards].filter(Boolean).join() !== idsOf(d).join()) errs.push("单领域页的条目或顺序和接口不一样");
+        errs.push(...textErrs(pg.text, d.items));
+        for (const z of domains.filter(x => x.items.length === 0)) {
+          await clickCenter(cdp, `#app .rx .r-tab[data-dom="${z.id}"]`);
+          await waitFor(cdp, `document.querySelector('#app .rx .r-tab[aria-current="page"]')?.dataset.dom === '${z.id}'`, 1500);
+          const zp = await evalJs(cdp, readPage);
+          const none = zp.stage.split("今天没有够格的").length - 1;
+          if (zp.hero || zp.cards.length) errs.push(`${z.name} 0 条，页面却塞了别的条目`);
+          if (none !== (!z.note || z.note.includes("今天没有够格的") ? 1 : 0)) errs.push(`${z.name} 单领域页「今天没有够格的」出现 ${none} 次`);
+        }
+        await evalJs(cdp, "history.back()");
+        const back = await waitFor(cdp, "location.hash === '#/radar' && !!document.querySelector('#app .rx .r-ov[data-state=\"ready\"]')", 3000);
+        await sleep(200);
+        const y1 = await evalJs(cdp, "Math.round(scrollY)");
+        if (!back) errs.push("后退没有回到总览");
+        else if (Math.abs(y1 - y0) > 4) errs.push(`后退后滚动位置 ${y1}，原来是 ${y0}`);
+      }
+      for (const bad of ["nope", "constructor"]) {
+        await evalJs(cdp, `location.hash = '#/radar?d=${bad}'`);
+        const home = await waitFor(cdp, "location.hash === '#/radar' && !!document.querySelector('#app .rx .r-ov[data-state=\"ready\"]')", 3000);
+        if (!home) errs.push(`d=${bad} 没有回总览（${await evalJs(cdp, "location.hash")}）`);
+      }
+    } catch (e) {
+      errs.push(`单领域页检查异常：${e.message}`);
+    }
+    record("雷达页 4a：「全部 ›」进单领域页，页签、条目照接口，后退回原滚动位置，d 写错回总览", errs.length === 0, errs.join("；"));
+    await navigateAndWait(cdp, "#/radar", null);
+    await waitFor(cdp, "!!document.querySelector('#app .rx .r-ov[data-state=\"ready\"]')", 3000);
+  }
+
+  // 5. 电脑端居中阅读层：居中展示 + 在本领域里上一条 / 下一条切换 + 关闭焦点回原卡
+  if (lead) {
+    const errs = [];
+    try {
+      await clickCenter(cdp, LEAD);
+      const opened = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+      if (!opened) {
+        errs.push("点击领域头条后未打开 dialog.r-reader");
+      } else {
+        await sleep(150);
+        const rd = await evalJs(
+          cdp,
+          `(() => {
+            const dlg = document.querySelector('#app .rx dialog.r-reader');
+            const sheet = dlg?.querySelector('.r-rd-sheet');
+            const sr = sheet?.getBoundingClientRect();
+            const prev = dlg?.querySelector('#rPrevDesk');
+            const next = dlg?.querySelector('#rNextDesk');
+            const pos = (dlg?.querySelector('#rRdPos')?.textContent || '').trim();
+            const centerDiff = sr ? Math.abs((sr.left + sr.right) / 2 - innerWidth / 2) : 9999;
+            return {
+              hasSheet: !!sheet,
+              sheetW: sr ? Math.round(sr.width) : 0,
+              centerDiff: Math.round(centerDiff),
+              prevDisabled: prev ? prev.disabled : null,
+              nextDisabled: next ? next.disabled : null,
+              pos,
+              kpi: (dlg?.querySelector('.r-kpi-grid')?.innerText || '').replace(/\\s+/g, ' '),
+              text: dlg?.innerText || '',
+            };
+          })()`,
+        );
+        if (!rd.kpi.includes(RADAR_LABEL[lead.metric.kind]) || !rd.kpi.includes("热度") || !rd.kpi.includes(RADAR_SHORT[full[0].id])) errs.push(`三格数不对：「${rd.kpi}」`);
+        if (/undefined|\bnull\b|NaN|质量分/.test(rd.text)) errs.push("阅读层出现坏字或「质量分」");
+        if (!rd.hasSheet) errs.push("阅读层缺少 .r-rd-sheet");
+        if (rd.centerDiff > 40) errs.push(`阅读层未居中（中心偏移 ${rd.centerDiff}px）`);
+        if (rd.sheetW < 640 || rd.sheetW > 900) errs.push(`阅读层宽度异常（${rd.sheetW}px，期望约 720–820px）`);
+        if (rd.prevDisabled !== true) errs.push("第 1 条时上一条按钮应禁用");
+        if (leadTotal > 1 && rd.nextDisabled !== false) errs.push("第 1 条时下一条按钮应可用");
+        if (!rd.pos.includes(`第 1 / ${leadTotal} 条`)) errs.push(`位置文案期望含「第 1 / ${leadTotal} 条」，实际「${rd.pos}」`);
+
+        let steppedId = null;
+        if (leadTotal > 1 && rd.nextDisabled === false) {
+          steppedId = full[0].items[1].id;
+          await clickCenter(cdp, "#rNextDesk");
+          await waitFor(cdp, `(document.querySelector('#rRdPos')?.textContent || '').includes('第 2 / ${leadTotal} 条')`, 1500);
+          const pos2 = await evalJs(cdp, "(document.querySelector('#rRdPos')?.textContent || '').trim()");
+          if (!pos2.includes(`第 2 / ${leadTotal} 条`)) errs.push(`点下一条后位置未更新（实际「${pos2}」）`);
+        }
+
+        await clickCenter(cdp, "#rClose");
+        const closed = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === false", 1500);
+        if (!closed) errs.push("点关闭按钮后阅读层未关闭");
+        else if (steppedId) {
+          const focusedId = await evalJs(cdp, "document.activeElement?.dataset?.open || null");
+          if (focusedId !== steppedId) errs.push(`关闭后焦点未回到当前所看卡片（期望 ${steppedId}，实际 ${focusedId}）`);
+        }
+
+        // 键盘和背景：→ ← 翻条，Esc 关，点纸外面关，浏览器后退也关；每次关完焦点都在
+        const isOpen = want => waitFor(cdp, `document.querySelector('#app .rx dialog.r-reader')?.open === ${want}`, 1500);
+        const press = async (key, code) => {
+          for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+        };
+        const at = n => waitFor(cdp, `(document.querySelector('#rRdPos')?.textContent || '').includes('第 ${n} / ${leadTotal} 条')`, 1500);
+        for (const [how, close] of [
+          ["Esc", () => press("Escape", 27)],
+          ["点背景", async () => { for (const type of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x: 30, y: 450, button: "left", clickCount: 1 }); }],
+          ["后退键", () => evalJs(cdp, "history.back()")],
+        ]) {
+          await clickCenter(cdp, LEAD);
+          if (!(await isOpen(true))) { errs.push(`试「${how}」时阅读层没打开`); continue; }
+          if (how === "Esc" && leadTotal > 1) {
+            await press("ArrowRight", 39);
+            if (!(await at(2))) errs.push("按 → 没有翻到第 2 条");
+            await press("ArrowLeft", 37);
+            if (!(await at(1))) errs.push("按 ← 没有翻回第 1 条");
+          }
+          await close();
+          if (!(await isOpen(false))) { errs.push(`「${how}」没有关掉阅读层`); continue; }
+          await sleep(120);
+          const after = await evalJs(cdp, "({ hash: location.hash, focus: document.activeElement?.dataset?.open || null })");
+          if (after.hash !== "#/radar") errs.push(`「${how}」关掉后地址是 ${after.hash}`);
+          if (after.focus !== lead.id) errs.push(`「${how}」关掉后焦点没回原卡（${after.focus}）`);
+        }
+      }
+    } catch (e) {
+      errs.push(`电脑居中阅读层检查异常：${e.message}`);
+    }
+    record("雷达页 5：电脑端居中阅读层含上一条 / 下一条（只在本领域里走），翻条后关闭焦点回当前卡", errs.length === 0, errs.join("；"));
+  }
+
+  // 6. 手机端（390×844）：7 张领域卡单列往下排 + 全屏阅读页
+  {
+    const errs = [];
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      await sleep(250);
+      const mob = await evalJs(
+        cdp,
+        `(() => {
+          const cards = [...document.querySelectorAll('#app .rx .r-dom')].map(c => c.getBoundingClientRect());
+          return { n: cards.length, oneCol: cards.every((r, i) => !i || r.top >= cards[i - 1].bottom - 1), over: document.documentElement.scrollWidth - 390 }; // 不用 innerWidth：内容撑宽时它会跟着变大
+        })()`,
+      );
+      if (mob.n !== domains.length) errs.push(`手机端领域卡期望 ${domains.length} 张，实际 ${mob.n}`);
+      if (!mob.oneCol) errs.push("手机端领域卡没有排成一列");
+      if (mob.over > 1) errs.push(`手机端横向撑出 ${mob.over}px`);
+      if (lead) {
+        await clickCenter(cdp, LEAD);
+        const opened = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+        if (!opened) {
+          errs.push("手机端点击领域头条未打开全屏阅读页");
+        } else {
+          await sleep(150);
+          const mrd = await evalJs(
+            cdp,
+            `(() => {
+              const dlg = document.querySelector('#app .rx dialog.r-reader');
+              const r = dlg?.getBoundingClientRect();
+              const back = dlg?.querySelector('#rBack');
+              const prev = dlg?.querySelector('#rPrevMob');
+              const next = dlg?.querySelector('#rNextMob');
+              const vis = el => { if (!el) return false; const c = getComputedStyle(el); const b = el.getBoundingClientRect(); return c.display !== 'none' && b.width > 0 && b.height > 0; };
+              return {
+                fullW: r ? Math.round(r.width) : 0,
+                fullH: r ? Math.round(r.height) : 0,
+                backVis: vis(back),
+                prevVis: vis(prev),
+                nextVis: vis(next),
+              };
+            })()`,
+          );
+          if (mrd.fullW < 380 || mrd.fullH < 800) errs.push(`手机阅读页未全屏（${mrd.fullW}×${mrd.fullH}）`);
+          if (!mrd.backVis) errs.push("手机阅读页顶部缺少返回按钮 #rBack");
+          if (!mrd.prevVis || !mrd.nextVis) errs.push("手机阅读页底部缺少上一条/下一条按钮");
+          await clickCenter(cdp, "#rBack");
+          const closedMob = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === false", 1500);
+          if (!closedMob) errs.push("手机端点击返回后阅读层未关闭");
+        }
+      }
+    } catch (e) {
+      errs.push(`手机端检查异常：${e.message}`);
+    } finally {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await sleep(120);
+    }
+    record("雷达页 6：手机端领域卡排成一列，阅读页全屏带顶部返回与底部翻条", errs.length === 0, errs.join("；"));
+  }
+
+  // 7. 关闭竞态：关闭后同一帧触发 resize，阅读层不得自己重新打开
+  if (lead) {
+    const errs = [];
+    try {
+      await navigateAndWait(cdp, "#/radar", null);
+      await waitFor(cdp, "!!document.querySelector('#app .rx .r-lead')", 3000);
+      await clickCenter(cdp, LEAD);
+      const opened = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+      if (!opened) {
+        errs.push("前置打开阅读层失败");
+      } else {
+        await evalJs(
+          cdp,
+          `(() => {
+            document.querySelector('#rClose')?.click();
+            window.dispatchEvent(new Event('resize'));
+          })()`,
+        );
+        await sleep(200);
+        const stillOpen = await evalJs(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true");
+        if (stillOpen) errs.push("关闭后立即触发 resize，阅读层重新打开了（关闭竞态）");
+      }
+    } catch (e) {
+      errs.push(`关闭竞态检查异常：${e.message}`);
+    }
+    record("雷达页 7：关闭阅读层后立即 resize 不会重新打开（无关闭竞态）", errs.length === 0, errs.join("；"));
+  }
+
+  // 7a. 关掉后马上点开另一条：新的留着，只占一层历史；关掉后按前进，原来那条重新打开
+  if (leadTotal > 1) {
+    const errs = [];
+    try {
+      const at = "({ open: document.querySelector('#app .rx dialog.r-reader')?.open === true, id: history.state?.radarModal ? history.state.radarOpen : null, hash: location.hash })";
+      const [a, b] = idsOf(full[0]);
+      const open = id => `document.querySelector('#app .rx [data-open="${id}"]').click();`;
+      await navigateAndWait(cdp, "#/radar", null);
+      await waitFor(cdp, "!!document.querySelector('#app .rx .r-lead')", 3000);
+      await evalJs(cdp, `${open(a)} void 0`);
+      await sleep(200);
+      await evalJs(cdp, `document.querySelector('#rClose').click(); ${open(b)} void 0`);
+      await sleep(300);
+      const s1 = await evalJs(cdp, at);
+      if (!s1.open || s1.id !== b) errs.push(`关掉马上点开另一条，没留住（${JSON.stringify(s1)}）`);
+      await evalJs(cdp, "document.querySelector('#rClose')?.click()");
+      await sleep(250);
+      const s2 = await evalJs(cdp, at);
+      if (s2.open || s2.id || s2.hash !== "#/radar") errs.push(`再关一次后不对（${JSON.stringify(s2)}）`);
+      await evalJs(cdp, "history.forward()");
+      await sleep(300);
+      const s3 = await evalJs(cdp, at);
+      if (!s3.open || s3.id !== b) errs.push(`前进没有重新打开那一条（${JSON.stringify(s3)}）`);
+      await evalJs(cdp, "history.back()");
+      await sleep(250);
+      const s4 = await evalJs(cdp, at);
+      if (s4.open || s4.hash !== "#/radar") errs.push(`前进后再后退一次没关掉（${JSON.stringify(s4)}）`);
+    } catch (e) {
+      errs.push(`连续开关检查异常：${e.message}`);
+    }
+    record("雷达页 7a：关掉马上点开另一条能留住，前进重新打开，都是后退一次就关", errs.length === 0, errs.join("；"));
+  }
+
+  // 8. 深链关闭后从列表再点开，浏览器后退只关阅读层、留在雷达页
+  if (lead) {
+    const errs = [];
+    try {
+      const firstId = lead.id;
+      await navigateAndWait(cdp, "#/", null);
+      await sleep(150);
+      await evalJs(cdp, `location.hash = ${JSON.stringify(`#/radar/${firstId}`)}`);
+      const openedDeep = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 3000);
+      if (!openedDeep) {
+        errs.push(`深链 #/radar/${firstId} 未打开阅读层`);
+      } else {
+        await clickCenter(cdp, "#rClose");
+        const closedDeep = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === false", 1500);
+        if (!closedDeep) errs.push("深链阅读层点关闭未关闭");
+        await sleep(150);
+        await clickCenter(cdp, LEAD);
+        const reopened = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+        if (!reopened) {
+          errs.push("关闭深链后从列表再点开失败");
+        } else {
+          await evalJs(cdp, "history.back()");
+          await sleep(250);
+          const afterBack = await evalJs(
+            cdp,
+            "({ hash: location.hash, open: document.querySelector('#app .rx dialog.r-reader')?.open === true })",
+          );
+          if (afterBack.open) errs.push("深链后再打开，按后退阅读层未关闭");
+          if (afterBack.hash !== "#/radar") errs.push(`深链后再打开，按后退离开了雷达页（hash=${afterBack.hash}）`);
+        }
+      }
+    } catch (e) {
+      errs.push(`深链后退检查异常：${e.message}`);
+    }
+    record("雷达页 8：深链关闭后再从列表打开，后退只关阅读层并留在 #/radar", errs.length === 0, errs.join("；"));
+  }
+
+  // 9. 阅读层开着时从左栏切去别页，返回雷达页后再按一次后退直接回主页（不留多余历史）
+  if (lead) {
+    const errs = [];
+    try {
+      await navigateAndWait(cdp, "#/", null);
+      await sleep(120);
+      await evalJs(cdp, "location.hash = '#/radar'");
+      await waitFor(cdp, "!!document.querySelector('#app .rx .r-lead')", 3000);
+      await clickCenter(cdp, LEAD);
+      const opened = await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+      if (!opened) {
+        errs.push("前置打开阅读层失败");
+      } else {
+        await evalJs(cdp, "document.querySelector('#rail a[href=\"#/french\"]')?.click()");
+        const leftOk = await waitFor(cdp, "location.hash === '#/french'", 2000);
+        if (!leftOk) {
+          errs.push("从左栏切到 #/french 失败");
+        } else {
+          await sleep(150);
+          await evalJs(cdp, "history.back()");
+          const backToRadar = await waitFor(cdp, "location.hash === '#/radar'", 2000);
+          if (!backToRadar) {
+            errs.push(`从 #/french 后退未回到 #/radar（hash=${await evalJs(cdp, "location.hash")}）`);
+          } else {
+            await sleep(200);
+            await evalJs(cdp, "history.back()");
+            const backToHome = await waitFor(cdp, "location.hash === '#/'", 2000);
+            if (!backToHome) {
+              errs.push(`回雷达页后再按一次后退未回 #/（残留多余历史，hash=${await evalJs(cdp, "location.hash")}）`);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      errs.push(`离页历史检查异常：${e.message}`);
+    }
+    record("雷达页 9：阅读层开着时从左栏跳走，返回后不留多余历史", errs.length === 0, errs.join("；"));
+  }
+
+  // 10. 深链的条目不在今天的领域列表里，照样能打开
+  {
+    const today = new Set(domains.flatMap(idsOf));
+    let old = null;
+    for (const path of ["/api/radar?board=github_daily", "/api/radar?board=github_weekly", "/api/radar?board=x_hot"]) {
+      old ||= (await fetchJson(path).catch(() => null))?.items?.find(it => !today.has(it.id)) || null;
+    }
+    if (!old) recordSkip("雷达页 10：深链条目不在今天列表里也能打开", "测试库里没有今天列表之外的条目");
+    else {
+      await navigateAndWait(cdp, "#/", null);
+      await evalJs(cdp, `location.hash = ${JSON.stringify(`#/radar/${old.id}`)}`);
+      const ok = await waitFor(cdp, `document.querySelector('#app .rx dialog.r-reader')?.open === true && (document.querySelector('#rRdTitle')?.textContent || '').trim() === ${JSON.stringify(radarTitle(old))}`, 3000);
+      record("雷达页 10：深链条目不在今天列表里也能打开", ok, ok ? "" : `#/radar/${old.id} 没打开，或标题不对`);
+    }
+  }
+
+  // 11. 换成带 <img onerror> 标题、没有中文的数据：标题不执行，每条都写「中文待补」；最后一条按 → 不跨领域
+  if (full.length > 1) {
+    const errs = [];
+    try {
+      const evil = '<img src=x onerror="window.__radarXss=1">';
+      const fake = structuredClone(api);
+      for (const d of fake.domains) for (const it of d.items) Object.assign(it, { one_liner: null, title: evil, desc: evil, author_name: evil, handle: evil, pick_reason: evil });
+      const last = full[0].items[leadTotal - 1].id;
+      const total = domains.reduce((n, d) => n + d.items.length, 0);
+      await navigateAndWait(cdp, "#/radar", null);
+      await waitFor(cdp, "!!document.querySelector('#app .rx .r-lead')", 3000);
+      await evalJs(
+        cdp,
+        `(() => {
+          const real = window.fetch.bind(window), body = ${JSON.stringify(JSON.stringify(fake))};
+          window.fetch = (u, o) => (String(u).endsWith('/api/radar/domains') ? Promise.resolve(new Response(body, { headers: { 'content-type': 'application/json' } })) : real(u, o));
+          dispatchEvent(new CustomEvent('live', { detail: 'radar' }));
+        })()`,
+      );
+      const swapped = await waitFor(cdp, "(document.querySelector('#app .rx .r-lead-zh')?.textContent || '').startsWith('<img')", 2000);
+      if (!swapped) errs.push("带标签的标题没有原样显示成文字");
+      await evalJs(cdp, `document.querySelector('#app .rx [data-open="${last}"]').click()`);
+      await waitFor(cdp, "document.querySelector('#app .rx dialog.r-reader')?.open === true", 2000);
+      for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+      await sleep(250);
+      const r = await evalJs(
+        cdp,
+        `({
+          xss: window.__radarXss === 1, img: document.querySelectorAll('#app img[onerror]').length,
+          miss: document.querySelectorAll('#app .rx #rView .r-miss-zh').length, missRd: (document.querySelector('#rRdBody')?.innerText || '').includes('中文待补'),
+          id: history.state?.radarOpen, pos: document.querySelector('#rRdPos').textContent, end: document.querySelector('#rNextDesk').disabled,
+        })`,
+      );
+      if (r.xss || r.img) errs.push("标题里的 <img onerror> 被当成标签了");
+      if (r.miss !== total || !r.missRd) errs.push(`「中文待补」期望 ${total} 处加阅读层一处，实际 ${r.miss} 处${r.missRd ? "" : "，阅读层没有"}`);
+      if (r.id !== last || !r.end || !r.pos.includes(`第 ${leadTotal} / ${leadTotal} 条`)) errs.push(`最后一条按 → 跑到别处了（${r.id}，${r.pos}）`);
+    } catch (e) {
+      errs.push(`坏标题检查异常：${e.message}`);
+    }
+    record("雷达页 11：带标签的标题只当文字，没中文都标「中文待补」，最后一条按 → 不跨领域", errs.length === 0, errs.join("；"));
+  }
+}
+
+const local = localExtra.inventory?.({ expectedOrigin, sleep, fetchJson, evalJs, waitFor, navigateAndWait, clickCenter, record, recordSkip, recordUntested, HOME_READY_EXPR, RENDER_WAIT_MS });
+await local?.load();
+
+const { cdp, close } = await launchHeadlessBrowser("feature-inventory-");
+try {
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  await installReadOnlyFetchGuard(cdp, {
+    expectedOrigin,
+    allowedFontOrigins: ALLOWED_FONT_ORIGINS,
+    onBlocked: msg => blocked.push(msg),
+    silentBlockPaths: ["/api/i18n/missing"],
+  });
+
+  cdp.on("Network.responseReceived", p => {
+    const url = p.response?.url || "";
+    const status = p.response?.status;
+    let u = null;
+    try { u = new URL(url); } catch {}
+    if (!u || u.origin.toLowerCase() !== expectedOrigin) return;
+    if (p.type === "Script" && (status < 200 || status >= 300)) {
+      loadErrors.push(`脚本加载失败 HTTP ${status}：${url}`);
+    }
+  });
+
+  local?.watch(cdp);
+
+  cdp.on("Runtime.exceptionThrown", p => {
+    const ex = p.exceptionDetails || {};
+    const msg = ex.exception?.description || ex.text || "页面脚本异常";
+    pageErrors.push(`pageerror：${String(msg).split("\n")[0]}`);
+  });
+
+  for (const s of localExtra.INVENTORY_SCOPES ?? []) if (scopes.includes(s)) await local.run(s, cdp);
+  if (scopes.includes("home")) {
+    await runHomeChecks(cdp);
+  }
+  if (scopes.includes("radar")) {
+    await runRadarChecks(cdp);
+  }
+
+  await cdp.send("Page.navigate", { url: "about:blank" }).catch(() => {});
+  await sleep(60);
+} finally {
+  await close();
+}
+
+for (const msg of new Set(blocked)) record("只读与隔离护栏", false, msg);
+for (const msg of new Set(loadErrors)) record("脚本加载无错", false, msg);
+for (const msg of new Set(pageErrors)) record("页面运行无未捕获异常", false, msg);
+
+let failed = 0;
+let skipped = 0;
+let untested = 0;
+for (const r of results) {
+  if (r.status === "fail") {
+    failed++;
+    console.log(`✗ ${r.name}${r.detail ? "\n    " + r.detail : ""}`);
+  } else if (r.status === "skip") {
+    skipped++;
+    console.log(`SKIP ${r.name}：${r.detail}`);
+  } else if (r.status === "untested") {
+    untested++;
+    console.log(`没测 ${r.name}：${r.detail}`);
+  } else {
+    console.log(`✓ ${r.name}`);
+  }
+}
+if (failed) {
+  console.log(`\n${failed} 项功能清单检查未通过（共 ${results.length} 项）`);
+  process.exit(1);
+}
+if (skipped) {
+  console.log(`\n其余通过，但有可选页没配置，没验证（跳过 ${skipped} 项）`);
+  process.exit(EXIT_OPTIONAL_UNCONFIGURED);
+}
+console.log(`\n${untested ? `${results.length - untested} 项功能清单检查通过，另有 ${untested} 项没测到（见上面「没测」）` : `全部 ${results.length} 项功能清单检查通过`}`);
+process.exit(0);

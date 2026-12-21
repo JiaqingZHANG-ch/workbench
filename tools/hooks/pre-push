@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 直接 git push 也查：把这次要推上去的每个新提交交给 tools/public_tree.sh --check（没过滤的不让推）
+# 和 tools/scan_private.sh（扫个人数据），和 publish.sh 同两份检查。
+# 一次性安装：git config core.hooksPath tools/hooks
+set -euo pipefail
+remote=$1
+tools="$(git rev-parse --show-toplevel)/tools"
+commits=$(while read -r _ local _ rsha; do
+  [ -z "${local//0/}" ] && continue  # 删远端分支，没有新内容
+  # 远端已有的提交不重扫：排除远端跟踪分支和远端当前那一个
+  git rev-list "$local" --not --remotes="$remote" $(git cat-file -e "$rsha^{commit}" 2>/dev/null && echo "$rsha")
+done)
+[ -n "$commits" ] || exit 0
+xargs bash "$tools/public_tree.sh" --check <<< "$commits"
+xargs bash "$tools/scan_private.sh" <<< "$commits"
