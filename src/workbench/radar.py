@@ -980,9 +980,16 @@ def _x_clean_handles(handles) -> list[str]:
     return names
 
 
+def _x_mark_ai(posts: list[dict], name: str, filter_handles) -> None:
+    """关注名单是挑过的 AI 账号，帖子一律算 AI 相关；只有 filter_handles 里的（不专讲 AI 的）账号才看关键词表。"""
+    if name.lower() not in {str(h).strip().lstrip("@").lower() for h in filter_handles or ()}:
+        for p in posts:
+            p["ai_related"] = True
+
+
 def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"), now: datetime | None = None,
             max_per_handle=X_DEFAULT_PER_HANDLE, max_reads_per_run=X_DEFAULT_READS_PER_RUN,
-            timeout: float = X_TIMEOUT_SECONDS) -> list[dict]:
+            timeout: float = X_TIMEOUT_SECONDS, filter_handles=()) -> list[dict]:
     """X 采集器入口：每个账号读 48 小时内最多 max_per_handle 条原创帖，合并后按点赞数取前 20。
 
     全部失败抛 XFetchError；部分账号不存在或为了省钱被跳过时抛 XPartialFetch（带已读到的条目）。
@@ -1035,6 +1042,7 @@ def fetch_x(handles: list[str], *, data_dir: Path | str = Path("data"), now: dat
             continue
         any_account_ok = True
         posts = parse_x_api_posts(payload, user)
+        _x_mark_ai(posts, name, filter_handles)
         reads += len(posts)
         for it in posts:
             tweets[it["tweet_id"]] = it
@@ -1234,7 +1242,7 @@ def parse_rsshub_feed(feed: dict) -> list[dict]:
 
 
 def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Path("data"),
-                   now: datetime | None = None) -> list[dict]:
+                   now: datetime | None = None, filter_handles=()) -> list[dict]:
     """X 采集器（默认）：经本机 RSSHub 读每个账号最新 5 条原创，只留 48 小时内的，按相对热度取前 20。
 
     排序分 score = 这条点赞 ÷ 该账号这次返回的全部帖子（含老帖）点赞中位数（中位数 0 按 1 算）；
@@ -1270,6 +1278,7 @@ def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Pat
             except (ValueError, KeyError, TypeError, AttributeError):
                 failed.append(f"@{name}（返回格式不对）")
                 continue
+            _x_mark_ai(got, name, filter_handles)
             base = max(statistics.median([p["likes"] for p in got]), 1) if got else 1
             for p in got:
                 if p["posted_at"] and datetime.fromisoformat(p["posted_at"]) >= cutoff:

@@ -7,8 +7,8 @@
 - 只用 Python 标准库（urllib + html.parser + subprocess 调用本机 gh api），不新增依赖；X 也走 urllib。
 - 不在工作台 HTTP 请求链路里联网，只由定时任务或手动命令行跑。
 - 解析出 0 条或少于 10 条视为失败（GitHub 改版信号），写进 fetch_runs.error、保留旧数据、退出码 1。
-- X 只从 data/config.json 读 radar_x_source（"rsshub" 默认 / "api"）、radar_x_handles、radar_rsshub_dir、
-  radar_x_max_per_handle、radar_x_max_reads_per_run；X token 由 radar.fetch_x 自己读，这里不碰、不打印、不写日志。
+- X 只从 data/config.json 读 radar_x_source（"rsshub" 默认 / "api"）、radar_x_handles、radar_x_filter_handles、
+  radar_rsshub_dir、radar_x_max_per_handle、radar_x_max_reads_per_run；X token 由 radar.fetch_x 自己读，这里不碰、不打印、不写日志。
 """
 import argparse
 import json
@@ -255,7 +255,10 @@ def fetch_repo_meta_gh(owner_repo: str, *, timeout: float = 15.0) -> dict | None
 
 
 def load_x_config(data_dir: Path | str) -> dict:
-    """只取 <data-dir>/config.json 里 X 的几个键；文件缺失或格式不对都当没配置（数值由 radar 校验）。"""
+    """只取 <data-dir>/config.json 里 X 的几个键；文件缺失或格式不对都当没配置（数值由 radar 校验）。
+
+    radar_x_filter_handles 写错直接抛 XFetchError（中文配置错误），不去抓。
+    """
     try:
         cfg = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -267,6 +270,13 @@ def load_x_config(data_dir: Path | str) -> dict:
     for key, arg in (("radar_x_max_per_handle", "max_per_handle"), ("radar_x_max_reads_per_run", "max_reads_per_run")):
         if key in cfg:
             out[arg] = cfg[key]
+    filt = cfg.get("radar_x_filter_handles", [])
+    if not isinstance(filt, list):
+        raise radar.XFetchError('配置 radar_x_filter_handles 要写成账号名列表，比如 ["thedankoe"]')
+    filt = [h.strip().lstrip("@") if isinstance(h, str) else None for h in filt]
+    if not all(h and radar.X_HANDLE_RE.fullmatch(h) for h in filt):
+        raise radar.XFetchError("配置 radar_x_filter_handles 里有非法账号名（只能是字母、数字、下划线，最多 15 位）")
+    out["filter_handles"] = filt
     return out
 
 
@@ -351,7 +361,8 @@ def _fetch_x_board(db, *, day: str, started_at: str, data_dir: Path, now: dateti
         cfg = load_x_config(data_dir)
         handles, source, rsshub_dir = cfg.pop("handles"), cfg.pop("source"), cfg.pop("rsshub_dir")
         if source == "rsshub":
-            raw_items = radar.fetch_x_rsshub(handles, rsshub_dir=rsshub_dir, data_dir=data_dir, now=now)
+            raw_items = radar.fetch_x_rsshub(handles, rsshub_dir=rsshub_dir, data_dir=data_dir, now=now,
+                                             filter_handles=cfg["filter_handles"])
         elif source == "api":
             raw_items = radar.fetch_x(handles, data_dir=data_dir, now=now, **cfg)
         else:
