@@ -1,7 +1,6 @@
 /* 图文讲解页共用样式：每课的 图解/<课号>.html 都引这一份，那一课才有的样式留在课文件里。
    颜色意思固定：深 --board = AI 眼前的地方，浅紫 --rule = 规矩，白 --paper = 资料，黄 --note = 摘要，橙 --you = 这课要盯住的一样东西，红 --over = 超了或坏了 */
-@import url(/fonts/noto-serif-sc.css);
-@import url(/fonts/lxgw-wenkai.css);
+/* 两份字体样式由 lesson-page.js 加：写在这里（@import）会挡住页面末尾的脚本，网慢时 3 秒报不出高度，图文页就被撤掉 */
 :root{--board:#251A40;--tick:#8E7FB8;--rule:#CDBEFF;--you:#FF8A4C;--paper:#F4F1FA;--note:#FFE27D;--ink:#1D1630;--over:#FF5A6A;
 --serif:"Noto Serif SC","Songti SC",serif;--hand:"LXGW WenKai","KaiTi",serif}
 *{box-sizing:border-box}
