@@ -113,12 +113,18 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-bnote>i{flex:none;width:14px;border-top:1.6px solid var(--ink)}
 .gy-bnote>em{margin-left:auto;font-style:normal;color:#9A5000;overflow:hidden;text-overflow:ellipsis}
 /* 本周 7 天：一排胶囊 */
-.gy-wk{list-style:none;margin:0;padding:14px 0 0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;border-top:1px solid var(--line)}
+.gy-wk{list-style:none;margin:0;padding:14px 0 0;display:grid;grid-template-columns:repeat(7,minmax(min-content,1fr));gap:6px;border-top:1px solid var(--line)} /* 平时等宽，哪格的字放不下就自己变宽 */
 .gy-wk>li{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:30px;border-radius:999px;background:var(--well);font:600 11px/1 var(--font);color:var(--ink3);white-space:nowrap;overflow:hidden}
 .gy-wk>li>b{font:700 11px/1 var(--num)}
 .gy-wk>.s-done{background:rgba(255,77,45,.12);color:var(--gy-acc-t)}
 .gy-wk>.s-planned{background:none;border:1.5px dashed rgba(255,77,45,.55);color:var(--gy-acc-t)}
 .gy-wk>.now{box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
+[data-tr] .gy-wk>li{height:36px;border-radius:12px} /* 带译文是两行字，全圆角会切掉头一个字 */
+[data-tr] .gy-wk>.now{padding:0 4px} /* 最窄时也给「today」两头留出圆角 */
+/* 「Aujourd'hui」只有宽窗口的卡片放得下，别处写「auj.」（和睡眠、步数卡一样）；纯中文界面一直写「今天」 */
+.gy-wk .sh,.bi .gy-wk .lg{display:none}
+.bi .gy-wk .sh{display:inline}
+@media (min-width:1367px){.bi:not([data-tr]) .gy-body>.gy-wk .lg{display:inline}.bi:not([data-tr]) .gy-body>.gy-wk .sh{display:none}}
 .modal .gy-wk{margin-top:16px}
 
 /* ===== 下一次训练 ===== */
@@ -137,12 +143,17 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .gy-xt{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;min-height:0;padding:4px 6px;margin:0 -6px;border-radius:12px;cursor:pointer;
  transition:background-color .18s ease,transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease}
 @media (hover:hover){.gy-xt:hover{background:#F5F7FA;transform:translateX(2.5px);box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}.gy-xt:hover>img{transform:scale(1.05)}}
-.gy-xt:focus-visible{box-shadow:var(--focus)}
+.gy-xt:focus-visible,.gy-more:focus-visible{box-shadow:var(--focus)}
+:is(.gy-xt,.gy-more)[hidden]{display:none}
+/* 动作放不下时的「还有 N 个动作」：高度写死，译文换上来时列表不用重排 */
+.gy-more{all:unset;box-sizing:border-box;flex:none;align-self:flex-start;display:flex;align-items:center;height:36px;margin:4px 0 0 -10px;padding:0 10px;border-radius:12px;font:600 12.5px/1.25 var(--font);color:var(--gy-acc-t);cursor:pointer}
+@media (hover:hover){.gy-more:hover{background:var(--well)}}
 .gy-xt>img{flex:none;width:48px;height:48px;max-height:100%;border-radius:12px;background:#F3F5F9;object-fit:contain;padding:3px;box-sizing:border-box;transition:transform .24s cubic-bezier(.22,1,.36,1)}
 .gy-xt>.t{display:flex;flex-direction:column;gap:3px;min-width:0}
 .gy-xt b{font:600 12.5px/1.25 var(--font);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gy-xt small{font:500 11.5px/1.25 var(--font);color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gy-xt small .i18n,.gy-xt small .i18n>.fr{display:inline}
+.gy-xt small .i18n>:is(.zh,.en){margin-left:4px!important}[data-tr=zh] .gy-xt small .i18n>.zh,[data-tr=en] .gy-xt small .i18n>.en{display:inline} /* 「找重量」的译文也排在同一行，不把格子撑高 */
 .gy-wo .gy-tired{flex:none;margin-top:10px;padding:7px 12px;font-size:12.5px}
 /* 12-12 练完 10 秒反馈：卡片里一小块，存了就消失 */
 .gy-fb{flex:none;display:grid;gap:8px;margin-top:10px;padding:8px 8px 8px 12px;border-radius:12px;background:var(--well)}
@@ -164,6 +175,26 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-wo:has(>.gy-fb)>.gy-xl{display:none}
  .gy-wo:has(>.gy-fb)>.gy-strip{display:flex;gap:6px;margin-top:12px}
  .gy-wo:has(>.gy-fb)>.gy-strip>img{flex:1;min-width:0;aspect-ratio:1;max-height:48px;border-radius:10px;background:#F3F4F7;object-fit:contain;padding:2px;box-sizing:border-box}
+ /* 带译文时卡头和反馈都是两行字，矮窗口里会把「开练」顶出卡片：译文和标题并排，「几个动作」那行从「补记」底下走满整行 */
+ [data-tr] .gy-wo:has(>.gy-fb)>.gy-wt0{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}
+ [data-tr] .gy-wo:has(>.gy-fb)>.gy-wt0>div{display:contents}
+ [data-tr] .gy-wo:has(>.gy-fb) .gy-log{grid-area:1/2/span 2}
+ [data-tr] .gy-wo:has(>.gy-fb) .gy-wm{grid-column:1/-1}
+ [data-tr] .gy-wo:has(>.gy-fb) .gy-wh .i18n{flex-direction:row;align-items:baseline;gap:8px}
+ [data-tr] .gy-fb,[data-tr] .gy-fb-more{gap:4px}
+ /* 还是放不下时，gym.js 的 squeeze 量着一级一级让位：t1 收紧、换短句，t2 收缩略图，t3 收「每项少一组」，t4 收「先不练」；反馈记下就都回来 */
+ .gy-wo.t1>.gy-strip>img{max-height:40px}
+ .gy-wo.t1>.gy-lb{margin-top:8px}
+ .gy-wo.t1>.gy-ls{margin-top:6px}
+ .gy-wo.t1 .gy-stop{white-space:nowrap}
+ .gy-wo.t1 .gy-stop>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .gy-wo.t1 .gy-stop>span>span:nth-child(3){display:none}
+ .gy-wo.t1>.gy-tired:has(+.gy-tired-s){display:none}
+ .gy-wo.t1>.gy-tired-s{display:block;margin-top:6px;padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .gy-wo.t1>.gy-tired-s .i18n{flex-direction:row;gap:8px}
+ .gy-wo.t1>.gy-tired-s .i18n>.fr{flex:none}
+ .gy-wo.t1>.gy-tired-s .i18n>:is(.zh,.en){min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .gy-wo.t2>.gy-strip,.gy-wo.t3>.gy-tired-s,.gy-wo.t4>.gy-ls{display:none!important}
 }
 .gy-ls{flex:none;display:grid;gap:6px;margin-top:10px}
 .gy-stop{display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 12.5px/1.3 var(--font);color:var(--gy-t)}
@@ -335,13 +366,17 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-lb>.gy-tool>span{display:none}
  .gy-lb>.gy-tool{padding:0 12px}
  .gy-jd{gap:2px}.gy-jd>*{width:30px;height:30px}
- .gy-go{height:44px;padding:0 16px 0 18px}
+ .gy-lb{gap:6px}
+ .gy-go{height:44px;padding:0 16px}.gy-go>svg{display:none}
+ .gy-wk{gap:3px}
  .gy-cap{height:150px;padding:14px}
  .gy-big{font-size:24px}
 
 }
 /* 1366 以下的电脑：训练卡底下一排放不下「热身」两个字（法语更长），只留图标，名字在 title */
-@media (min-width:821px) and (max-width:1366px){.gy-lb>.gy-tool>span{display:none}.gy-lb>.gy-tool{padding:0 12px}.gy-jd{gap:3px}}
+@media (min-width:821px) and (max-width:1366px){.gy-lb>.gy-tool>span{display:none}.gy-lb>.gy-tool{padding:0 12px}.gy-jd{gap:3px}
+ /* 再窄就让 J1–J5 的圆点一起缩，别把「开练」挤出卡片 */
+ .gy-wo>.gy-lb>.gy-jd{flex:0 1 auto;min-width:0;align-items:center}.gy-wo>.gy-lb>.gy-jd>*{flex:0 1 auto;height:auto;aspect-ratio:1}}
 /* 矮的电脑窗口（1280×800、900×800）：人形和卡片都收一点 */
 @media (min-width:821px) and (max-height:860px){
  .gy-card{padding-top:18px;padding-bottom:18px}

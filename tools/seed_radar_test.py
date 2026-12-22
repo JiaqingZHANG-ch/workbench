@@ -181,7 +181,7 @@ def seed(db_path: Path, mock_path: Path, *, stale: bool = False, x_populated: bo
             x_items = data["boards"]["x_hot"]["items"]
             radar.save_board_snapshot(db, "x_hot", today_date.isoformat(), [_to_raw(it) for it in x_items], started_at=ts)
         else:
-            radar.record_fetch_run(db, "x_hot", ok=False, error=radar.X_NOT_SELECTED_ERROR, started_at=ts)
+            radar.record_fetch_run(db, "x_hot", ok=False, error="没配置 radar_x_handles", started_at=ts)
 
         # 写深拆解（含带 how_steps 与 how_steps=null 两种，均含表格与代码块）
         bob_detail = copy.deepcopy(data["details"]["gh:Bndrwe/bob"])

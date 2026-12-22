@@ -279,7 +279,7 @@ function stepChat(d, p, go, state) {
       });
       body.append(row, zh('p', isl.prompt, 'fx-ov-prompt'));
 
-      const mic = el('button', null, { type: 'button', className: 'fx-mic fx-orb', ariaLabel: '讲今天的生活语岛' });
+      const mic = el('button', null, { type: 'button', className: 'fx-mic fx-orb' });
       mic.append(ic('mic'), el('span', '讲今日故事'));
       mic.onclick = () => go('island', isl.id);
       const t = el('div');
@@ -302,7 +302,7 @@ function stepChat(d, p, go, state) {
     sc.chunks.slice(0, 3).forEach(c => chRow.append(fr('span', c, 'fx-mini-ch')));
     body.append(openBox, chRow);
 
-    const mic = el('button', null, { type: 'button', className: 'fx-mic fx-orb', ariaLabel: '开始真场景对聊' });
+    const mic = el('button', null, { type: 'button', className: 'fx-mic fx-orb' });
     mic.append(ic('mic'), el('span', turns ? '继续对聊' : '开始对聊'));
     mic.onclick = () => go('chat', sc.id);
     const t = el('div');
