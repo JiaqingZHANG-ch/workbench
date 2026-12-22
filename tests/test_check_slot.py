@@ -151,6 +151,16 @@ def test_low_memory_waits_and_enough_memory_runs(slot, monkeypatch, capsys):
     assert "内存不够" in capsys.readouterr().out
 
 
+def test_needs_4g_of_free_physical_memory(slot, monkeypatch, capsys):
+    monkeypatch.setattr(slot, "memory_gb", lambda: (3.5, 99))
+    with pytest.raises(SystemExit) as e:
+        os.close(slot.claim("full", "甲区", 0))
+    assert e.value.code == 75
+    assert "空闲 3.5G（要 4G）" in capsys.readouterr().out
+    monkeypatch.setattr(slot, "memory_gb", lambda: (4, 99))
+    os.close(slot.claim("full", "甲区", 0))
+
+
 def test_low_memory_until_the_limit_is_also_75_with_the_reason(slot, monkeypatch, capsys):
     monkeypatch.setattr(slot, "memory_gb", lambda: (0.5, 0.5))
     with pytest.raises(SystemExit) as e:
