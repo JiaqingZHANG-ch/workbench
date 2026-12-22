@@ -215,7 +215,7 @@ function outline(stages, done) {
   const add = (t, sub, node) => {
     const n = items.length + 1;
     const it = { node };
-    const go = () => { pin = n - 1; if (it.node.tagName === 'DETAILS') it.node.open = true; spy(); it.node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' }); };
+    const go = () => { pin = n - 1; settle(); if (it.node.tagName === 'DETAILS') it.node.open = true; spy(); it.node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' }); };
     const a = el('button', null, { type: 'button', className: 'ls-loop-step' + (done ? ' done' : '') });
     a.append(el('i', String(n)), el('span', t));
     const b = el('button', null, { type: 'button', className: 'ls-step' + (done ? ' done' : '') });
@@ -243,7 +243,10 @@ function outline(stages, done) {
     if (pin >= 0) cur = pin; // 刚点过的那步先亮着，页面短滚不到位也不跳
     items.forEach((it, i) => it.btns.forEach(x => (i === cur ? x.setAttribute('aria-current', 'step') : x.removeAttribute('aria-current'))));
   };
-  const onScroll = () => { raf ||= requestAnimationFrame(spy); };
+  // 点击引起的那次滚动停下 200 毫秒后，再滚就松开：在图文页 iframe 里滚，外面收不到下面那几个事件，只能看滚动
+  let still = 0;
+  const settle = () => { clearTimeout(still); still = setTimeout(() => { still = 0; }, 200); };
+  const onScroll = () => { if (still) settle(); else pin = -1; raf ||= requestAnimationFrame(spy); };
   addEventListener('scroll', onScroll, { passive: true, capture: true });
   const UNPIN = ['wheel', 'touchstart', 'keydown'], unpin = () => { pin = -1; };
   for (const t of UNPIN) addEventListener(t, unpin, { passive: true });
