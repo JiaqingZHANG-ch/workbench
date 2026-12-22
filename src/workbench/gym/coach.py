@@ -264,7 +264,7 @@ def _charge(db, usage: dict, outcome: str) -> None:
 
 def _ready(cfg, db) -> str:
     """能不能发请求；能就返回 key，不能就抛 Down。每次请求前都查，重试也查。"""
-    if store.coach_spent(db, date.today().isoformat()[:7]) >= cfg.coach_monthly_usd:
+    if cfg.coach_monthly_usd is not None and store.coach_spent(db, date.today().isoformat()[:7]) >= cfg.coach_monthly_usd:
         raise Down("cap", f"这个月约用了 ${cfg.coach_monthly_usd:g}，到上限了，下个月 1 号恢复。原计划照常能练。")
     if testmode.on():
         raise Down("offline", testmode.NO_NET + "。原计划照常能练。")

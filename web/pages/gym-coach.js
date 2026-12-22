@@ -412,7 +412,7 @@ export function mountCoach(ctx) {
     ui.more.hidden = about || !data;
     ui.root.firstChild.hidden = ui.talk.hidden = about;
     ui.about.hidden = !about;
-    if (s) ui.more.replaceChildren(node('span', '', s.usd > s.cap * .8 ? L(`这个月用了 $${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)}`, `${fmtNum(s.usd, 0)} $ / ${fmtNum(s.cap)} $ ce mois-ci`, `$${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)} this month`)
+    if (s) ui.more.replaceChildren(node('span', '', s.cap != null && s.usd > s.cap * .8 ? L(`这个月用了 $${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)}`, `${fmtNum(s.usd, 0)} $ / ${fmtNum(s.cap)} $ ce mois-ci`, `$${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)} this month`)
       : n ? L(`记得你 ${n} 件事`, `Il retient ${pl(n, 'chose', 'choses')} sur toi`, `Remembers ${n} ${n > 1 ? 'things' : 'thing'} about you`) : '关于教练'), icon('next'));
     if (about) paintAbout();
     else {
@@ -438,11 +438,11 @@ export function mountCoach(ctx) {
       x.append(icon('close'));
       return node('li', '', node('span', '', t, node('small', '', L(`${mo}月${da}日你说的`, `Dit le ${fr}`, `You said it on ${fr}`))), x);
     });
-    const usd = fmtNum(s.usd, 2, 2), cap = fmtNum(s.cap), bar = node('i', 'gyc-bar', el('b')), usable = data.key.saved && !KEYED.has(down());
+    const usd = fmtNum(s.usd, 2, 2), capped = s.cap != null, cap = capped && fmtNum(s.cap), bar = node('i', 'gyc-bar', el('b')), usable = data.key.saved && !KEYED.has(down());
     bar.firstChild.style.width = Math.min(100, s.usd / s.cap * 100) + '%';
     ui.about.replaceChildren(back, el('h3', '关于教练'), el('span', '忘掉：', { className: 'sr', id: 'gyc-forget' }),
       mem.length ? node('ul', 'gyc-mem', ...mem) : el('p', '还没记住什么。你说过的喜好会写在这里', { className: 'gyc-note' }),
-      node('p', 'gyc-spend', node('span', '', L(`${+s.month.slice(5)} 月约 $${usd}，上限 $${cap}`, `Ce mois-ci : ≈ ${usd} $, plafond ${cap} $`, `This month: ≈ $${usd}, limit $${cap}`)), el('small', '估算')), bar,
+      node('p', 'gyc-spend', node('span', '', L(`${+s.month.slice(5)} 月约 $${usd}${capped ? `，上限 $${cap}` : ''}`, `Ce mois-ci : ≈ ${usd} $${capped ? `, plafond ${cap} $` : ''}`, `This month: ≈ $${usd}${capped ? `, limit $${cap}` : ''}`)), el('small', '估算')), ...(capped ? [bar] : []),
       ...(usable ? [node('div', 'gyc-ks', node('p', '', el('b', 'Claude 的 key'), ' ', el('span', keyMsg || (data.key.ok ? '已存好、能用' : '已存好'), { role: 'status' })),
         here() && !keyForm ? btn('gyc-txt', '换 key', () => { keyMsg = ''; keyForm = makeKeyForm(); paint(); keyForm.focus(); }) : null)] : []),
       ...(keyForm ? [keyForm.el] : []));
