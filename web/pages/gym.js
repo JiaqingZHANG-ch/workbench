@@ -5,7 +5,8 @@ import { figure } from '../figure.js';
 import { mountWaterVial } from '../water-vial.js';
 import { every, live, onLeave } from '../app.js';
 import { holdEdits } from '../editing.js';
-import { pickedKind, pickDay, started, nameOf, subName, icon, shut, demo, tired } from './train.js';
+import { pickedKind, pickDay, started, nameOf, subName, icon, shut, demo } from './train.js';
+import { mountCoach, resting, tileNote } from './gym-coach.js';
 
 // 目标是一个数（上下限相等，用户 11-30 定）时只写一个数，否则写区间
 const tgt = g => g.target_lo === g.target_hi ? `${g.target_lo}` : `${g.target_lo}–${g.target_hi}`;
@@ -78,6 +79,7 @@ export async function render(root, alive) {
   onLeave(() => hd.remove());
   const hold = holdEdits(box); // 卡里现在没有输入框（都进了弹层），留着：以后卡里再放输入框也不会被实时刷新冲掉
   let busy = false, first = true, failed = false, retrying = false;
+  const coach = mountCoach({ reload: () => load(), toast: (t, act) => toast(t, act), box });
 
   // 同一时间只发一个请求；成功返回 true，失败把中文原因写到 err
   async function send(url, body, method) {
@@ -105,23 +107,27 @@ export async function render(root, alive) {
     return false;
   }
 
+  let seq = 0;
   async function load() {
-    let d, vol, b, sched;
+    if (!alive()) return;
+    let d, vol, b, sched, talk;
+    const n = ++seq; // 教练改完、实时刷新、按钮会前后脚重读：只认最后一次，旧数不盖新数
     try {
       const k = pickedKind(); // 训练页或黑卡 J 圆点选了「换一天练」：这里也列那一天
       // 目标那份读不到不挡训练：b 为 null 时今天、体重两格写读不到；日程只拿来写黑卡上「几点练」，读不到就不写时间
-      [d, vol, b, sched] = await Promise.all([getJson('/api/gym/next' + (k ? '?kind=' + k : '')), getJson('/api/gym/volume'),
-        getJson('/api/body').catch(() => null), getJson('/api/week').catch(() => null)]);
+      [d, vol, b, sched, talk] = await Promise.all([getJson('/api/gym/next' + (k ? '?kind=' + k : '')), getJson('/api/gym/volume'),
+        getJson('/api/body').catch(() => null), getJson('/api/week').catch(() => null), getJson('/api/gym/coach').catch(() => null)]);
     } catch (e) {
-      if (!alive()) return;
+      if (!alive() || n !== seq) return;
       box.replaceChildren(failNote('健身数据'));
       if (!retrying) every(() => failed && alive() && load(), 60000); // 每分钟重试，读到就不再动
       retrying = failed = true;
       return;
     }
-    if (!alive()) return;
+    if (!alive() || n !== seq) return;
     failed = !b; // 身体那份读不到：左边写「稍后会自动再试」，这里就真的每分钟再读
     if (failed && !retrying) { every(() => failed && alive() && load(), 60000); retrying = true; }
+    coach.set(d, talk);
     draw(d, vol, b, sched);
     if (/[?&]pesee\b/.test(location.hash)) { // 主页「称重」入口：只开一次，开完把参数去掉
       history.replaceState(null, '', '#/gym');
@@ -438,14 +444,17 @@ export async function render(root, alive) {
   // act = [按钮字, 点了做什么]：带「撤销」的多留几秒
   function toast(t, act) {
     const n = el('div', null, { className: 'solid toast' + (act ? ' act' : ''), role: 'status', popover: 'manual' }); // 最上层，不用拼 z-index
-    n.append(el('span', t));
+    n.append(t instanceof Node ? t : el('span', t));
     if (act) {
       const u = el('button', act[0], { type: 'button' });
       u.onclick = () => { n.remove(); act[1](); };
       n.append(u);
     }
-    document.body.append(n);
+    // 抽屉开着时外面点不到（dialog 是模态的）：放进去，关了再挪出来
+    const scrim = document.getElementById('scrim');
+    (scrim.open ? scrim : document.body).append(n);
     n.showPopover();
+    afterModal(() => { if (n.isConnected) { document.body.append(n); n.showPopover(); } });
     setTimeout(() => n.remove(), act ? 5000 : 2500);
   }
 
@@ -502,6 +511,7 @@ export async function render(root, alive) {
       const j = x.kind && /^d\d$/.test(x.kind) ? ` J${x.kind[1]}` : '';
       li.append(...(x.day === now ? [el('span', '今天', { className: 'lg' }), el('span', '今', { className: 'sh' })] : [el('span', `周${'日一二三四五六'[D.getDay()]}`)]), ...(j ? [el('b', j)] : []));
       if (x.state !== 'rest') li.title = x.state === 'done' ? '练完了' : '还没练';
+      if (x.coached) { li.classList.add('co'); li.append(el('span', '教练改过', { className: 'sr' })); }
       ol.append(li);
     }
     return ol;
@@ -576,7 +586,7 @@ export async function render(root, alive) {
   }
   const goBtn = d => {
     const go = el('a', null, { className: 'gy-go', href: '#/gym/train' });
-    go.append(el('span', d?.open ? '接着练' : '开练'), icon('go'));
+    go.append(el('span', resting(d) && (d.open || started()) ? '结束训练' : d?.open ? '接着练' : '开练'), icon('go'));
     return go;
   };
   // 12-01「结束训练」：今天记了组还没结束时才有。点了这次才算练完（轮换往下一天、训练环打勾），toast 里能撤销
@@ -600,9 +610,11 @@ export async function render(root, alive) {
     return b;
   };
   // 一个动作的小卡：线稿缩略图 + 名字 + 组 × 次 · 重量；点开看示范、练到哪、「店里没有」
-  function exTile(x) {
+  function exTile(x, d) {
     const r = el('button', null, { type: 'button', className: 'gy-xt' }), t = el('span', null, { className: 't' }), q = el('small');
-    q.append(`${x.sets} × `, x.target ? el('span', x.target) : `${x.rep_low}–${x.rep_high}`, ' · ',
+    const now = tileNote(d, x); // 教练改过的：写改成什么、原来多少
+    if (now) { r.classList.add('co'); q.append(...now); }
+    else q.append(`${x.sets} × `, x.target ? el('span', x.target) : `${x.rep_low}–${x.rep_high}`, ' · ',
       x.weight == null ? el('span', '找重量') : x.weight === 0 && x.rep_low == null ? el('span', '自重') : `${kg1(x.weight)} kg`);
     t.append(el('b', nameOf(x)), q);
     r.append(el('img', null, { src: `/img/ex/${x.id}.svg`, alt: '', loading: 'lazy' }), t);
@@ -633,20 +645,6 @@ export async function render(root, alive) {
     return more;
   }
 
-  // 反馈没填时卡片最挤：「开练」离卡片底边不到 8px 先收紧（t1），真伸出去了才一级级藏东西（t2–t4，样式在 gym.css）
-  function squeeze(c, foot) {
-    const steps = ['t1', 't2', 't3', 't4'];
-    const ro = new ResizeObserver(() => {
-      if (!c.isConnected) return ro.disconnect();
-      c.classList.remove(...steps);
-      for (const t of steps) {
-        if (foot.getBoundingClientRect().bottom <= c.getBoundingClientRect().bottom - (t === 't1' ? 8 : 0)) break;
-        c.classList.add(t);
-      }
-    });
-    for (const e of [c, ...c.children]) ro.observe(e); // 换译文、展开反馈时变高的是里面的块
-  }
-
   // 下一次训练（右上）：「下一次训练 · 周三 14:00」、J 号（细）+ 名字（粗）、几个动作约几分钟；
   // 全部动作两列（线稿缩略图）；底下 热身、J1–J5、橙色「开练 →」。手机上只留标题、一排缩略图和「开练」，点卡片开动作单抽屉
   function woCard(d, sched) {
@@ -654,10 +652,15 @@ export async function render(root, alive) {
     const k = el('p', null, { className: 'gy-k' }), h = el('h2', null, { className: 'gy-wh' }), m = el('p', null, { className: 'gy-wm' });
     const log = el('button', '补记', { type: 'button', className: 'gy-log', title: '练完了才想起来记：一次填完' });
     log.onclick = () => logModal(d);
-    const body = [];
+    const body = [], stops = el('div', null, { className: 'gy-ls' });
+    stops.append(...d.stopped_muscles.map(mu => stopRow(mu)), ...coach.painRows());
+    stops.dataset.scrollOk = '';
+    if (d.pains?.length) stops.classList.add('pain'); // 手机卡上也露：抽屉里写着「不疼了在训练卡点恢复」
     if (d.day) {
       const at = gymAt(sched, d.day);
-      if (d.open) k.append(el('span', '今天在练'), ' · ', el('span', `已记 ${d.open.n} 组`)); // 没点结束：还停在这一次
+      // 休息、有氧、先别练：只写哪一天，不写「下一次训练」和钟点，免得和下面那句打架
+      if (resting(d)) k.append(el('span', dayWord(d.day)), ...(d.open ? [' · ', el('span', `已记 ${d.open.n} 组`)] : []));
+      else if (d.open) k.append(el('span', '今天在练'), ' · ', el('span', `已记 ${d.open.n} 组`)); // 没点结束：还停在这一次
       else k.append(el('span', '下一次训练'), ' · ', el('span', dayWord(d.day)), ...(at ? [' ' + at] : []));
       const name = d.days?.find(x => x.kind === d.kind)?.name;
       h.title = d.title;
@@ -665,86 +668,39 @@ export async function render(root, alive) {
       if (d.deload) h.append(el('span', '减量周', { className: 'chip gy-deload', style: '--c:var(--k-flex)' }));
       const xs = d.pairs.flatMap(p => [p.a, p.b]).filter(Boolean);
       // 这周已经练够了还来练：写「本周加练」，不写「第 4 / 3 次」
-      m.append(el('span', `${xs.length} 个动作`), ...(d.minutes ? [' · ≈ ', el('span', `${d.minutes} 分钟`)] : []),
-        ...(w.n ? [' · ', el('span', w.done >= w.n ? '本周加练' : `本周第 ${w.done + 1} / ${w.n} 次`)] : []));
+      const rest = resting(d); // 教练改成了休息 / 轻松有氧 / 先别练
+      m.append(...(rest ? [] : [el('span', `${xs.length} 个动作`)]), ...(!rest && d.minutes ? [' · ≈ ', el('span', `${d.minutes} 分钟`)] : []),
+        ...(w.n ? [rest ? '' : ' · ', el('span', w.done >= w.n ? '本周加练' : `本周第 ${w.done + 1} / ${w.n} 次`)] : []));
       const xl = el('div', null, { className: 'gy-xl' }), strip = el('div', null, { className: 'gy-strip', ariaHidden: 'true' });
-      xl.append(...xs.map(exTile));
+      xl.append(...xs.map(x => exTile(x, d)));
       const more = moreBtn(xl, d);
-      strip.append(...xs.map(x => el('img', null, { src: `/img/ex/${x.id}.svg`, alt: '', loading: 'lazy' })));
-      const stops = el('div', null, { className: 'gy-ls' });
-      stops.append(...d.stopped_muscles.map(mu => stopRow(mu)));
-      // 睡得少（后端已经每项少一组）：手机上一行放不下长句，换成「睡眠 5:10 → 每项少一组」（CSS 切换）
-      const ts = tired(d);
-      const short = d.tired?.sleep_min != null ? `睡眠 ${hm(d.tired.sleep_min)} → 每项少一组` : '状态差 → 每项少一组'; // 12-12 心率/反馈触发时没有睡眠时长
-      if (ts.length) ts.push(el('p', short, { className: 'gy-tired gy-tired-s', role: 'note' }));
-      body.push(...(d.feedback_due ? [fbRow(d.feedback_due)] : []), ...(d.stopped_muscles.length ? [stops] : []), ...ts, xl, more, strip);
+      strip.append(...xs.map(x => el('img', null, { src: `/img/ex/${x.id}.svg`, alt: '', loading: 'lazy', className: tileNote(d, x) ? 'co' : '' })));
+      body.push(coach.row(), ...(stops.children.length ? [stops] : []), ...(rest ? [coach.restBlock()] : []), ...(xs.length ? [xl, more, strip] : []));
     } else {
       // 本周排的都练完了，或这周根本没排：一句话 + 圆点选一天就今天练
       k.textContent = w.done ? `排的 ${w.n} 次都练完了` : '还想练？';
       h.append(el('span', w.done ? '本周练完了' : '这周没有排健身', { className: 'tx' }));
+      body.push(coach.row(), ...(stops.children.length ? [stops] : []));
       if (d.days?.length) m.append(started() ? '已经记了组：先保存这次，再换别的一天' : '还想练就在下面选一天');
     }
     const hd = el('div', null, { className: 'gy-wt0' }), ttl = el('div');
     ttl.append(k, h, m);
-    hd.append(ttl, log);
+    hd.append(ttl, ...(d.day && !d.pairs.length ? [] : [log]));
     const foot = el('div', null, { className: 'gy-lb' });
     // 在练的时候不能换一天（J 号本来也锁着），那一格换成「结束训练」
     // 练到一半热身早做过了，让位给「结束训练」（抽屉里还有热身）
-    foot.append(...(d.day && !d.open ? [toolBtn('warm', '热身', () => warmup(d.warmup))] : []), d.open ? endBtn(d) : jdots(d), ...(d.day ? [goBtn(d)] : []));
+    foot.append(coach.roundBtn(), ...(d.day && !d.open && d.pairs.length ? [toolBtn('warm', '热身', () => warmup(d.warmup))] : []), ...(!d.open ? [jdots(d)] : resting(d) ? [] : [endBtn(d)]), ...(d.day ? [goBtn(d)] : [])); // 停练了又记过组：右边那颗就是「结束训练」（手机卡上只看得到它）
     c.append(hd, ...body, foot);
-    if (d.feedback_due) squeeze(c, foot);
-    c.onclick = e => { if (!e.target.closest('button,a,.gy-fb')) exList(d); };
+    if (resting(d)) c.classList.add('gy-noex');
+    c.onclick = e => { if (!e.target.closest('button,a,.gy-fb,.gy-rest')) exList(d); };
     return c;
-  }
-  // 12-12 练完 10 秒反馈（spec 2026-12-12-gym-coach-w1）：感觉必选，用力程度和一句话可不填；存了这行就消失。
-  // 这些是教练模型以后学「你」的原料，也让下一次在说累时自动每项少一组
-  function fbRow(due) {
-    const box = el('div', null, { className: 'gy-fb', role: 'group', ariaLabel: '上次练得怎么样' });
-    const pick = { state: null, rpe: null };
-    const chips = (key, opts) => {
-      const row = el('div', null, { className: 'gy-fb-r' });
-      for (const [v, t] of opts) {
-        const b = el('button', t, { type: 'button', className: 'gy-fb-c' });
-        b.setAttribute('aria-pressed', 'false');
-        b.onclick = () => {
-          pick[key] = pick[key] === v && key === 'rpe' ? null : v; // 用力程度可以再点一下取消
-          row.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b && pick[key] === v)));
-          save.disabled = !pick.state;
-          more.hidden = !pick.state; // 先只露「感觉」一行，选了再展开用力程度和备注：卡片上本来就挤
-        };
-        row.append(b);
-      }
-      return row;
-    };
-    const note = el('input', null, { type: 'text', maxLength: 200, placeholder: '一句话，可不填', className: 'gy-fb-n' });
-    note.setAttribute('aria-label', '备注');
-    const save = el('button', '记下', { type: 'button', className: 'gy-fb-s', disabled: true });
-    const msg = el('span', null, { className: 'gy-fb-m', role: 'status' });
-    save.onclick = async () => {
-      save.disabled = true;
-      try {
-        const r = await postJson('/api/gym/feedback', { day: due.day, state: pick.state, rpe: pick.rpe, note: note.value.trim() });
-        if (r.ok) return load();
-        msg.textContent = '没记上，请稍后再试';
-      } catch { msg.textContent = '没记上，请稍后再试'; }
-      save.disabled = false;
-    };
-    const rpe = chips('rpe', [[6, '≤6'], [7, '7'], [8, '8'], [9, '9'], [10, '10']]);
-    rpe.prepend(el('span', '用力程度', { className: 'gy-fb-l' }));
-    const foot = el('div', null, { className: 'gy-fb-r' }), more = el('div', null, { className: 'gy-fb-more', hidden: true });
-    foot.append(note, save, msg);
-    more.append(rpe, foot);
-    const top = chips('state', [['good', '状态好'], ['ok', '一般'], ['tired', '累']]);
-    top.prepend(el('p', `${due.day === ymd(new Date()) ? '今天' : '昨天'}练的 J${due.kind[1]} 感觉怎么样？`, { className: 'gy-fb-q' }));
-    box.append(top, more);
-    return box;
   }
   // 动作单：抽屉里一个动作一行，点开看示范、练到哪、「店里没有」；底下热身、补记、换一天（手机卡片上放不下的都在这）
   function exList(d) {
     const h = el('h3', d.title || '健身'), a = about(d.about), foot = el('div', null, { className: 'gy-lb gy-xfoot' });
     const log = toolBtn('day', '补记', () => logModal(d));
-    foot.append(...(d.day ? [toolBtn('warm', '热身', () => warmup(d.warmup))] : []), log, d.open ? endBtn(d) : jdots(d));
-    open([shut(), h, ...(a ? [el('p', a, { className: 'note' })] : []), ...(d.day ? [list(d)] : []), foot]);
+    foot.append(...(d.pairs.length ? [...(resting(d) ? [] : [toolBtn('warm', '热身', () => warmup(d.warmup))]), log] : d.day ? [] : [log]), d.open ? endBtn(d) : jdots(d));
+    open([shut(), h, ...(a ? [el('p', a, { className: 'note' })] : []), ...coach.painRows(), ...(resting(d) ? [coach.restBlock()] : []), ...(d.pairs.length ? [list(d)] : []), foot]);
   }
 
   // 换一天：toast 里「撤销」= 回到原来选的那天（原来没选就是不选，照日程）
@@ -1071,6 +1027,7 @@ export async function render(root, alive) {
   let waiting = false;
   const refresh = () => {
     if (!alive() || waiting) return;
+    if (coach.isOpen()) return load(); // 教练的抽屉就地更新，不用等关
     if (afterModal(() => { waiting = false; refresh(); })) waiting = true;
     else if (!hold.defer(refresh) && !busy) load();
   };

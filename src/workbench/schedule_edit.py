@@ -40,6 +40,8 @@ def _write_atomic(p: Path, text: str, bom: bool) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())  # 先落盘再换名：不然拔盘断电时可能换上一个空文件
         os.replace(tmp, p)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

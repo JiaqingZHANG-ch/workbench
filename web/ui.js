@@ -81,9 +81,9 @@ export async function getJson(url) {
   }
 }
 
-export async function postJson(url, body, method = 'POST') {
-  // 15 秒没回音就放弃等待，免得页面一直锁着走不开
-  return fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+export async function postJson(url, body, method = 'POST', ms = 15000) {
+  // 15 秒没回音就放弃等待，免得页面一直锁着走不开；教练要想很久，自己给 ms
+  return fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
 }
 
 export const KIND = { class: '课', must: '习惯', proj: '项目', flex: '可选', life: '生活' };

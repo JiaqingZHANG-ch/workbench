@@ -10,7 +10,26 @@ USER_SPLIT = Path("data/gym-split.json")  # 个人训练计划（相对仓库根
 
 MUSCLES = ["chest", "back", "front_delts", "side_delts", "rear_delts", "biceps", "brachialis", "forearms",
            "triceps", "abs", "obliques", "quads", "hamstrings", "glutes", "calves"]
+MUSCLE_ZH = dict(zip(MUSCLES, ["胸", "背", "肩前束", "肩中束", "肩后束", "二头", "肱肌", "前臂",
+                               "三头", "腹", "侧腹", "大腿前侧", "大腿后侧", "臀", "小腿"]))
 REPS = {"compound": (8, 12, 2), "isolation": (10, 15, 1), "small": (12, 20, 1)}
+
+# 教练：说哪里疼 → 牵涉哪些肌群。以这些肌群为主练或连带的动作都不排。关节按「用到它的动作」往宽里算。
+REGIONS = {
+    "shoulder": ("肩", ["front_delts", "side_delts", "rear_delts"]),
+    "neck": ("脖子", ["front_delts", "side_delts", "rear_delts", "back"]),
+    "elbow": ("手肘", ["biceps", "brachialis", "forearms", "triceps"]),
+    "wrist": ("手腕", ["biceps", "brachialis", "forearms", "triceps", "chest", "front_delts", "side_delts"]),
+    "lower_back": ("腰", ["back", "glutes", "hamstrings", "abs", "obliques"]),
+    "hip": ("髋", ["glutes", "quads", "hamstrings", "abs"]),
+    "knee": ("膝盖", ["quads", "hamstrings", "calves"]),
+    "ankle": ("脚踝", ["calves", "quads"]),
+    "chest": ("胸", ["chest"]), "back": ("背", ["back"]), "biceps": ("二头", ["biceps", "brachialis"]),
+    "forearms": ("前臂", ["forearms"]), "triceps": ("三头", ["triceps"]), "abs": ("肚子", ["abs", "obliques"]),
+    "quads": ("大腿前侧", ["quads"]), "hamstrings": ("大腿后侧", ["hamstrings"]), "glutes": ("屁股", ["glutes"]),
+    "calves": ("小腿", ["calves"]),
+    "other": ("别处", []),  # 头疼、牙疼这类：没有动作可避开，但当天不加重不加组
+}
 
 
 @dataclass
