@@ -26,6 +26,7 @@ import {
   originalText,
   overviewHtml,
   safeUrl,
+  spotIn,
   updatedLabel,
   withoutImage,
 } from '../radar.js';
@@ -68,7 +69,7 @@ function renderHowStepsHtml(steps) {
     .join('')}</ol>`;
 }
 
-function renderDetailInto(container, item, { id: itemId = '', domain = null, rank = null, loading = false, error = '', stateErr = '', hideNew = false, origOpen = false } = {}) {
+function renderDetailInto(container, item, { id: itemId = '', domain = null, spot = null, loading = false, error = '', stateErr = '', hideNew = false, origOpen = false } = {}) {
   container.replaceChildren();
   if (!item) {
     if (error) {
@@ -93,7 +94,7 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, ran
   const safeHref = safeUrl(item.url);
   const total = isGH && item.metric?.total ? fmtTotalShort(item.metric.total) : '';
   const badges = [
-    rank ? `<span class="r-rank-pill">#${escHtml(rank)}</span>` : '',
+    spot ? `<span class="r-rank-pill">${spot.label} #${spot.rank}</span>` : '',
     chipsHtml(item, { hideNew }),
     copy.missingZh ? '<span class="r-miss-zh">中文待补</span>' : '',
     total ? `<span class="r-lang">总星 ${escHtml(total)}</span>` : '',
@@ -392,9 +393,11 @@ export async function render(root, alive, q) {
     $('#rRdPos').hidden = !nav.posText;
     $('#rRdPosMob').textContent = nav.posText;
 
-    const hint = (it, end) => (it
-      ? `${domainShort(domain)} · 第 ${domain.items.indexOf(it) + 1} 条`
-      : nav.posText ? end : '');
+    const hint = (it, end) => {
+      const to = spotIn(domain, it);
+      return to ? `${to.label} #${to.rank}` : nav.posText ? end : '';
+    };
+    const spot = spotIn(domain, listed);
     for (const [ids, to] of [[['#rPrevDesk', '#rPrevMob'], nav.prev], [['#rNextDesk', '#rNextMob'], nav.next]]) {
       for (const sel of ids) $(sel).disabled = !to;
     }
@@ -404,11 +407,11 @@ export async function render(root, alive, q) {
     renderDetailInto(bodyEl, item, {
       id: activeId,
       domain,
-      rank: nav.index >= 0 ? nav.index + 1 : null,
+      spot,
       loading: detailLoading,
       error: detailErr,
       stateErr: saveErrs.get(activeId) || '',
-      hideNew: !domain || boardFirstDayState(domain.items),
+      hideNew: !spot || boardFirstDayState(spot.items),
       origOpen,
     });
     if (dlg.querySelector('#rRdTitle')) {

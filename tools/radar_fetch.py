@@ -525,7 +525,8 @@ def _fetch_domains(db, sources: dict, *, day: str, started_at: str, now: datetim
                    media) -> bool:
     """抓 7 个领域的候选。全部领域都有完整来源返回 True；有来源整个失败（或 GitHub 没搜全）返回 False。
 
-    失败的来源用上次的候选补（X 只补 48 小时内的）；一个领域的来源全失败就不写新的一天，旧的接着显示。
+    失败的来源用上次的候选补（X 只补 7 天内的）；一个领域的来源全失败就不写新的一天，旧的接着显示。
+    以前推荐过的 X 帖不再进候选；X 断了拿上次的补时不去重，不然页面上的 X 会被清空，等 X 恢复那次再去掉。
     """
     ok = True
     found: dict[str, list[dict]] = {}
@@ -536,7 +537,8 @@ def _fetch_domains(db, sources: dict, *, day: str, started_at: str, now: datetim
     missed: dict[str, str] = {}
     x = feeds() if any(src["accounts"] for src in sources.values()) else {}
     deadline = min(deadline, time.monotonic() + DOMAIN_GITHUB_SECONDS)  # 读完 X 再开始算，X 慢不占 GitHub 的时间
-    cutoff = now - timedelta(hours=radar.X_WINDOW_HOURS)
+    cutoff = now - timedelta(hours=radar.X_DOMAIN_WINDOW_HOURS)
+    shown_before = radar.x_shown_before(db, day)
     for d, src in sources.items():
         if not radar.has_sources(src):
             continue
@@ -559,7 +561,8 @@ def _fetch_domains(db, sources: dict, *, day: str, started_at: str, now: datetim
                     got_any = True
                 for name, group in src["accounts"].items():
                     if name not in bad:
-                        items += radar.x_domain_items(x[name.lower()], group, now=now)
+                        items += [it for it in radar.x_domain_items(x[name.lower()], group, now=now)
+                                  if it["id"] not in shown_before]
         errors[d] = list(failed.values())
         if not got_any:
             radar.record_domain_failure(db, d, "；".join(errors[d]), started_at=started_at)
@@ -570,7 +573,7 @@ def _fetch_domains(db, sources: dict, *, day: str, started_at: str, now: datetim
         old, old_day, old_picked = radar.stored_domain_items(db, d)
         picked[d] = old_picked if old_day == day else set()
         notes[d] = []
-        for source, label in (("github", "GitHub"), ("x", "X")):
+        for source, label in radar.SOURCE_LABELS.items():
             if source in failed:
                 ok = False
                 notes[d].append(f"{label} 这次没抓全，用上次的补了")
