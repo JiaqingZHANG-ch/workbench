@@ -12,6 +12,8 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+from workbench import testmode
+
 ORIG = ".原样"
 PRACTICE_DEFAULT = Path(__file__).resolve().parents[3] / "练习场"
 
@@ -179,6 +181,8 @@ def vscode_url(path: Path) -> str:
 
 def open_file(path: Path) -> dict:
     """打开练习文件：.py 在普通桌面直接拉起 VS Code，在隔离/非交互桌面交由浏览器走 vscode:// 协议避免后台幽灵进程锁死窗口。"""
+    if testmode.on():  # 拦在这里：vscode:// 链接是网页点开的，进程这头的拦截管不到
+        raise testmode.Blocked(testmode.NO_RUN)
     if path.suffix.lower() == ".py":
         url = vscode_url(path)
         vscode = _find_vscode()

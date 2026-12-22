@@ -7,6 +7,7 @@ import contextlib
 import html
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -18,8 +19,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from workbench import radar_media
 
 BOARDS = ("github_daily", "github_weekly", "x_hot")
 METRIC_KIND = {
@@ -158,7 +162,46 @@ CREATE TABLE IF NOT EXISTS fetch_runs (
 
 CREATE INDEX IF NOT EXISTS idx_fetch_runs_board
     ON fetch_runs(board, started_at, id);
+
+CREATE TABLE IF NOT EXISTS domain_days (
+    domain TEXT NOT NULL,
+    day TEXT NOT NULL,
+    picked_at TEXT,
+    note TEXT,
+    PRIMARY KEY (domain, day)
+);
+
+-- 领域候选不放 board_entries：旧版代码读到不认识的 board 会报错，退回旧版就打不开条目和队列
+CREATE TABLE IF NOT EXISTS domain_entries (
+    domain TEXT NOT NULL,
+    day TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    metric_value INTEGER NOT NULL,
+    metric_total INTEGER NOT NULL,
+    score INTEGER NOT NULL,
+    grp TEXT, -- 领域里的分组，比如 法语
+    estimated INTEGER NOT NULL, -- 周涨星是估的
+    shown_rank INTEGER, -- 页面上的顺序：没挑时按规则（rule_shown），挑过就是写入顺序；空 = 只是候选。GitHub、X 各自第几名见 _source_rank
+    pick_reason TEXT,
+    PRIMARY KEY (domain, day, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_domain_entries_item
+    ON domain_entries(item_id, day);
 """
+
+
+# 卡 H：本地封面图和头像（radar_media 写入）。老库靠 connect() 补列
+MEDIA_COLUMNS = (
+    ("avatar_file", "TEXT"),
+    ("cover_file", "TEXT"),
+    ("cover_kind", "TEXT"),
+    ("cover_w", "INTEGER"),
+    ("cover_h", "INTEGER"),
+    ("media_at", "TEXT"),  # 最近一次抓榜用到这些图的日期，清理按它算 30 天
+    ("cover_rule", "INTEGER"),  # 封面按哪一版规则挑完的（radar_media.COVER_RULE）；空 = 老规则存的，或没挑完
+)
 
 
 class ValidationError(ValueError):
@@ -179,6 +222,14 @@ def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(p, timeout=5)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    have = {r[1] for r in db.execute("PRAGMA table_info(items)")}
+    for col, typ in MEDIA_COLUMNS:
+        if col not in have:
+            try:
+                db.execute(f"ALTER TABLE items ADD COLUMN {col} {typ}")
+            except sqlite3.OperationalError as e:  # 另一个连接刚加过
+                if "duplicate column" not in str(e):
+                    raise
     return db
 
 
@@ -241,6 +292,33 @@ def record_fetch_run(
         )
 
 
+def _upsert_item(db: sqlite3.Connection, raw: dict, day: str, *, keep_ai: bool = False) -> None:
+    """写一条 items（不提交）。keep_ai：已有条目的 ai_related 不动，免得领域抓取把三个榜上的条目筛掉。"""
+    db.execute(
+        f"""
+        INSERT INTO items(
+            id, source, title, author_name, handle, avatar_url,
+            url, desc, lang, ai_related, first_seen, posted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            source=excluded.source,
+            title=excluded.title,
+            author_name=excluded.author_name,
+            handle=excluded.handle,
+            avatar_url=excluded.avatar_url,
+            url=excluded.url,
+            desc=excluded.desc,
+            lang=excluded.lang,
+            ai_related={"items" if keep_ai else "excluded"}.ai_related,
+            posted_at=COALESCE(excluded.posted_at, items.posted_at)
+        """,
+        (
+            raw["id"], raw["source"], raw["title"], raw.get("author_name"), raw.get("handle"), raw.get("avatar_url"),
+            raw["url"], raw.get("desc"), raw.get("lang"), 1 if raw.get("ai_related") else 0, day, raw.get("posted_at"),
+        ),
+    )
+
+
 def save_board_snapshot(
     db: sqlite3.Connection,
     board: str,
@@ -256,43 +334,7 @@ def save_board_snapshot(
     with db:
         db.execute("DELETE FROM board_entries WHERE board=? AND day=?", (board, day))
         for rank, raw in enumerate(raw_items, start=1):
-            item_id = raw["id"]
-            source = raw["source"]
-            title = raw["title"]
-            author_name = raw.get("author_name")
-            handle = raw.get("handle")
-            avatar_url = raw.get("avatar_url")
-            url = raw["url"]
-            desc = raw.get("desc")
-            lang = raw.get("lang")
-            ai_flag = 1 if raw.get("ai_related") else 0
-            posted_at = raw.get("posted_at")
-            metric_value = int(raw.get("metric_value", 0))
-            metric_total = int(raw.get("metric_total", 0))
-
-            db.execute(
-                """
-                INSERT INTO items(
-                    id, source, title, author_name, handle, avatar_url,
-                    url, desc, lang, ai_related, first_seen, posted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    source=excluded.source,
-                    title=excluded.title,
-                    author_name=excluded.author_name,
-                    handle=excluded.handle,
-                    avatar_url=excluded.avatar_url,
-                    url=excluded.url,
-                    desc=excluded.desc,
-                    lang=excluded.lang,
-                    ai_related=excluded.ai_related,
-                    posted_at=COALESCE(excluded.posted_at, items.posted_at)
-                """,
-                (
-                    item_id, source, title, author_name, handle, avatar_url,
-                    url, desc, lang, ai_flag, day, posted_at,
-                ),
-            )
+            _upsert_item(db, raw, day)
             db.execute(
                 """
                 INSERT INTO board_entries(board, day, item_id, rank, metric_value, metric_total)
@@ -302,7 +344,7 @@ def save_board_snapshot(
                     metric_value=excluded.metric_value,
                     metric_total=excluded.metric_total
                 """,
-                (board, day, item_id, rank, metric_value, metric_total),
+                (board, day, raw["id"], rank, int(raw.get("metric_value", 0)), int(raw.get("metric_total", 0))),
             )
         db.execute(
             "INSERT INTO fetch_runs(board, started_at, ok, error) VALUES(?, ?, 1, NULL)",
@@ -349,13 +391,19 @@ def _compute_rank_prev_and_streak(
     day: str,
     item_id: str,
 ) -> tuple[int | None, int]:
+    if board in DOMAIN_NAMES:
+        table, key, col = "domain_entries", "domain", "shown_rank"  # 只是候选、没上页面的不算
+    else:
+        table, key, col = "board_entries", "board", "rank"
     prev_row = db.execute(
-        "SELECT MAX(day) AS prev_day FROM board_entries WHERE board=? AND day < ?",
+        f"SELECT MAX(day) AS prev_day FROM {table} WHERE {key}=? AND day < ?",
         (board, day),
     ).fetchone()
     prev_day = prev_row["prev_day"] if prev_row else None
     rank_prev = None
-    if prev_day:
+    if prev_day and board in DOMAIN_NAMES:
+        rank_prev = _source_rank(db, board, prev_day, item_id)
+    elif prev_day:
         rp = db.execute(
             "SELECT rank FROM board_entries WHERE board=? AND day=? AND item_id=?",
             (board, prev_day, item_id),
@@ -364,7 +412,7 @@ def _compute_rank_prev_and_streak(
             rank_prev = int(rp["rank"])
 
     day_rows = db.execute(
-        "SELECT day FROM board_entries WHERE board=? AND item_id=? AND day <= ? ORDER BY day DESC",
+        f"SELECT day FROM {table} WHERE {key}=? AND item_id=? AND day <= ? AND {col} IS NOT NULL ORDER BY day DESC",
         (board, item_id, day),
     ).fetchall()
     expected = date.fromisoformat(day)
@@ -408,14 +456,18 @@ def _build_item(
         "title": row["title"],
         "author_name": row["author_name"],
         "handle": row["handle"],
-        "avatar_url": row["avatar_url"],
+        "avatar_url": radar_media.url_for(row["avatar_file"]),  # 只给本地地址，前端不直连外网
+        "cover_url": radar_media.url_for(row["cover_file"]),
+        "cover_kind": row["cover_kind"] if row["cover_file"] else "none",
+        "cover_w": row["cover_w"] if row["cover_file"] else None,
+        "cover_h": row["cover_h"] if row["cover_file"] else None,
         "url": row["url"],
         "one_liner": row["one_liner"],
         "desc": row["desc"],
         "tags": tags,
         "lang": row["lang"],
         "metric": {
-            "kind": METRIC_KIND[board],
+            "kind": METRIC_KIND.get(board) or ("likes" if row["source"] == "x" else "stars_week"),
             "value": int(metric_value),
             "total": int(metric_total),
         },
@@ -527,6 +579,10 @@ def get_item(db: sqlite3.Connection, item_id: str, *, include_deep_dive: bool = 
     if row is None:
         return None
     board, day, rank, mv, mt = _latest_entry_for_item(db, item_id, row["source"])
+    newer = db.execute("SELECT domain, day FROM domain_entries WHERE item_id=? AND day > ? ORDER BY day DESC LIMIT 1",
+                       (item_id, day or "")).fetchone()  # 同一天两边都有就按榜单的
+    if newer is not None:
+        return _domain_items(db, newer["domain"], newer["day"], item_id=item_id, include_deep_dive=include_deep_dive)[0]
     return _build_item(
         db,
         row,
@@ -719,10 +775,10 @@ def save_analysis(
 def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
     """定时任务深拆解队列：
     1. queued_for_deep_dive = true 的条目（按 queued_at 从早到晚）；
-    2. 当天三个榜（和榜单页一样只看 AI 相关）里 has_deep_dive 为假的全部条目，
+    2. 各领域挑中（picked）的条目里 has_deep_dive 为假的，按领域顺序、名次排；没挑过的领域不排；
+    3. 当天三个榜（和榜单页一样只看 AI 相关）里 has_deep_dive 为假的全部条目，
        按 github_daily → github_weekly → x_hot、榜内名次排，跨榜去重。
-    另给 needs_one_liner：当天三个榜（和榜单页一样只看 AI 相关）里 one_liner 为空的全部条目，
-    按榜、榜内名次排，跨榜去重。
+    另给 needs_one_liner：第 2、3 项同样范围里 one_liner 为空的全部条目，顺序相同，去重。
     """
     result: list[dict] = []
     seen: set[str] = set()
@@ -738,9 +794,14 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
 
     needs: list[dict] = []
     needs_seen: set[str] = set()
-    for board in BOARDS:
-        board_data = get_board(db, board, include_all=False, now=now)
-        for it in board_data["items"]:
+    groups = []
+    for domain, _ in DOMAINS:
+        latest = _domain_day(db, domain)
+        if latest is not None and latest["picked_at"]:
+            groups.append(_domain_items(db, domain, latest["day"], shown=True))
+    groups += [get_board(db, board, include_all=False, now=now)["items"] for board in BOARDS]
+    for items in groups:
+        for it in items:
             if not it["has_deep_dive"] and it["id"] not in seen:
                 seen.add(it["id"])
                 result.append(it)
@@ -752,7 +813,43 @@ def get_queue(db: sqlite3.Connection, *, now: datetime | None = None) -> dict:
 
 
 def health_status(db_path: Path, *, now: datetime | None = None) -> dict:
-    """/api/health 顶层 radar 字段：三个榜都在 36 小时内成功抓过为 ok，否则 warn（绝不泄漏路径）。"""
+    """/api/health 顶层 radar 字段：外层是三个榜，domains 是 7 个领域（各自 ok / warn，绝不泄漏路径）。"""
+    return {**_boards_health(db_path, now=now), "domains": _domains_health(db_path, now=now)}
+
+
+def _domains_health(db_path: Path, *, now: datetime | None = None) -> dict:
+    """7 个领域都配好来源、36 小时内成功抓过为 ok，否则合成一条 warn；同样的问题并在一起说。"""
+    p = Path(db_path)
+    last_ok: dict[str, str] = {}
+    if p.exists():
+        db = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True, timeout=2.0)
+        try:
+            last_ok = dict(db.execute(
+                "SELECT board, MAX(started_at) FROM fetch_runs WHERE ok=1 AND board LIKE 'domain:%' GROUP BY board"))
+        except sqlite3.OperationalError:
+            pass  # 老库还没有这些表：下面按没抓过算
+        finally:
+            db.close()
+    problems: dict[str, list[str]] = {}
+    sources = load_domain_sources(p.parent)
+    for domain, name in DOMAINS:
+        src, as_of = sources[domain], last_ok.get(f"domain:{domain}")
+        if src["problem"]:
+            problems.setdefault(src["problem"], []).append(name)
+        if not has_sources(src):
+            if not src["problem"]:
+                problems.setdefault(NO_SOURCES, []).append(name)
+        elif as_of is None:
+            problems.setdefault("还没抓过", []).append(name)
+        elif is_stale(as_of, now=now):
+            problems.setdefault(f"超过 {STALE_HOURS} 小时没更新", []).append(name)
+    if not problems:
+        return {"status": "ok", "detail": f"7 个领域均在 {STALE_HOURS} 小时内更新"}
+    return {"status": "warn", "detail": "；".join(f"{msg}：{'、'.join(names)}" for msg, names in problems.items())}
+
+
+def _boards_health(db_path: Path, *, now: datetime | None = None) -> dict:
+    """三个榜都在 36 小时内成功抓过为 ok，否则 warn。"""
     p = Path(db_path)
     if not p.exists():
         return {"status": "warn", "detail": "还没抓过"}
@@ -913,7 +1010,7 @@ def _x_load_user_cache(path: Path) -> dict:
 
 def _x_save_user_cache(path: Path, cache: dict) -> None:
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.write_text(json.dumps(cache, indent=2, sort_keys=True), encoding="utf-8")  # 转义着写：名字里可能有半个 emoji
     tmp.replace(path)
 
 
@@ -921,6 +1018,16 @@ def _x_int(value, default: int, lo: int, hi: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return default
     return min(max(value, lo), hi)
+
+
+def _whole(text) -> str:
+    """去掉半个 emoji（落单的代理字符）：它写不进 SQLite，也编不成 UTF-8。"""
+    return re.sub(r"[\ud800-\udfff]", "", str(text or ""))
+
+
+def _x_lines(text: str) -> str:
+    """帖子正文：保留换行，行内多余空白合并，连续空行最多留一行。"""
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(" ".join(ln.split()) for ln in text.splitlines())).strip()
 
 
 def parse_x_api_posts(payload: dict, user: dict) -> list[dict]:
@@ -938,7 +1045,8 @@ def parse_x_api_posts(payload: dict, user: dict) -> list[dict]:
             if not _X_USER_ID_RE.fullmatch(tweet_id):
                 raise ValueError
             likes = int(tw["public_metrics"]["like_count"])
-            text = " ".join(str(tw.get("text") or "").split())
+            desc = _x_lines(_whole(tw.get("text")))
+            text = " ".join(desc.split())  # 标题和 AI 判断用压成一行的
             try:
                 dt = datetime.fromisoformat(tw.get("created_at") or "")
                 posted_at = dt.isoformat() if dt.tzinfo else None
@@ -949,11 +1057,11 @@ def parse_x_api_posts(payload: dict, user: dict) -> list[dict]:
                 "tweet_id": tweet_id,
                 "source": "x",
                 "title": text[:80],
-                "author_name": user.get("name") or None,
+                "author_name": _whole(user.get("name")) or None,
                 "handle": f"@{screen}",
-                "avatar_url": user.get("profile_image_url") or None,
+                "avatar_url": _whole(user.get("profile_image_url")) or None,
                 "url": f"https://x.com/{screen}/status/{tweet_id}",
-                "desc": text or None,
+                "desc": desc[:X_DESC_MAX] or None,
                 "lang": None,
                 "ai_related": is_ai_related(text),
                 "posted_at": posted_at,
@@ -1074,11 +1182,17 @@ RSSHUB_BASE = f"http://127.0.0.1:{RSSHUB_PORT}"
 RSSHUB_READY_TIMEOUT = 90.0
 RSSHUB_POLL_SECONDS = 0.5
 RSSHUB_FETCH_TIMEOUT = 60.0
+X_DESC_MAX = 2000  # 长帖正文进库前截到这么多字
+X_BUDGET_SECONDS = 900.0  # 一次抓取里 X 部分（起 RSSHub + 读全部账号）的总上限
 RSSHUB_LOG_FILE = "rsshub.log"  # data/ 下，RSSHub 自己的输出，起不来时看它
 X_SOURCE_BROKEN = "X 源今天断了（RSSHub 起不来或 X 改版了，不是没人发帖），旧数据先留着"
 _RSSHUB_LIKES_RE = re.compile(r"^\[(\d+)\]\s*")  # showLikesCountInTitle=1 的标题前缀；正文为空时标题只有 [12345]
 _X_STATUS_URL_RE = re.compile(r"^https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})(?:[/?#]|$)")
-_TAG_RE = re.compile(r"<[^>]+>")
+_TAG_RE = re.compile(r"</?[a-z][^>\n]*>", re.I)  # RSSHub 不转义正文，裸的「< 100」不是标签；不跨行
+_BREAK_RE = re.compile(r"<br\s*/?>|</(?:p|div|li)\s*>", re.I)
+# RSSHub 把配图渲染成 <img src=".../media/...">、视频渲染成 <video poster=...>（见 RSSHub lib/routes/twitter/utils.ts）
+_X_IMG_RE = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*[\"'](https://pbs\.twimg\.com/media/[^\"']+)[\"']", re.I)
+_X_POSTER_RE = re.compile(r"<video\b[^>]*?\bposter\s*=\s*[\"'](https://pbs\.twimg\.com/[^\"']+)[\"']", re.I)
 # RSSHub 是第三方程序、依赖上千个 npm 包：只传它运行要的系统变量和联网用的代理设置，密钥一律不传
 _RSSHUB_ENV_KEEP = frozenset({
     "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
@@ -1207,9 +1321,11 @@ def parse_rsshub_feed(feed: dict) -> list[dict]:
         if not m or not u:
             continue
         screen, tweet_id = u.groups()
-        title_text = " ".join(html.unescape(str(it["title"])[m.end():]).split())
-        body = " ".join(html.unescape(_TAG_RE.sub(" ", str(it.get("content_html") or ""))).split())
-        text = body or title_text
+        title_text = " ".join(html.unescape(_whole(it["title"])[m.end():]).split())
+        content = _whole(it.get("content_html"))
+        body = _BREAK_RE.sub("\n", " ".join(content.split()))  # HTML 源码里的换行只是空白，这几个标签才是换行
+        desc = _x_lines(html.unescape(_TAG_RE.sub(" ", body))) or title_text
+        text = " ".join(desc.split())  # 标题和 AI 判断用压成一行的
         try:
             dt = datetime.fromisoformat(str(it.get("date_published") or ""))
             posted_at = dt.isoformat() if dt.tzinfo else None
@@ -1218,16 +1334,19 @@ def parse_rsshub_feed(feed: dict) -> list[dict]:
         author = (it.get("authors") or [{}])[0]
         author = author if isinstance(author, dict) else {}
         likes = int(m.group(1))
+        main = content.split("rsshub-quote", 1)[0]  # 引用推文排在主帖后面，它的图不算这条的封面
+        pic = _X_POSTER_RE.search(main) or _X_IMG_RE.search(main)  # 视频帖用缩略图，不用第一帧
         out.append({
             "id": f"x:{tweet_id}",
             "tweet_id": tweet_id,
             "source": "x",
             "title": text[:80] or "（图片或视频帖，没有文字）",
-            "author_name": author.get("name") or None,
+            "author_name": _whole(author.get("name")) or None,
             "handle": f"@{screen}",
-            "avatar_url": author.get("avatar") or None,
+            "avatar_url": _whole(author.get("avatar")) or None,
+            "media_url": html.unescape(pic.group(1)) if pic else None,  # 只给 radar_media 取封面用，不进库
             "url": f"https://x.com/{screen}/status/{tweet_id}",
-            "desc": text or None,
+            "desc": desc[:X_DESC_MAX] or None,
             "lang": None,
             "ai_related": is_ai_related(text),
             "posted_at": posted_at,
@@ -1240,16 +1359,59 @@ def parse_rsshub_feed(feed: dict) -> list[dict]:
     return out
 
 
+def read_x_feeds(names: list[str], *, rsshub_dir, data_dir: Path | str,
+                 deadline: float | None = None) -> dict[str, list[dict] | str]:
+    """起一次 RSSHub，逐个读账号：小写账号名 → 帖子列表（含老帖），没读到的是中文原因。
+
+    整段（含启动）最多 X_BUDGET_SECONDS 秒，deadline（time.monotonic）更早就按它；到点剩下的不读，已读到的照用。
+    """
+    if not rsshub_dir:
+        raise XFetchError("没配置 radar_rsshub_dir")
+    end = time.monotonic() + X_BUDGET_SECONDS
+    if deadline is not None:
+        end = min(end, deadline)
+    out: dict[str, list[dict] | str] = {}
+    with _rsshub_session(rsshub_dir, Path(data_dir) / RSSHUB_LOG_FILE):
+        for name in names:
+            left = end - time.monotonic()
+            if left <= 0:
+                out[name.lower()] = "到时间上限了，没读"
+                continue
+            url = f"{RSSHUB_BASE}/twitter/user/{name}/showLikesCountInTitle=1?format=json"
+            try:
+                got = parse_rsshub_feed(json.loads(_rsshub_open(url, min(RSSHUB_FETCH_TIMEOUT, left))))
+            except urllib.error.HTTPError as e:  # RSSHub 对不存在的账号、X 改版都回 503
+                got = f"HTTP {e.code}"
+            except urllib.error.URLError as e:
+                got = "超时" if isinstance(e.reason, TimeoutError) else "连不上 RSSHub"
+            except TimeoutError:
+                got = "超时"
+            except (OSError, http.client.HTTPException):
+                got = "连不上 RSSHub"
+            except (ValueError, KeyError, TypeError, AttributeError):
+                got = "返回格式不对"
+            out[name.lower()] = got
+    return out
+
+
+def _like_base(posts: list[dict]) -> float:
+    """这个账号平时的点赞水平：这次返回的全部帖子（含老帖）的中位数，0 按 1 算。"""
+    return max(statistics.median([p["likes"] for p in posts]), 1) if posts else 1
+
+
 def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Path("data"),
-                   now: datetime | None = None, filter_handles=()) -> list[dict]:
+                   now: datetime | None = None, filter_handles=(), feeds=None) -> list[dict]:
     """X 采集器（默认）：经本机 RSSHub 读每个账号最新 5 条原创，只留 48 小时内的，按相对热度取前 20。
 
     排序分 score = 这条点赞 ÷ 该账号这次返回的全部帖子（含老帖）点赞中位数（中位数 0 按 1 算）；
     score 只决定 rank，不进合同字段。单个账号失败只跳过它（XPartialFetch），全部失败算 X 源断了。
+    feeds：这次抓取已经读好的结果（read_x_feeds 的返回，或读的时候抛的 XFetchError），给了就不再读。
     """
     names = _x_clean_handles(handles)
-    if not rsshub_dir:
-        raise XFetchError("没配置 radar_rsshub_dir")
+    if feeds is None:
+        feeds = read_x_feeds(names, rsshub_dir=rsshub_dir, data_dir=data_dir)
+    if isinstance(feeds, XFetchError):
+        raise feeds
     ref = now if now is not None else datetime.now().astimezone()
     if ref.tzinfo is None:
         ref = ref.astimezone()
@@ -1257,32 +1419,17 @@ def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Pat
 
     posts: dict[str, dict] = {}
     failed: list[str] = []
-    with _rsshub_session(rsshub_dir, Path(data_dir) / RSSHUB_LOG_FILE):
-        for name in names:
-            url = f"{RSSHUB_BASE}/twitter/user/{name}/showLikesCountInTitle=1?format=json"
-            try:
-                got = parse_rsshub_feed(json.loads(_rsshub_open(url, RSSHUB_FETCH_TIMEOUT)))
-            except urllib.error.HTTPError as e:  # RSSHub 对不存在的账号、X 改版都回 503
-                failed.append(f"@{name}（HTTP {e.code}）")
-                continue
-            except urllib.error.URLError as e:
-                failed.append(f"@{name}（{'超时' if isinstance(e.reason, TimeoutError) else '连不上 RSSHub'}）")
-                continue
-            except TimeoutError:
-                failed.append(f"@{name}（超时）")
-                continue
-            except (OSError, http.client.HTTPException):
-                failed.append(f"@{name}（连不上 RSSHub）")
-                continue
-            except (ValueError, KeyError, TypeError, AttributeError):
-                failed.append(f"@{name}（返回格式不对）")
-                continue
-            _x_mark_ai(got, name, filter_handles)
-            base = max(statistics.median([p["likes"] for p in got]), 1) if got else 1
-            for p in got:
-                if p["posted_at"] and datetime.fromisoformat(p["posted_at"]) >= cutoff:
-                    p["score"] = p["likes"] / base
-                    posts[p["tweet_id"]] = p
+    for name in names:
+        got = feeds[name.lower()]
+        if isinstance(got, str):
+            failed.append(f"@{name}（{got}）")
+            continue
+        _x_mark_ai(got, name, filter_handles)
+        base = _like_base(got)
+        for p in got:
+            if p["posted_at"] and datetime.fromisoformat(p["posted_at"]) >= cutoff:
+                p["score"] = p["likes"] / base
+                posts[p["tweet_id"]] = p
 
     if len(failed) == len(names):
         raise XFetchError(f"{X_SOURCE_BROKEN}：{len(names)} 个账号全部没抓到（{'、'.join(failed)}）")
@@ -1293,3 +1440,415 @@ def fetch_x_rsshub(handles: list[str], *, rsshub_dir, data_dir: Path | str = Pat
     if note:
         raise XPartialFetch(note, items)
     return items
+
+
+# ---- 按领域推荐（卡 I）----
+# 抓取时按规则打分、每个领域留最多 15 条候选；定时任务里的模型再从候选里挑（save_picks）。
+# GitHub 和 X 分开推荐，各有名额（SHOWN_BY_SOURCE），一边不够不拿另一边补；没挑之前页面用 rule_shown。
+# 来源只有 GitHub 搜索和 X 账号，都由 tools/radar_fetch.py 抓。
+DOMAINS = (
+    ("ai_product", "AI 产品"),
+    ("creator", "自媒体短视频"),
+    ("learning", "学习方法"),
+    ("pkm", "知识管理"),
+    ("workbench", "个人工作台与工程"),
+    ("ui_design", "UI 设计"),
+    ("quant", "量化交易"),
+)
+DOMAIN_NAMES = dict(DOMAINS)
+# X 账号文件里的中文名 → (领域, 分组)。有分组的保底：有合格的帖子就至少留 1 条在候选和 rule_shown 里，占 X 的名额
+ACCOUNT_KEYS = {
+    "AI产品": ("ai_product", None),
+    "自媒体": ("creator", None),
+    "学习方法": ("learning", None),
+    "知识管理": ("pkm", None),
+    "工作台": ("workbench", None),
+    "设计": ("ui_design", None),
+    "量化": ("quant", None),
+    "法语": ("learning", "法语"),
+}
+DOMAIN_CANDIDATES = 15
+SHOWN_BY_SOURCE = {"github": 3, "x": 2}  # 每个领域页面上各最多几条
+SOURCE_LABELS = {"github": "GitHub", "x": "X"}
+X_DOMAIN_WINDOW_HOURS = 168  # 领域这条路看 7 天的 X；X 热榜仍是 X_WINDOW_HOURS
+POSTS_PER_ACCOUNT = 2  # 一个领域里同一个 X 账号最多占几条，免得一个人刷屏
+SOURCE_PLACES = 5  # 候选里 GitHub、X 各先保这么多名额（够分才算）：两边的分不完全可比，不保的话热门仓库会把帖子全挤掉
+DOMAIN_MIN_SCORE = 40  # 不到这个分不进候选
+RULE_MIN_SCORE, RULE_MIN_LIKES = 55, 50  # 宁缺毋滥：没挑之前页面上只放够 55 分的，X 帖另要 50 赞
+MIN_REASON_LEN, MAX_REASON_LEN = 10, 60
+STAR_KEEP_DAYS = 30
+NO_SOURCES = "这个领域还没配来源"
+_LINK_OR_MENTION_RE = re.compile(r"https?://\S+|@\w+")
+
+
+def load_domain_sources(data_dir: Path | str) -> dict[str, dict]:
+    """7 个领域各自的来源：{"github": [搜索式], "accounts": {账号: 分组或 None}, "problem": 中文说明或 None}。
+
+    读 <data_dir>/config.json 的 radar_domains 和 radar_x_accounts_file。从不抛错：写错、读不了的都变成 problem（不带路径）。
+    """
+    out = {d: {"github": [], "accounts": {}, "problem": None} for d, _ in DOMAINS}
+
+    def problem(domain, msg):
+        have = out[domain]["problem"]
+        out[domain]["problem"] = f"{have}；{msg}" if have else msg
+
+    try:
+        cfg = json.loads((Path(data_dir) / "config.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        cfg = {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+
+    domains = cfg.get("radar_domains") or {}
+    for d in out:
+        entry = domains.get(d, {}) if isinstance(domains, dict) else None
+        queries = entry.get("github", []) if isinstance(entry, dict) else None
+        if isinstance(queries, list) and all(isinstance(q, str) and q.strip() for q in queries):
+            out[d]["github"] = [q.strip() for q in queries]
+        else:
+            problem(d, '配置 radar_domains 写得不对（每个领域要写成 {"github": ["搜索式"]}）')
+
+    accounts_file = cfg.get("radar_x_accounts_file")
+    if accounts_file is None:
+        return out
+    try:
+        accounts = json.loads(Path(accounts_file).expanduser().read_text(encoding="utf-8-sig"))
+        if not isinstance(accounts, dict):
+            raise ValueError
+    except (OSError, ValueError, TypeError, RuntimeError):
+        for d in out:
+            problem(d, "X 账号文件没有或读不了，这个领域没有 X 来源")
+        return out
+    for key, (d, group) in ACCOUNT_KEYS.items():
+        names = accounts.get(key)
+        if not isinstance(names, list):
+            problem(d, f"X 账号文件里没有「{key}」的账号列表")
+            continue
+        for raw in names:
+            name = raw.strip().lstrip("@") if isinstance(raw, str) else ""
+            if not X_HANDLE_RE.fullmatch(name):
+                problem(d, f"X 账号文件里「{key}」有非法账号名，已跳过")
+                continue
+            same = next((n for n in out[d]["accounts"] if n.lower() == name.lower()), name)
+            out[d]["accounts"][same] = group or out[d]["accounts"].get(same)
+    return out
+
+
+def has_sources(src: dict) -> bool:
+    return bool(src["github"] or src["accounts"])
+
+
+# ---- 打分 ----
+
+def weekly_gain(db: sqlite3.Connection, item_id: str, stars: int, created: str | None, *, day: str) -> tuple[int, bool]:
+    """仓库近 7 天涨星 (数, 是不是估的)。GitHub 搜索只给总星数，按能拿到的最准的来：
+    建库不到 7 天的总星数 → 本周榜上的数 → 自己每天记的快照（不足 7 天按天数折算）→ 建库以来的平均速度。
+    """
+    today = date.fromisoformat(day)
+    try:
+        age = max((today - _parse_iso(created).astimezone().date()).days, 1) if created else None
+    except ValueError:
+        age = None
+    if age is not None and age < 7:
+        return stars, False
+    week = db.execute(
+        "SELECT metric_value FROM board_entries WHERE board='github_weekly' AND item_id=? AND day BETWEEN ? AND ? "
+        "ORDER BY day DESC LIMIT 1", (item_id, (today - timedelta(days=1)).isoformat(), day)).fetchone()
+    if week is not None:
+        return int(week["metric_value"]), False
+    snap = db.execute(
+        "SELECT day, stars FROM star_snapshots WHERE item_id=? AND day >= ? AND day < ? ORDER BY day LIMIT 1",
+        (item_id, (today - timedelta(days=7)).isoformat(), day)).fetchone()
+    if snap is not None:
+        days = (today - date.fromisoformat(snap["day"])).days
+        return max(round((stars - snap["stars"]) * 7 / days), 0), days != 7
+    return (round(stars * 7 / age) if age else 0), True
+
+
+def _log_share(value: float, full: float) -> float:
+    return min(math.log1p(max(value, 0)) / math.log1p(full), 1.0)
+
+
+def github_score(gain: int, stars: int) -> int:
+    """0–100：近 7 天涨星占 75（2 万满分），总星数占 25（30 万满分），都按对数。"""
+    return round(75 * _log_share(gain, 20_000) + 25 * _log_share(stars, 300_000))
+
+
+def x_score(likes: int, ratio: float, age_hours: float) -> int:
+    """0–100：点赞占 45（1 万满分）、比这个账号平时高多少占 30（8 倍满分）、新鲜度占 25（7 天归零）。"""
+    fresh = 1 - min(max(age_hours, 0), X_DOMAIN_WINDOW_HOURS) / X_DOMAIN_WINDOW_HOURS
+    return round(45 * _log_share(likes, 10_000) + 30 * _log_share(ratio, 8) + 25 * fresh)
+
+
+def x_domain_items(posts: list[dict], group: str | None, *, now: datetime) -> list[dict]:
+    """一个账号的帖子 → 领域候选：只留 7 天内、除了链接和 @ 还有文字的。"""
+    base = _like_base(posts)
+    out = []
+    for p in posts:
+        age = (now - _parse_iso(p["posted_at"])).total_seconds() / 3600 if p["posted_at"] else None
+        words = _LINK_OR_MENTION_RE.sub("", " ".join((p["desc"] or "").split())).strip()  # 空行不算字数
+        if age is None or age > X_DOMAIN_WINDOW_HOURS or len(words) < 10:
+            continue
+        out.append({**p, "group": group, "estimated": False, "score": x_score(p["likes"], p["likes"] / base, age)})
+    return out
+
+
+def rank_domains(found: dict[str, list[dict]], picked: dict[str, set[str]]) -> dict[str, list[dict]]:
+    """各领域的候选按分数排好、去重、截到 15 条。
+
+    同一条在几个领域都有：归到名次最靠前的那个。已经挑中的（picked）和分组保底的那条不丢、不受最低分限制。
+    """
+    ranked: dict[str, list[dict]] = {}
+    must: dict[str, set[str]] = {}
+    for d, items in found.items():
+        items = sorted(items, key=lambda it: (-it["score"], -it["metric_value"], -it["metric_total"], it["id"]))
+        first_grouped = next((it["id"] for it in items if it.get("group")), None)
+        must[d] = picked.get(d, set()) | ({first_grouped} if first_grouped else set())
+        ranked[d], posts = [], Counter()
+        for it in items:
+            who = it["source"] == "x" and it["handle"].lower()
+            if it["id"] in must[d] or (it["score"] >= DOMAIN_MIN_SCORE and not (who and posts[who] >= POSTS_PER_ACCOUNT)):
+                ranked[d].append(it)
+                posts[who] += 1
+
+    owner: dict[str, tuple] = {}
+    for d, items in ranked.items():
+        for i, it in enumerate(items):
+            claim = (it["id"] not in must[d], i)
+            if it["id"] not in owner or claim < owner[it["id"]][0]:
+                owner[it["id"]] = (claim, d)
+
+    out = {}
+    for d, items in ranked.items():
+        items = [it for it in items if owner[it["id"]][1] == d]
+        firsts = [it for s in ("github", "x") for it in [i for i in items if i["source"] == s][:SOURCE_PLACES]]
+        order = [*(it for it in items if it["id"] in must[d]), *firsts, *items]
+        keep = set(list(dict.fromkeys(it["id"] for it in order))[:DOMAIN_CANDIDATES])
+        out[d] = [it for it in items if it["id"] in keep]
+    return out
+
+
+def rule_shown(items: list[dict]) -> list[str]:
+    """没挑之前页面上放哪些（按名次的 id）：过推荐门槛的，GitHub、X 各取自己名额内的前几条。
+
+    有分组的保底 1 条，不受门槛限制；名额满了就顶掉同来源的最后一条。
+    """
+    good = [it for it in items if it["score"] >= RULE_MIN_SCORE
+            and (it["source"] != "x" or it["metric_value"] >= RULE_MIN_LIKES)]
+    by_source = {s: [it for it in good if it["source"] == s][:n] for s, n in SHOWN_BY_SOURCE.items()}
+    grouped = next((it for it in items if it.get("group")), None)
+    if grouped and not any(it.get("group") for its in by_source.values() for it in its):
+        same = by_source[grouped["source"]]
+        same[SHOWN_BY_SOURCE[grouped["source"]] - 1:] = [grouped]
+    return [it["id"] for its in by_source.values() for it in its]
+
+
+# ---- 存取 ----
+
+def _domain_day(db: sqlite3.Connection, domain: str) -> sqlite3.Row | None:
+    return db.execute("SELECT * FROM domain_days WHERE domain=? ORDER BY day DESC LIMIT 1", (domain,)).fetchone()
+
+
+def save_star_snapshots(db: sqlite3.Connection, day: str, stars: dict[str, int]) -> None:
+    """一次记下搜到的全部仓库今天的总星数；没进过榜单和候选的只留 30 天，免得越积越多。"""
+    with db:
+        db.executemany("INSERT INTO star_snapshots(item_id, day, stars) VALUES(?, ?, ?) "
+                       "ON CONFLICT(item_id, day) DO UPDATE SET stars=excluded.stars",
+                       [(i, day, n) for i, n in stars.items()])
+        db.execute("DELETE FROM star_snapshots WHERE day < ? AND item_id NOT IN (SELECT id FROM items)",
+                   ((date.fromisoformat(day) - timedelta(days=STAR_KEEP_DAYS)).isoformat(),))
+
+
+def stored_domain_items(db: sqlite3.Connection, domain: str) -> tuple[list[dict], str | None, set[str]]:
+    """上次存的候选（抓取用的原始形状）、是哪天的、那天挑中了哪些。来源失败时拿来补。"""
+    latest = _domain_day(db, domain)
+    if latest is None:
+        return [], None, set()
+    rows = db.execute("SELECT i.*, e.metric_value, e.metric_total, e.score, e.grp, e.estimated, e.shown_rank "
+                      "FROM domain_entries e JOIN items i ON i.id = e.item_id WHERE e.domain=? AND e.day=?",
+                      (domain, latest["day"])).fetchall()
+    keys = ("id", "source", "title", "author_name", "handle", "avatar_url", "url", "desc", "lang", "ai_related",
+            "posted_at", "metric_value", "metric_total", "score")
+    items = [{**{k: r[k] for k in keys}, "group": r["grp"], "estimated": bool(r["estimated"])} for r in rows]
+    picked = {r["id"] for r in rows if r["shown_rank"] is not None} if latest["picked_at"] else set()
+    return items, latest["day"], picked
+
+
+def x_shown_before(db: sqlite3.Connection, day: str) -> set[str]:
+    """day 之前在任何领域上过页面的 X 帖：推荐过就不再进候选。当天的不算，同一天重抓不会把自己去掉。"""
+    return {r[0] for r in db.execute(
+        "SELECT DISTINCT e.item_id FROM domain_entries e JOIN items i ON i.id = e.item_id "
+        "WHERE i.source='x' AND e.shown_rank IS NOT NULL AND e.day < ?", (day,))}
+
+
+def record_domain_failure(db: sqlite3.Connection, domain: str, error: str, *, started_at: str) -> None:
+    with db:
+        db.execute("INSERT INTO fetch_runs(board, started_at, ok, error) VALUES(?, ?, 0, ?)",
+                   (f"domain:{domain}", started_at, error))
+
+
+def save_domain_day(db: sqlite3.Connection, domain: str, day: str, items: list[dict], *, started_at: str,
+                    note: str | None = None, error: str | None = None) -> None:
+    """写一个领域一天的候选（顺序就是规则名次），记一条成功的 fetch_runs（error 是其中一部分没抓到的说明）。
+
+    当天已经挑过的，名次和理由保留；在这个事务里重新读，抓取途中刚提交的也不丢（不在新候选里就补进来）。
+    """
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        old = db.execute("SELECT picked_at FROM domain_days WHERE domain=? AND day=?", (domain, day)).fetchone()
+        picked_at = old["picked_at"] if old else None
+        if picked_at:
+            before, _, picked = stored_domain_items(db, domain)
+            have = {it["id"] for it in items}
+            missing = [it for it in before if it["id"] in picked and it["id"] not in have]
+            if missing:
+                items = rank_domains({domain: [*items, *missing]}, {domain: picked})[domain]
+            shown = {r["item_id"]: (r["shown_rank"], r["pick_reason"]) for r in db.execute(
+                "SELECT item_id, shown_rank, pick_reason FROM domain_entries WHERE domain=? AND day=?", (domain, day))}
+        else:
+            shown = {item_id: (n, None) for n, item_id in enumerate(rule_shown(items), start=1)}
+        db.execute("DELETE FROM domain_entries WHERE domain=? AND day=?", (domain, day))
+        for rank, it in enumerate(items, start=1):
+            _upsert_item(db, it, day, keep_ai=True)
+            db.execute(
+                "INSERT INTO domain_entries(domain, day, item_id, rank, metric_value, metric_total, score, grp, estimated, "
+                "shown_rank, pick_reason) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (domain, day, it["id"], rank, it["metric_value"], it["metric_total"], it["score"], it.get("group"),
+                 int(it["estimated"]), *shown.get(it["id"], (None, None))))
+        db.execute("INSERT OR REPLACE INTO domain_days(domain, day, picked_at, note) VALUES(?, ?, ?, ?)",
+                   (domain, day, picked_at, note))
+        db.execute("INSERT INTO fetch_runs(board, started_at, ok, error) VALUES(?, ?, 1, ?)",
+                   (f"domain:{domain}", started_at, error))
+
+
+def _source_rank(db: sqlite3.Connection, domain: str, day: str, item_id: str) -> int | None:
+    """那天在页面上自己那一块（GitHub 或 X）里排第几；没上页面是 None。"""
+    row = db.execute(
+        "SELECT n FROM (SELECT e.item_id, ROW_NUMBER() OVER (PARTITION BY i.source ORDER BY e.shown_rank) AS n "
+        "FROM domain_entries e JOIN items i ON i.id = e.item_id "
+        "WHERE e.domain=? AND e.day=? AND e.shown_rank IS NOT NULL) WHERE item_id=?", (domain, day, item_id)).fetchone()
+    return row["n"] if row else None
+
+
+def _domain_items(db: sqlite3.Connection, domain: str, day: str, *, shown: bool = False, item_id: str | None = None,
+                  include_deep_dive: bool = False) -> list[dict]:
+    """某领域某天的条目：shown=True 是页面上的（GitHub 在前、X 在后，名次各算各的），否则是全部候选（按规则名次）。"""
+    rows = db.execute(
+        f"""
+        SELECT i.*, e.rank AS rule_rank, e.shown_rank, e.metric_value, e.metric_total, e.score, e.grp, e.estimated,
+               e.pick_reason
+        FROM domain_entries e JOIN items i ON i.id = e.item_id
+        WHERE e.domain=? AND e.day=? AND (? IS NULL OR e.item_id=?) {"AND e.shown_rank IS NOT NULL" if shown else ""}
+        ORDER BY {"i.source='x', e.shown_rank" if shown else "e.rank"}
+        """, (domain, day, item_id, item_id)).fetchall()
+    out = []
+    for r in rows:
+        rank = (_source_rank(db, domain, day, r["id"]) if shown or item_id else None) or r["rule_rank"]
+        it = _build_item(db, r, board=domain, day=day, rank=rank, metric_value=r["metric_value"],
+                         metric_total=r["metric_total"], include_deep_dive=include_deep_dive)
+        it["metric"]["estimated"] = bool(r["estimated"])
+        it.update(domain=domain, score=r["score"], pick_reason=r["pick_reason"], group=r["grp"])
+        out.append(it)
+    return out
+
+
+def _shown_count(db: sqlite3.Connection, domain: str, day: str) -> int:
+    return db.execute("SELECT COUNT(shown_rank) FROM domain_entries WHERE domain=? AND day=?", (domain, day)).fetchone()[0]
+
+
+def get_domains(db: sqlite3.Connection, sources: dict[str, dict], *, candidates: bool = False,
+                now: datetime | None = None) -> dict:
+    """7 个领域的推荐（candidates=True 时 items 换成全部候选）。sources 来自 load_domain_sources。"""
+    domains, days, runs = [], [], []
+    for domain, name in DOMAINS:
+        src = sources[domain]
+        notes = [src["problem"]] if src["problem"] else []
+        items: list[dict] = []
+        picked = False
+        if has_sources(src):
+            latest = _domain_day(db, domain)
+            if latest is not None:
+                days.append(latest["day"])
+                picked = latest["picked_at"] is not None
+                items = _domain_items(db, domain, latest["day"], shown=not candidates)
+            run = db.execute("SELECT ok FROM fetch_runs WHERE board=? ORDER BY started_at DESC, id DESC LIMIT 1",
+                             (f"domain:{domain}",)).fetchone()
+            ok = db.execute("SELECT MAX(started_at) FROM fetch_runs WHERE board=? AND ok=1",
+                            (f"domain:{domain}",)).fetchone()[0]
+            if ok:
+                runs.append(ok)
+            if run is None:
+                notes.append("还没抓过")
+            elif not run["ok"]:
+                notes.append("抓取失败，显示的是上次的" if items else "抓取失败，还没有能显示的")
+            else:
+                if latest["note"]:
+                    notes.append(latest["note"])
+                shown = _shown_count(db, domain, latest["day"])  # 候选接口也按页面上的条数说
+                if not shown:
+                    notes.append("今天没有够格的")
+                elif not picked and shown < sum(n for s, n in SHOWN_BY_SOURCE.items() if src["accounts" if s == "x" else s]):
+                    notes.append(f"今天够格的只有 {shown} 条")
+        elif not notes:
+            notes.append(NO_SOURCES)
+        domains.append({"id": domain, "name": name, "picked": picked, "note": "；".join(notes) or None, "items": items})
+    firsts = [it for d in domains for it in d["items"] if it["rank"] == 1]  # 每个领域 GitHub、X 各自的第 1 名
+    best = max(firsts, key=lambda it: it["score"], default=None)
+    as_of = max(runs, default=None)
+    return {
+        "date": max(days, default=None),
+        "as_of": as_of,
+        "stale": is_stale(as_of, now=now),
+        "top": {"domain": best["domain"], "id": best["id"]} if best else None,
+        "domains": domains,
+    }
+
+
+def _validate_picks(payload) -> list[tuple[str, str]]:
+    if not isinstance(payload, dict):
+        raise ValidationError("请求体必须是 JSON 对象")
+    picks = payload.get("picks")
+    if set(payload) != {"picks"} or not isinstance(picks, list):
+        raise ValidationError('请求体要写成 {"picks": [{"id": "…", "pick_reason": "…"}]}')
+    out: dict[str, str] = {}
+    for i, p in enumerate(picks):
+        if not isinstance(p, dict) or set(p) - {"id", "pick_reason"}:
+            raise ValidationError(f"picks[{i}] 只能有 id 和 pick_reason 两个字段")
+        item_id, reason = p.get("id"), p.get("pick_reason")
+        if not isinstance(item_id, str) or not item_id:
+            raise ValidationError(f"picks[{i}].id 必须是条目 id")
+        if any("\ud800" <= ch <= "\udfff" for ch in f"{item_id}{reason}"):
+            raise ValidationError(f"picks[{i}] 里有写不进库的坏字符（比如半个 emoji），改掉再发")
+        if item_id in out:
+            raise ValidationError(f"picks 里 {item_id} 重复了")
+        reason = reason.strip() if isinstance(reason, str) else ""
+        if not MIN_REASON_LEN <= len(reason) <= MAX_REASON_LEN:
+            raise ValidationError(f"picks[{i}].pick_reason 要 {MIN_REASON_LEN}–{MAX_REASON_LEN} 字（现在 {len(reason)} 字）")
+        out[item_id] = reason
+    return list(out.items())
+
+
+def save_picks(db: sqlite3.Connection, domain: str, payload, *, now: datetime | None = None) -> None:
+    """写某领域当天挑中的条目（顺序就是名次，GitHub、X 各算各的；整批替换上次挑的）；有一条不合规、哪边超名额都全不写。空列表 = 今天没有够格的。"""
+    if domain not in DOMAIN_NAMES:
+        raise NotFoundError(f"没有这个领域：{domain}")
+    picks = _validate_picks(payload)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = _domain_day(db, domain)
+        if latest is None:
+            raise ValidationError(f"{DOMAIN_NAMES[domain]}还没有候选，先抓一次")
+        have = {r["id"]: r["source"] for r in db.execute(
+            "SELECT i.id, i.source FROM domain_entries e JOIN items i ON i.id = e.item_id WHERE e.domain=? AND e.day=?",
+            (domain, latest["day"]))}
+        for item_id, _ in picks:
+            if item_id not in have:
+                raise ValidationError(f"{item_id} 不在{DOMAIN_NAMES[domain]} {latest['day']} 的候选里")
+        count = Counter(have[item_id] for item_id, _ in picks)
+        over = [f"{SOURCE_LABELS[s]} 最多 {n} 条，这次给了 {count[s]} 条" for s, n in SHOWN_BY_SOURCE.items() if count[s] > n]
+        if over:
+            raise ValidationError("；".join(over))
+        db.execute("UPDATE domain_entries SET shown_rank=NULL, pick_reason=NULL WHERE domain=? AND day=?", (domain, latest["day"]))
+        for rank, (item_id, reason) in enumerate(picks, start=1):
+            db.execute("UPDATE domain_entries SET shown_rank=?, pick_reason=? WHERE domain=? AND day=? AND item_id=?",
+                       (rank, reason, domain, latest["day"], item_id))
+        db.execute("UPDATE domain_days SET picked_at=? WHERE domain=? AND day=?", (now_iso(now), domain, latest["day"]))

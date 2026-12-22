@@ -47,7 +47,7 @@ _SKIP_EXTS = {
 
 
 def redact(text: str) -> str:
-    return md._SECRET.sub("〔已遮住〕", text)
+    return md.redact(text)
 
 
 def matched_correction_words(text: str) -> list[str]:
@@ -154,7 +154,8 @@ def check_day(
         agy_dir = Path(agy)
     prefix = md.BOTS_PREFIX if bots_prefix is None else bots_prefix
 
-    entries, _ = md.collect_bot_turns(day, projects=proj, agy=agy_dir, bots_dir=bdir, bots_prefix=prefix)
+    stats: dict = {}
+    entries, _ = md.collect_bot_turns(day, projects=proj, agy=agy_dir, bots_dir=bdir, bots_prefix=prefix, stats=stats)
     assistants: dict[str, list[dict]] = {}
     summary: dict[str, dict[str, int]] = {}
 
@@ -182,11 +183,11 @@ def check_day(
         recorded = sum(1 for x in items if x["记了没"])
         summary[name] = {"总数": len(items), "已记": recorded, "未记": len(items) - recorded}
 
-    return {"day": day.isoformat(), "assistants": assistants, "summary": summary}
+    return {"day": day.isoformat(), "来源": stats["source"], "提示": stats["warning"], "报错": stats["error"], "assistants": assistants, "summary": summary}
 
 
 def _format_plain(data: dict) -> str:
-    lines = [f"学习核对 · {data['day']}"]
+    lines = [f"学习核对 · {data['day']}", *filter(None, [data["提示"]])]
     for name, items in data["assistants"].items():
         st = data["summary"][name]
         lines.append(f"\n## {name}（命中 {st['总数']} 条，已记 {st['已记']}，未记 {st['未记']}）")
@@ -225,7 +226,7 @@ def main(argv=None) -> int:
         print(redact(json.dumps(data, ensure_ascii=False, indent=2)))
     else:
         print(_format_plain(data), end="")
-    return 0
+    return 1 if data["报错"] else 0  # Orca 库里 0 条主人的话：结果照打，但不能当成没说话
 
 
 if __name__ == "__main__":

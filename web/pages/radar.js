@@ -1,34 +1,37 @@
-// AI 前沿雷达页（第 4 轮改版 · v1 杂志头版，DESIGN.md「AI 前沿雷达」）
-// 只调合同接口：/api/radar?board=...、/api/radar/items/<id>、/api/radar/items/<id>/state（只发 is_read / saved_to_topic / queued_for_deep_dive）
-// 安全：所有后端文字经 escHtml 转义后再插；封面仅认 /api/radar/media/ 且 cover_kind 为 readme/social/tweet_media；
+// AI 前沿雷达页：#/radar 是 7 个领域的总览，#/radar?d=<领域> 是单领域页，#/radar/<id> 直接打开阅读层
+// 只调 /api/radar/domains、/api/radar/items/<id>、/api/radar/items/<id>/state（只发 is_read / saved_to_topic / queued_for_deep_dive）
+// 安全：所有后端文字经 escHtml 转义后再插；图片只认 /api/radar/media/；
 // 深拆解 Markdown 使用纯 DOM 构造的 notemd.js（wiki:false，零 innerHTML）。
 import { live, onLeave } from '../app.js';
 import { render as renderNoteMd } from '../notemd.js';
 import {
+  CHEV,
+  avatarHtml,
   boardFirstDayState,
-  boardUrl,
-  coverTheme,
-  displayItems,
+  chipsHtml,
+  coverHtml,
+  coverLayout,
+  domainPageHtml,
+  domainShort,
+  domainsOk,
   escHtml,
-  fmtNum,
   fmtPostedAt,
   fmtTotalShort,
+  initialHtml,
   itemCopy,
-  itemInitial,
   itemStateUrl,
   itemUrl,
-  partitionFrontPage,
-  rankBadge,
-  readerNav,
+  metricTag,
+  navIn,
+  originalText,
+  overviewHtml,
   safeUrl,
-  splitRepo,
-  streakKpiText,
-  streakLabel,
   updatedLabel,
-  usableAvatar,
-  usableCover,
-  xEmptyState,
+  withoutImage,
 } from '../radar.js';
+
+// 从总览点进单领域页时为真：这时「总览」按钮走后退，好回到原来的滚动位置
+let cameFromOverview = false;
 
 async function fetchRadarJson(url, opts = {}) {
   let resp;
@@ -52,299 +55,6 @@ async function fetchRadarJson(url, opts = {}) {
   return { ok: true, status: resp.status, data };
 }
 
-function renderRankBadgeHtml(item, { shortNew = false, hideNew = false } = {}) {
-  const b = rankBadge(item, { hideNew });
-  if (!b) return '';
-  const text = shortNew && b.kind === 'new' ? '新' : b.text;
-  return `<span class="r-badge r-badge-${b.kind}" aria-label="${escHtml(b.label)}">${escHtml(text)}</span>`;
-}
-
-function renderStreakHtml(item) {
-  const txt = streakLabel(item.streak_days);
-  return txt ? `<span class="r-streak">${escHtml(txt)}</span>` : '';
-}
-
-function renderSavedHtml(item) {
-  if (!item.saved_to_topic) return '';
-  return `<span class="r-saved" title="已收进选题库"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9v11.5L8 10.8 3.5 14z"/></svg><span>已收藏</span></span>`;
-}
-
-function renderReadHtml(item) {
-  return item.is_read ? `<span class="r-read-tag">已读</span>` : '';
-}
-
-function renderQueuedHtml(item) {
-  return !item.has_deep_dive && item.queued_for_deep_dive ? `<span class="r-queued-tag">已排队</span>` : '';
-}
-
-function renderCardChipsHtml(item, { hideNewBadge = false, missingZh = false, includeRankBadge = false } = {}) {
-  const parts = [];
-  if (includeRankBadge) {
-    const rb = renderRankBadgeHtml(item, { shortNew: true, hideNew: hideNewBadge });
-    if (rb) parts.push(rb);
-  }
-  if (missingZh) parts.push('<span class="r-miss-zh">中文待补</span>');
-  const st = renderStreakHtml(item);
-  if (st) parts.push(st);
-  const sv = renderSavedHtml(item);
-  if (sv) parts.push(sv);
-  const rd = renderReadHtml(item);
-  if (rd) parts.push(rd);
-  const qd = renderQueuedHtml(item);
-  if (qd) parts.push(qd);
-  return parts.length ? `<span class="r-chips">${parts.join('')}</span>` : '';
-}
-
-function coverImgAttrs(cover, { lazy = true } = {}) {
-  const parts = [`src="${escHtml(cover.url)}"`, 'alt=""'];
-  if (lazy) parts.push('loading="lazy"');
-  else parts.push('fetchpriority="high"');
-  parts.push('decoding="async"');
-  if (cover.w && cover.h) {
-    parts.push(`width="${cover.w}"`, `height="${cover.h}"`, `style="aspect-ratio:${cover.aspectRatio}"`);
-  }
-  return parts.join(' ');
-}
-
-function renderAvatarVisualHtml(item, cls, { lazy = true } = {}) {
-  const av = usableAvatar(item);
-  if (av) {
-    return `<img class="${cls}" src="${escHtml(av)}" alt="" ${lazy ? 'loading="lazy" ' : ''}decoding="async" />`;
-  }
-  const ch = itemInitial(item);
-  return `<span class="${cls} r-av-init" aria-hidden="true">${escHtml(ch)}</span>`;
-}
-
-// 排版封面安全断行：先转义，再仅在 / 和 - 后插 <wbr>，保证长仓库名不截断出「…」也不在单词中间乱断
-function breakRepoHtml(text) {
-  return escHtml(text).replace(/([/-])/g, '$1<wbr>');
-}
-
-function repoSizeCls(repo) {
-  const len = String(repo || '').length;
-  if (len > 24) return ' is-xl';
-  if (len > 14) return ' is-md';
-  return '';
-}
-
-function typoCoverAttrs(item) {
-  const t = coverTheme(item.id || item.title);
-  return `data-pat="${t.pattern}" style="--tc-ang:${t.angle}deg;--tc-px:${t.posX}px;--tc-py:${t.posY}px"`;
-}
-
-function renderStarBoxHtml(item, variant = '') {
-  const m = item.metric || {};
-  const isWeek = m.kind === 'stars_week';
-  const gain = Number(m.value || 0);
-  const totalShort = fmtTotalShort(m.total || 0);
-  const cls = variant ? `r-star-box ${variant}` : 'r-star-box';
-  const sub = variant === 'is-hero'
-    ? `${isWeek ? '本周' : '今日'} · 总 ${totalShort}`
-    : `总 ${totalShort}`;
-  return `<span class="${cls}">
-    <span class="r-sb-up"><span class="r-sb-tri" aria-hidden="true">▲</span>+${escHtml(fmtNum(gain))}</span>
-    <span class="r-sb-sub">${escHtml(sub)}</span>
-  </span>`;
-}
-
-function renderHeroCardHtml(item, { hideNewBadge = false, board = 'github_daily' } = {}) {
-  const copy = itemCopy(item);
-  const cover = usableCover(item);
-  const av = usableAvatar(item);
-  const { owner, repo } = splitRepo(item.title);
-  const repoLabel = repo || item.title;
-  const isWeek = board === 'github_weekly';
-  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
-  const cls = ['r-hero', cover ? '' : 'is-noimg', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
-  const ctaText = item.has_deep_dive ? '读 5 段深度拆解' : '查看条目快览';
-
-  const rightHtml = cover
-    ? `<span class="r-hero-right"><img ${coverImgAttrs(cover, { lazy: false })} /></span>`
-    : `<span class="r-hero-right is-noimg r-typo-cover${av ? ' has-av' : ''}" ${typoCoverAttrs(item)}>
-        ${av ? `<img class="r-tc-av" src="${escHtml(av)}" alt="" decoding="async" />` : ''}
-        <span class="r-tc-body">
-          ${owner ? `<span class="r-tc-owner">${breakRepoHtml(owner)}</span>` : ''}
-          <span class="r-tc-repo${repoSizeCls(repoLabel)}">${breakRepoHtml(repoLabel)}</span>
-        </span>
-      </span>`;
-
-  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="hero">
-    <span class="r-hero-left">
-      <span class="r-hero-kicker">
-        <span class="r-hero-rank-badge"><i>头条 · #${escHtml(item.displayRank ?? 1)}</i>${isWeek ? '本周最热' : '今日最热'}</span>
-        ${chips}
-      </span>
-      <span class="r-hero-copy">
-        <span class="r-hero-title">${escHtml(copy.primary || item.title)}</span>
-        ${copy.subtitle ? `<span class="r-hero-lead">${escHtml(copy.subtitle)}</span>` : ''}
-      </span>
-      <span class="r-hero-foot">
-        ${renderStarBoxHtml(item, 'is-hero')}
-        <span class="r-hero-cta">${escHtml(ctaText)}</span>
-      </span>
-    </span>
-    ${rightHtml}
-  </button>`;
-}
-
-function renderBigCardHtml(item, { hideNewBadge = false } = {}) {
-  const copy = itemCopy(item);
-  const cover = usableCover(item);
-  const av = usableAvatar(item);
-  const rk = item.displayRank ?? item.rank ?? '';
-  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
-  const cls = ['r-vcard', cover ? '' : 'is-noimg', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
-  const { owner, repo } = splitRepo(item.title);
-  const repoLabel = repo || item.title;
-
-  const mediaHtml = cover
-    ? `<span class="r-vcover">
-        <img ${coverImgAttrs(cover, { lazy: true })} />
-        <span class="r-vrank-pin">#${escHtml(rk)}</span>
-      </span>`
-    : `<span class="r-vcover is-noimg r-typo-cover${av ? ' has-av' : ''}" ${typoCoverAttrs(item)}>
-        <span class="r-vrank-pin is-light">#${escHtml(rk)}</span>
-        ${av ? `<img class="r-tc-av" src="${escHtml(av)}" alt="" loading="lazy" decoding="async" />` : ''}
-        <span class="r-tc-body">
-          ${owner ? `<span class="r-tc-owner">${breakRepoHtml(owner)}</span>` : ''}
-          <span class="r-tc-repo${repoSizeCls(repoLabel)}">${breakRepoHtml(repoLabel)}</span>
-        </span>
-      </span>`;
-
-  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="big">
-    ${mediaHtml}
-    <span class="r-vbody">
-      ${renderStarBoxHtml(item)}
-      <span class="r-vtext">
-        <span class="r-vtitle">${escHtml(copy.primary || item.title)}</span>
-        ${chips}
-      </span>
-    </span>
-  </button>`;
-}
-
-function renderCompactCardHtml(item, { hideNewBadge = false } = {}) {
-  const copy = itemCopy(item);
-  const cover = usableCover(item);
-  const av = usableAvatar(item);
-  const rk = item.displayRank ?? item.rank ?? '';
-  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: true });
-  const cls = ['r-ccard', item.is_read ? 'is-read-card' : ''].filter(Boolean).join(' ');
-
-  const thumbHtml = cover
-    ? `<span class="r-cthumb"><img ${coverImgAttrs(cover, { lazy: true })} /><span class="r-crk-badge">#${escHtml(rk)}</span></span>`
-    : `<span class="r-cthumb is-noimg r-typo-cover" ${typoCoverAttrs(item)}>
-        ${av
-          ? `<img class="r-cnoimg-av" src="${escHtml(av)}" alt="" loading="lazy" decoding="async" />`
-          : `<span class="r-cthumb-init" aria-hidden="true">${escHtml(itemInitial(item))}</span>`}
-        <span class="r-crk-badge">#${escHtml(rk)}</span>
-      </span>`;
-
-  return `<button type="button" class="${cls}" data-open="${escHtml(item.id)}" data-src="gh" data-tier="compact">
-    ${thumbHtml}
-    <span class="r-cmid">
-      <span class="r-ctitle">${escHtml(copy.primary || item.title)}</span>
-      ${chips}
-    </span>
-    ${renderStarBoxHtml(item, 'is-mini')}
-  </button>`;
-}
-
-function renderXItemHtml(item, { hideNewBadge = false } = {}) {
-  const copy = itemCopy(item);
-  const cover = usableCover(item);
-  const rk = item.displayRank ?? item.rank ?? 1;
-  const author = item.author_name || item.handle || 'X';
-  const likesVal = Number(item.metric?.value || 0);
-  const likesStr = `${fmtTotalShort(likesVal)} 赞`;
-  const chips = renderCardChipsHtml(item, { hideNewBadge, missingZh: copy.missingZh, includeRankBadge: false });
-  const readCls = item.is_read ? ' is-read-card' : '';
-
-  if (cover) {
-    const wrapStyle = cover.aspectRatio ? ` style="aspect-ratio:${cover.aspectRatio}"` : '';
-    return `<button type="button" class="r-x-card r-x-photo${readCls}" data-open="${escHtml(item.id)}" data-src="x_hot">
-      <span class="r-x-photo-wrap"${wrapStyle}>
-        <img ${coverImgAttrs(cover, { lazy: true })} />
-        <span class="r-x-top-flag${rk >= 2 ? ' is-t2' : ''}">TOP ${escHtml(rk)}</span>
-      </span>
-      <span class="r-x-photo-body">
-        <span class="r-x-zh">${escHtml(copy.primary || item.title)}</span>
-        ${chips}
-        <span class="r-x-meta">
-          <span class="r-x-who">
-            ${renderAvatarVisualHtml(item, 'r-x-av', { lazy: true })}
-            <span class="r-x-name">${escHtml(author)}</span>
-          </span>
-          <span class="r-x-likes">${escHtml(likesStr)}</span>
-        </span>
-      </span>
-    </button>`;
-  }
-
-  return `<button type="button" class="r-x-card r-x-text${readCls}" data-open="${escHtml(item.id)}" data-src="x_hot">
-    <span class="r-x-text-top">
-      <span class="r-x-text-who">
-        ${renderAvatarVisualHtml(item, 'r-x-text-av', { lazy: true })}
-        <span class="r-x-text-author">
-          <b>${escHtml(author)}</b>
-          <small>TOP ${escHtml(rk)} · X 热帖</small>
-        </span>
-      </span>
-      <span class="r-x-likes">${escHtml(likesStr)}</span>
-    </span>
-    <span class="r-x-zh">${escHtml(copy.primary || item.title)}</span>
-    ${chips}
-  </button>`;
-}
-
-function renderXAsideHtml(xSlot, xItems) {
-  const xb = xSlot.data;
-  const countText = xItems.length ? `今日 ${xItems.length} 条` : '状态';
-  let bodyHtml = '';
-
-  if (xSlot.err || !xb || !xItems.length) {
-    const empty = xEmptyState(xb, xSlot.err);
-    const isErr = Boolean(xSlot.err || xb?.error);
-    bodyHtml = `<div class="r-x-aside-empty" role="status">
-      <p class="${isErr ? 'r-x-err-pill' : 'r-x-muted-pill'}">${escHtml(empty.message)}</p>
-      ${xb && !xb.as_of && !xb.error && !xSlot.err ? '<p class="r-x-aside-hint">接入抓手后在此展示高信噪比动态</p>' : ''}
-      ${xSlot.err ? '<button type="button" class="r-x-empty-btn" data-act="retry-x">重试加载</button>' : ''}
-    </div>`;
-  } else {
-    const xFirstDay = boardFirstDayState(xItems);
-    bodyHtml = `<div class="r-x-list">${xItems.map(it => renderXItemHtml(it, { hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>`;
-  }
-
-  return `<aside class="r-aside" aria-label="X 热点">
-    <div class="r-x-hd">
-      <h2>X 热点</h2>
-      <span>${escHtml(countText)}</span>
-    </div>
-    ${bodyHtml}
-  </aside>`;
-}
-
-function renderXFullEmptyHtml(boardObj, netErr) {
-  const { title, message } = xEmptyState(boardObj, netErr);
-  const upd = updatedLabel(boardObj);
-  return `<div class="r-x-empty" role="status">
-    <div class="r-x-empty-art" aria-hidden="true">
-      <svg viewBox="0 0 88 88" width="60" height="60">
-        <circle cx="44" cy="44" r="36" fill="none" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="3 4"/>
-        <circle cx="44" cy="44" r="22" fill="none" stroke="var(--primary-border)" stroke-width="1.2"/>
-        <circle cx="44" cy="44" r="9" fill="var(--primary-soft)" stroke="currentColor" stroke-width="1.4"/>
-        <path d="M44 44 L65 25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-        <circle cx="44" cy="44" r="3" fill="currentColor"/>
-        <circle cx="65" cy="25" r="3" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"/>
-      </svg>
-    </div>
-    <h2 class="r-x-empty-title">${escHtml(title)}</h2>
-    <p class="${netErr || boardObj?.error ? 'r-x-err-pill' : 'r-x-muted-pill'}">${escHtml(message)}</p>
-    <p class="r-x-empty-meta">状态：${escHtml(upd.text)}</p>
-    ${netErr ? `<button type="button" class="r-x-empty-btn" data-act="retry-x">重试加载</button>` : ''}
-  </div>`;
-}
-
 function renderHowStepsHtml(steps) {
   if (!Array.isArray(steps) || !steps.length) return '';
   return `<ol class="r-steps" aria-label="运转步骤">${steps
@@ -358,94 +68,90 @@ function renderHowStepsHtml(steps) {
     .join('')}</ol>`;
 }
 
-function renderDetailInto(container, item, { displayRank = null, loading = false, error = '', stateErr = '', hideNewBadge = false } = {}) {
+function renderDetailInto(container, item, { id: itemId = '', domain = null, rank = null, loading = false, error = '', stateErr = '', hideNew = false, origOpen = false } = {}) {
   container.replaceChildren();
   if (!item) {
+    if (error) {
+      const box = document.createElement('div');
+      box.className = 'r-err-box';
+      box.setAttribute('role', 'alert');
+      box.innerHTML = `<p>${escHtml(error)}</p><button type="button" class="r-retry" data-act="retry-detail" data-id="${escHtml(itemId)}">重试</button>`;
+      container.append(box);
+      return;
+    }
     const p = document.createElement('p');
-    p.className = 'r-empty-board';
-    p.textContent = error || '找不到该条目';
+    p.className = 'r-det-loading';
+    p.textContent = loading ? '读取详情中…' : '找不到该条目';
     container.append(p);
     return;
   }
 
   const isGH = item.source === 'github';
-  const m = item.metric || {};
+  const m = metricTag(item);
   const copy = itemCopy(item);
-  const cover = usableCover(item);
-  const kpi1 = isGH
-    ? { k: m.kind === 'stars_week' ? '本周涨星' : '今日涨星', v: `+${fmtNum(m.value)}`, accent: true }
-    : { k: '当前点赞', v: fmtNum(m.value), accent: true };
-  const kpi2 = isGH
-    ? { k: '总星', v: fmtNum(m.total), accent: false }
-    : { k: '所在排名', v: `#${displayRank || item.rank || '—'}`, accent: false };
-  const kpi3 = { k: '上榜天数', v: streakKpiText(item.streak_days), accent: false };
-
+  const id = escHtml(item.id);
   const safeHref = safeUrl(item.url);
-  const rkShown = displayRank ?? item.displayRank ?? item.rank;
-  const badgesLine = `<div class="r-det-badges">
-    ${rkShown ? `<span class="r-rank-pill">#${escHtml(rkShown)}</span>` : ''}
-    ${renderRankBadgeHtml(item, { hideNew: hideNewBadge })}
-    ${renderStreakHtml(item)}
-    ${copy.missingZh ? `<span class="r-miss-zh">中文待补</span>` : ''}
-    ${item.lang ? `<span class="r-lang"><i class="r-lang-dot" data-lang="${escHtml(item.lang)}"></i>${escHtml(item.lang)}</span>` : ''}
-    ${(Array.isArray(item.tags) ? item.tags.slice(0, 3) : []).map(t => `<span class="r-tag">${escHtml(t)}</span>`).join('')}
-  </div>`;
+  const total = isGH && item.metric?.total ? fmtTotalShort(item.metric.total) : '';
+  const badges = [
+    rank ? `<span class="r-rank-pill">#${escHtml(rank)}</span>` : '',
+    chipsHtml(item, { hideNew }),
+    copy.missingZh ? '<span class="r-miss-zh">中文待补</span>' : '',
+    total ? `<span class="r-lang">总星 ${escHtml(total)}</span>` : '',
+    item.lang ? `<span class="r-lang"><i class="r-lang-dot" data-lang="${escHtml(item.lang)}"></i>${escHtml(item.lang)}</span>` : '',
+    ...(Array.isArray(item.tags) ? item.tags.slice(0, 3) : []).map(t => `<span class="r-tag">${escHtml(t)}</span>`),
+  ].join('');
 
-  const mainHeading = copy.primary || item.title;
   const subIdent = isGH
     ? item.title
     : [item.author_name, item.handle, item.posted_at ? fmtPostedAt(item.posted_at) : ''].filter(Boolean).join(' · ');
 
-  const coverStyle = cover?.aspectRatio ? ` style="aspect-ratio:${cover.aspectRatio}"` : '';
-  const coverHtml = cover
-    ? `<div class="r-rd-cover"${coverStyle}><img ${coverImgAttrs(cover, { lazy: false })} /></div>`
-    : '';
+  const cover = coverLayout(item);
+  const coverBox = cover.url && !cover.avatar ? `<div class="r-rd-cover">${coverHtml(item, { size: 'rd', lazy: false })}</div>` : '';
+
+  // 不在今天领域里的老条目没有热度和领域，那两格就不画
+  const kpis = [[m.label, m.value, true]];
+  if (item.score != null) kpis.push(['热度', `${item.score} / 100`]);
+  if (domain) kpis.push(['所属领域', domainShort(domain)]);
 
   const dd = item.deep_dive || null;
   const hasDive = Boolean(item.has_deep_dive && dd);
-  const tldrText = hasDive && dd.tldr ? dd.tldr : '';
-  const tldrHtml = tldrText ? `<p class="r-tldr"><b>一句话拆解：</b>${escHtml(tldrText)}</p>` : '';
-
-  const kpiGrid = `<div class="r-det-kpis">
-    <div class="r-kpi ${kpi1.accent ? 'accent' : ''}"><span>${kpi1.k}</span><b>${escHtml(kpi1.v)}</b></div>
-    <div class="r-kpi ${kpi2.accent ? 'accent' : ''}"><span>${kpi2.k}</span><b>${escHtml(kpi2.v)}</b></div>
-    <div class="r-kpi"><span>${kpi3.k}</span><b>${escHtml(kpi3.v)}</b></div>
-  </div>`;
-
-  // 一页只有一个实心主色按钮：「收进选题库」
-  const actionBar = `<div class="r-det-actions">
-    <button type="button" class="r-toggle r-btn-primary ${item.saved_to_topic ? 'on' : ''}" data-act="save" data-id="${escHtml(item.id)}" aria-pressed="${Boolean(item.saved_to_topic)}">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9v11.5L8 10.8 3.5 14z"/></svg>
-      <span>${item.saved_to_topic ? '已收进选题库' : '收进选题库'}</span>
-    </button>
-    <button type="button" class="r-toggle ${item.is_read ? 'on-muted' : ''}" data-act="read" data-id="${escHtml(item.id)}" aria-pressed="${Boolean(item.is_read)}">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>
-      <span>${item.is_read ? '已读' : '标为已读'}</span>
-    </button>
-    ${safeHref ? `<a class="r-ext-link" href="${escHtml(safeHref)}" target="_blank" rel="noopener">
-      <span>${isGH ? 'GitHub 原仓库' : '查看原帖'}</span>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5"/></svg>
-    </a>` : ''}
-  </div>`;
+  const orig = originalText(item);
 
   const article = document.createElement('article');
   article.className = 'r-detail';
+  // 一页只有一个实心主色按钮：「收进选题库」
   article.innerHTML = `<header class="r-det-head">
-    ${badgesLine}
-    <h2 class="r-det-title" id="rRdTitle">${escHtml(mainHeading)}</h2>
-    ${subIdent ? `<div class="r-det-ident-row">${renderAvatarVisualHtml(item, 'r-det-av', { lazy: false })}<span class="r-det-ident r-repo-wrap">${escHtml(subIdent)}</span></div>` : ''}
-    ${coverHtml}
-    ${kpiGrid}
-    ${actionBar}
+    <div class="r-det-badges">${badges}</div>
+    <h2 class="r-det-title" id="rRdTitle">${escHtml(copy.primary)}</h2>
+    ${subIdent ? `<div class="r-det-ident-row">${avatarHtml(item, 'r-det-av')}<span class="r-det-ident">${escHtml(subIdent)}</span></div>` : ''}
+    ${coverBox}
+    <div class="r-kpi-grid">${kpis.map(([k, v, accent]) => `<div class="r-kpi${accent ? ' accent' : ''}"><span>${escHtml(k)}</span><b>${escHtml(v)}</b></div>`).join('')}</div>
+    <div class="r-det-actions">
+      <button type="button" class="r-toggle r-btn-primary ${item.saved_to_topic ? 'on' : ''}" data-act="save" data-id="${id}" aria-pressed="${Boolean(item.saved_to_topic)}">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9v11.5L8 10.8 3.5 14z"/></svg>
+        <span>${item.saved_to_topic ? '已收进选题库' : '收进选题库'}</span>
+      </button>
+      <button type="button" class="r-toggle ${item.is_read ? 'on-muted' : ''}" data-act="read" data-id="${id}" aria-pressed="${Boolean(item.is_read)}">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>
+        <span>${item.is_read ? '已读' : '标为已读'}</span>
+      </button>
+      ${safeHref ? `<a class="r-ext-link" href="${escHtml(safeHref)}" target="_blank" rel="noopener">
+        <span>${isGH ? 'GitHub 原仓库' : '查看原帖'}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11L11 5M6 5h5v5"/></svg>
+      </a>` : ''}
+    </div>
     ${stateErr ? `<p class="r-inline-err" role="alert">${escHtml(stateErr)}</p>` : ''}
-  </header>${tldrHtml}`;
+  </header>
+  ${item.pick_reason ? `<p class="r-tldr"><b>入选理由：</b>${escHtml(item.pick_reason)}</p>` : ''}
+  ${hasDive && dd.tldr ? `<p class="r-tldr"><b>一句话拆解：</b>${escHtml(dd.tldr)}</p>` : ''}
+  ${orig ? `<section class="r-orig${origOpen ? ' is-open' : ''}"><h3>${isGH ? '项目简介' : '原文'}</h3><p id="rOrig">${escHtml(orig)}</p><button type="button" class="r-orig-btn" data-act="orig" aria-controls="rOrig" aria-expanded="${origOpen}" hidden>${origOpen ? '收起' : '展开全文'}</button></section>` : ''}`;
+  container.append(article);
 
   if (loading) {
     const ld = document.createElement('p');
     ld.className = 'r-det-loading';
-    ld.textContent = '读取深拆解中…';
+    ld.textContent = '读取详情中…';
     article.append(ld);
-    container.append(article);
     return;
   }
 
@@ -453,9 +159,8 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
     const errBox = document.createElement('div');
     errBox.className = 'r-err-box';
     errBox.setAttribute('role', 'alert');
-    errBox.innerHTML = `<p>${escHtml(error)}</p><button type="button" class="r-x-empty-btn" data-act="retry-detail" data-id="${escHtml(item.id)}">重试</button>`;
+    errBox.innerHTML = `<p>${escHtml(error)}</p><button type="button" class="r-retry" data-act="retry-detail" data-id="${id}">重试</button>`;
     article.append(errBox);
-    container.append(article);
     return;
   }
 
@@ -463,25 +168,18 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
     const queued = !!item.queued_for_deep_dive;
     const card = document.createElement('section');
     card.className = 'r-nodive-card';
-    card.innerHTML = `<div class="r-nodive-top">
-        <span class="r-nodive-pill">今日未拆解</span>
-        <span class="r-nodive-sub">仅完成自动抓取与基础指标建档</span>
-      </div>
-      ${copy.subtitle ? `<p class="r-nodive-orig">${escHtml(copy.subtitle)}</p>` : ''}
-      <div class="r-nodive-cta">
-        <button type="button" class="r-queue-btn ${queued ? 'queued' : ''}" data-act="queue" data-id="${escHtml(item.id)}" aria-pressed="${queued}">
-          ${queued
-            ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><span>已排队</span>'
-            : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span>加入下次深拆解队列</span>'}
-        </button>
-        <span class="r-nodive-hint">${queued ? '已登记，下一次定时任务会自动写入 5 段深度拆解' : '不消耗额外 API 额度，由下次定时任务顺带生成'}</span>
-      </div>`;
+    card.innerHTML = `<span class="r-nodive-pill">还没有深拆解</span>
+      <button type="button" class="r-queue-btn ${queued ? 'queued' : ''}" data-act="queue" data-id="${id}" aria-pressed="${queued}">
+        ${queued
+          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><span>已排队</span>'
+          : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span>加入深拆解队列</span>'}
+      </button>
+      <span class="r-nodive-hint">${queued ? '已登记，等下一次定时任务来写' : '排上队后，由下一次定时任务来写'}</span>`;
     article.append(card);
-    container.append(article);
     return;
   }
 
-  // 完整 5 段深拆解：Markdown 正文用纯 DOM 的 notemd.js 渲染（wiki:false，零 innerHTML）
+  // 深拆解：Markdown 正文用纯 DOM 的 notemd.js 渲染（wiki:false，零 innerHTML）
   const body = document.createElement('div');
   body.className = 'r-det-body';
   for (const sec of dd.sections || []) {
@@ -531,41 +229,29 @@ function renderDetailInto(container, item, { displayRank = null, loading = false
   }
 
   article.append(body);
-  container.append(article);
-}
-
-function shortHint(item) {
-  if (!item) return '';
-  if (item.source === 'x') return item.handle || item.author_name || '';
-  const tail = String(item.title || '').split('/').pop();
-  return tail || item.title || '';
 }
 
 export async function render(root, alive, q) {
-  const qBoard = q?.get('board');
-  const initialTab = qBoard === 'github_weekly' ? 'github_weekly' : qBoard === 'x_hot' ? 'x_hot' : 'github_daily';
   const hashPath = location.hash.slice(1).split('?')[0];
-  const hashItemId = hashPath.startsWith('/radar/') ? hashPath.slice('/radar/'.length) : '';
-  let deepLinkPending = q?.get('open') || hashItemId || null;
+  let deepLinkPending = q?.get('open') || (hashPath.startsWith('/radar/') ? hashPath.slice('/radar/'.length) : '') || null;
+  let view = q?.get('d') || null; // null = 总览，否则是领域 id
+  const fromOverview = cameFromOverview;
+  cameFromOverview = false;
 
-  let activeTab = initialTab;
-  let readerBoard = initialTab;
+  let data = null;
+  let loadErr = '';
   let activeId = null;
   let activeDetail = null;
   let detailLoading = false;
   let detailErr = '';
-  let stateErr = '';
+  let origOpen = false;
 
   let lastTrigger = null;
-  let pendingFocusAct = null;
-  let pushedModal = false;
-  let suppressNextPop = false;
-
-  const boards = {
-    github_daily: { data: null, err: '' },
-    github_weekly: { data: null, err: '' },
-    x_hot: { data: null, err: '' },
-  };
+  let pendingFocus = null; // 等保存结果时按的是哪条的哪个按钮 {id, act}，翻到别的条就作废
+  let pushedModal = false; // 阅读层在历史里占着一层
+  let suppressNextPop = false; // 自己发的 history.back() 还没落地
+  let pushAfterPop = false; // 没落地时又点开了一条，等落地再加那一层
+  const saveErrs = new Map(); // 没存上的条目 id → 报错，翻回去还看得到
   const detailCache = new Map();
 
   const host = document.createElement('div');
@@ -573,41 +259,36 @@ export async function render(root, alive, q) {
   host.dataset.noI18n = '';
   host.innerHTML = `<header class="r-mast">
       <div class="r-mast-l">
+        <a class="r-home" id="rHome" href="#/radar" hidden>${CHEV(-1)}<span>总览</span></a>
         <h1>AI 前沿雷达</h1>
-        <span class="r-updated" id="rUpdated" role="status"><i aria-hidden="true"></i><span>读取中…</span></span>
+        <span class="r-updated" id="rUpdated" role="status"></span>
       </div>
-      <div class="r-mast-r">
-        <div class="r-seg" role="group" aria-label="榜单切换" id="rBoardSeg">
-          <button type="button" data-tab="github_daily" aria-pressed="${activeTab === 'github_daily'}">今日涨星</button>
-          <button type="button" data-tab="github_weekly" aria-pressed="${activeTab === 'github_weekly'}">本周</button>
-          <button type="button" data-tab="x_hot" aria-pressed="${activeTab === 'x_hot'}" id="rXTabBtn">X 热点</button>
-        </div>
-      </div>
+      <span class="r-sum" id="rSum" hidden></span>
     </header>
-    <div class="r-stage" id="rStage"></div>
+    <div id="rView"></div>
     <dialog class="r-reader" id="rReader" aria-label="条目详情">
       <div class="r-rd-stage" id="rRdStage">
-        <button type="button" class="r-nav-side r-nav-prev" id="rPrevDesk" aria-label="上一条">
-          <span class="r-nav-arrow" aria-hidden="true">←</span>
+        <button type="button" class="r-nav-side r-nav-prev" id="rPrevDesk">
+          ${CHEV(-1)}
           <span class="r-nav-lbl">上一条</span>
           <small id="rPrevHint"></small>
         </button>
         <div class="r-rd-sheet" id="rRdSheet">
           <div class="r-rd-topbar">
-            <button type="button" class="r-m-back" id="rBack">← 返回榜单</button>
+            <button type="button" class="r-m-back" id="rBack">${CHEV(-1)}<span>返回</span></button>
             <span class="r-rd-pos" id="rRdPos"></span>
-            <span class="r-rd-label" id="rRdLabel">第一性原理深拆解</span>
-            <button type="button" class="r-close-btn" id="rClose" aria-label="关闭">×</button>
+            <span class="r-rd-label" id="rRdLabel"></span>
+            <button type="button" class="r-close-btn" id="rClose" aria-label="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
           </div>
           <div class="r-rd-scroll" id="rRdBody" data-scroll-ok tabindex="-1"></div>
           <div class="r-rd-mfoot">
-            <button type="button" class="r-m-nav" id="rPrevMob">← 上一条</button>
+            <button type="button" class="r-m-nav" id="rPrevMob">${CHEV(-1)}<span>上一条</span></button>
             <span class="r-m-pos" id="rRdPosMob"></span>
-            <button type="button" class="r-m-nav" id="rNextMob">下一条 →</button>
+            <button type="button" class="r-m-nav" id="rNextMob"><span>下一条</span>${CHEV(1)}</button>
           </div>
         </div>
-        <button type="button" class="r-nav-side r-nav-next" id="rNextDesk" aria-label="下一条">
-          <span class="r-nav-arrow" aria-hidden="true">→</span>
+        <button type="button" class="r-nav-side r-nav-next" id="rNextDesk">
+          ${CHEV(1)}
           <span class="r-nav-lbl">下一条</span>
           <small id="rNextHint"></small>
         </button>
@@ -618,126 +299,69 @@ export async function render(root, alive, q) {
   const $ = s => host.querySelector(s);
   const dlg = $('#rReader');
 
-  function boardList(name) {
-    const raw = boards[name]?.data?.items;
-    return displayItems(raw, 10, name);
-  }
-
-  function findItemWithBoard(id) {
-    for (const k of [readerBoard, activeTab, 'github_daily', 'github_weekly', 'x_hot']) {
-      const list = boardList(k);
-      const hit = list.find(x => x.id === id);
-      if (hit) return { item: hit, board: k };
-    }
-    return { item: null, board: readerBoard };
-  }
+  const itemOf = id => navIn(data, id).current || (activeDetail?.id === id ? activeDetail : null);
 
   function mergeUpdatedItem(updated) {
     if (!updated || !updated.id) return;
     detailCache.set(updated.id, updated);
     if (activeId === updated.id) activeDetail = updated;
-    for (const k of ['github_daily', 'github_weekly', 'x_hot']) {
-      const list = boards[k].data?.items;
-      if (!Array.isArray(list)) continue;
-      for (const it of list) {
-        if (it.id === updated.id) {
-          it.is_read = updated.is_read;
-          it.saved_to_topic = updated.saved_to_topic;
-          it.queued_for_deep_dive = updated.queued_for_deep_dive;
-          it.has_deep_dive = updated.has_deep_dive;
-        }
-      }
+    const item = navIn(data, updated.id).current;
+    if (!item) return;
+    for (const k of ['is_read', 'saved_to_topic', 'queued_for_deep_dive', 'has_deep_dive']) item[k] = updated[k];
+  }
+
+  function paintPage() {
+    const upd = $('#rUpdated');
+    const label = data ? updatedLabel(data) : null;
+    const text = loadErr
+      ? (data ? '刷新失败，显示的是上次的内容' : '读取失败')
+      : data ? [data.date, label.text].filter(Boolean).join(' · ') : '读取中…';
+    upd.className = `r-updated${loadErr ? ' is-err' : label?.stale ? ' is-stale' : ''}`;
+    upd.innerHTML = `<i aria-hidden="true"></i><span>${escHtml(text)}</span>`;
+
+    const box = $('#rView');
+    if (!data) {
+      box.innerHTML = loadErr
+        ? `<div class="r-err-box" role="alert"><p>${escHtml(loadErr)}</p><button type="button" class="r-retry" data-act="retry">重试</button></div>`
+        : '<p class="r-loading">读取中…</p>';
+      $('#rSum').hidden = true;
+      $('#rHome').hidden = !view;
+      return;
+    }
+
+    const domains = data.domains;
+    if (view && !domains.some(d => d.id === view)) {
+      view = null;
+      try { history.replaceState(history.state, '', '#/radar'); } catch { /* ignore */ }
+    }
+    const active = view ? domains.find(d => d.id === view) : null;
+    const withItems = domains.filter(d => d.items.length).length;
+    $('#rSum').hidden = false;
+    $('#rSum').textContent = `${withItems} / ${domains.length} 领域有更新 · 共 ${domains.reduce((n, d) => n + d.items.length, 0)} 条`;
+    $('#rHome').hidden = !active;
+    const held = box.contains(document.activeElement) && document.activeElement.dataset.open; // 重画后焦点还给原来那张卡
+    box.innerHTML = active ? domainPageHtml(domains, active) : overviewHtml(domains);
+    if (held) box.querySelector(`[data-open="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    fitLeads();
+    box.querySelector('.r-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  // 头条框的宽高排好版才知道，量完再定横图铺满还是放右边
+  function fitLeads() {
+    for (const lead of host.querySelectorAll('.r-lead')) {
+      const item = navIn(data, lead.dataset.open).current;
+      if (!item) continue;
+      const { width: w, height: h } = lead.querySelector('.r-media').getBoundingClientRect();
+      const cov = lead.querySelector('.r-cov');
+      const box = { vw: innerWidth, w, h };
+      if (w && coverLayout(item, { box }).fit !== cov.dataset.fit) cov.outerHTML = coverHtml(item, { box });
     }
   }
 
-  function paintBoards() {
-    const curSlot = boards[activeTab];
-    const curBoard = curSlot.data;
-    const updEl = $('#rUpdated');
-    if (curSlot.err) {
-      updEl.classList.add('is-err');
-      updEl.classList.remove('is-stale');
-      updEl.innerHTML = `<i aria-hidden="true"></i><span>读取失败</span>`;
-    } else if (curBoard) {
-      const upd = updatedLabel(curBoard);
-      updEl.classList.remove('is-err');
-      updEl.classList.toggle('is-stale', upd.stale);
-      updEl.innerHTML = `<i aria-hidden="true"></i><span>${escHtml(upd.text)}</span>`;
-    } else {
-      updEl.classList.remove('is-err', 'is-stale');
-      updEl.innerHTML = `<i aria-hidden="true"></i><span>读取中…</span>`;
-    }
-
-    const xSlot = boards.x_hot;
-    const xItems = boardList('x_hot');
-    $('#rXTabBtn').textContent = xItems.length ? `X 热点 · ${xItems.length}` : 'X 热点';
-
-    host.querySelectorAll('#rBoardSeg [data-tab]').forEach(b => {
-      const on = b.dataset.tab === activeTab;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-
-    const stage = $('#rStage');
-
-    if (activeTab === 'x_hot') {
-      if (xSlot.err) {
-        stage.innerHTML = `<section class="r-x-view">${renderXFullEmptyHtml(null, xSlot.err)}</section>`;
-      } else if (!xSlot.data) {
-        stage.innerHTML = `<section class="r-x-view"><p class="r-empty-board">读取 X 热点中…</p></section>`;
-      } else if (!xItems.length) {
-        stage.innerHTML = `<section class="r-x-view">${renderXFullEmptyHtml(xSlot.data, '')}</section>`;
-      } else {
-        const xFirstDay = boardFirstDayState(xItems);
-        stage.innerHTML = `<section class="r-x-view">
-          <div class="r-x-view-hd"><h2>今日 X 热点 · ${escHtml(xItems.length)} 条</h2><span>点击任意一条居中阅读拆解</span></div>
-          <div class="r-x-view-grid">${xItems.map(it => renderXItemHtml(it, { hideNewBadge: xFirstDay.hideNewBadges })).join('')}</div>
-        </section>`;
-      }
-      return;
-    }
-
-    // GitHub 杂志头版（今日涨星 / 本周）
-    if (curSlot.err) {
-      stage.innerHTML = `<div class="r-err-box" role="alert"><p>${escHtml(curSlot.err)}</p><button type="button" class="r-x-empty-btn" data-act="retry-cur">重试加载</button></div>`;
-      return;
-    }
-
-    if (!curBoard) {
-      stage.innerHTML = `<div class="r-front" data-state="loading"><div class="r-main"><p class="r-empty-board">读取榜单中…</p></div>${renderXAsideHtml(xSlot, xItems)}</div>`;
-      return;
-    }
-
-    const list = boardList(activeTab);
-    const firstDay = boardFirstDayState(list);
-    const { hero, bigCards, compactCards } = partitionFrontPage(list);
-    const sortHint = activeTab === 'github_weekly' ? '按本周涨星排列 · 点开看原仓库与拆解' : '按今日涨星排列 · 点开看原仓库与拆解';
-
-    let mainInner = '';
-    if (!hero) {
-      mainInner = `<div class="r-empty-board" role="status">${escHtml(curBoard.error || '当前榜单还没有上榜项目')}</div>`;
-    } else {
-      const heroHtml = renderHeroCardHtml(hero, { hideNewBadge: firstDay.hideNewBadges, board: activeTab });
-      const top3Html = bigCards.length
-        ? `<div class="r-top3 is-n${bigCards.length}">${bigCards.map(it => renderBigCardHtml(it, { hideNewBadge: firstDay.hideNewBadges })).join('')}</div>`
-        : '';
-      const compactRange = compactCards.length === 1 ? '#5' : `#5 – #${4 + compactCards.length}`;
-      const moreHtml = compactCards.length
-        ? `<section class="r-more" aria-label="继续上榜">
-            <div class="r-more-hd">
-              <h2>继续上榜 · ${escHtml(compactRange)}</h2>
-              <span>${escHtml(sortHint)}</span>
-            </div>
-            <div class="r-compact-grid is-n${compactCards.length}">${compactCards.map(it => renderCompactCardHtml(it, { hideNewBadge: firstDay.hideNewBadges })).join('')}</div>
-          </section>`
-        : '';
-      mainInner = `${heroHtml}${top3Html}${moreHtml}`;
-    }
-
-    stage.innerHTML = `<div class="r-front" data-state="ready" data-count="${list.length}">
-      <div class="r-main">${mainInner}</div>
-      ${renderXAsideHtml(xSlot, xItems)}
-    </div>`;
+  // 弹窗打开后才量得到高度：原文没超过 6 行就不出「展开全文」
+  function fitOrig() {
+    const orig = $('#rOrig');
+    if (orig) $('.r-orig-btn').hidden = !origOpen && orig.scrollHeight <= orig.clientHeight + 2;
   }
 
   function paintReader({ focusAct = null, initialFocus = false } = {}) {
@@ -750,54 +374,42 @@ export async function render(root, alive, q) {
     const activeEl = document.activeElement;
     const keepAct = focusAct
       || (activeEl && bodyEl.contains(activeEl) ? activeEl.dataset?.act : null)
-      || pendingFocusAct;
+      || pendingFocus?.act;
 
-    const navList = boardList(readerBoard);
-    const navFirstDay = boardFirstDayState(navList);
-    const nav = readerNav(navList, activeId);
-    const found = findItemWithBoard(activeId);
-    // 保留列表中可能存在的 cover_* 与 displayRank（合并 detail 时以 detail 为主，但若列表有 cover 而详情无则保留）
-    const item = activeDetail
-      ? { ...(found.item || {}), ...activeDetail, displayRank: nav.index >= 0 ? nav.index + 1 : found.item?.displayRank }
-      : found.item;
-    const displayRank = nav.index >= 0 ? nav.index + 1 : (found.item?.displayRank ?? item?.rank ?? null);
+    const nav = navIn(data, activeId);
+    const { current: listed, domain } = nav;
+    // 列表里的名次、热度、数字优先；详情只补深拆解正文
+    const item = activeDetail ? { ...activeDetail, ...listed, deep_dive: activeDetail.deep_dive } : listed;
+    const sections = item?.has_deep_dive ? item.deep_dive?.sections?.length || 0 : 0;
 
-    const hasDive = Boolean(item && item.has_deep_dive);
     $('#rRdLabel').textContent = detailLoading
       ? '读取详情中…'
-      : hasDive
-        ? '深度拆解 · 5 段'
-        : '条目快览 · 未拆解';
+      : item?.has_deep_dive
+        ? `深度拆解${sections ? ` · ${sections} 段` : ''}`
+        : '条目快览';
 
-    const posEl = $('#rRdPos');
-    const posMobEl = $('#rRdPosMob');
-    if (nav.index >= 0) {
-      posEl.textContent = nav.posText;
-      posEl.hidden = false;
-      posMobEl.textContent = `${nav.index + 1} / ${nav.total}`;
-    } else {
-      posEl.textContent = '';
-      posEl.hidden = true;
-      posMobEl.textContent = '';
+    $('#rRdPos').textContent = nav.posText;
+    $('#rRdPos').hidden = !nav.posText;
+    $('#rRdPosMob').textContent = nav.posText;
+
+    const hint = (it, end) => (it
+      ? `${domainShort(domain)} · 第 ${domain.items.indexOf(it) + 1} 条`
+      : nav.posText ? end : '');
+    for (const [ids, to] of [[['#rPrevDesk', '#rPrevMob'], nav.prev], [['#rNextDesk', '#rNextMob'], nav.next]]) {
+      for (const sel of ids) $(sel).disabled = !to;
     }
-
-    const pDesk = $('#rPrevDesk');
-    const nDesk = $('#rNextDesk');
-    const pMob = $('#rPrevMob');
-    const nMob = $('#rNextMob');
-    pDesk.disabled = !nav.prev;
-    nDesk.disabled = !nav.next;
-    pMob.disabled = !nav.prev;
-    nMob.disabled = !nav.next;
-    $('#rPrevHint').textContent = nav.prev ? `#${nav.prev.displayRank} ${shortHint(nav.prev)}` : '已是第 1 条';
-    $('#rNextHint').textContent = nav.next ? `#${nav.next.displayRank} ${shortHint(nav.next)}` : '已是最后一条';
+    $('#rPrevHint').textContent = hint(nav.prev, '已是第 1 条');
+    $('#rNextHint').textContent = hint(nav.next, '已是最后一条');
 
     renderDetailInto(bodyEl, item, {
-      displayRank,
+      id: activeId,
+      domain,
+      rank: nav.index >= 0 ? nav.index + 1 : null,
       loading: detailLoading,
       error: detailErr,
-      stateErr,
-      hideNewBadge: navFirstDay.hideNewBadges,
+      stateErr: saveErrs.get(activeId) || '',
+      hideNew: !domain || boardFirstDayState(domain.items),
+      origOpen,
     });
     if (dlg.querySelector('#rRdTitle')) {
       dlg.setAttribute('aria-labelledby', 'rRdTitle');
@@ -807,12 +419,13 @@ export async function render(root, alive, q) {
       dlg.setAttribute('aria-label', '条目详情');
     }
 
-    bodyEl.scrollTop = initialFocus ? 0 : prevScroll;
     const wasOpen = dlg.open;
     if (!wasOpen) {
       dlg.showModal();
       document.body.classList.add('r-reader-open');
     }
+    fitOrig();
+    bodyEl.scrollTop = initialFocus ? 0 : prevScroll;
 
     if (keepAct) {
       const nextBtn = bodyEl.querySelector(`[data-act="${CSS.escape(keepAct)}"]`);
@@ -822,42 +435,41 @@ export async function render(root, alive, q) {
     }
   }
 
-  async function loadBoard(name) {
-    const res = await fetchRadarJson(boardUrl(name));
+  async function load() {
+    const res = await fetchRadarJson('/api/radar/domains');
     if (!alive()) return;
-    if (res.ok) {
-      boards[name] = { data: res.data, err: '' };
+    if (res.ok && domainsOk(res.data)) {
+      data = res.data;
+      loadErr = '';
     } else {
-      boards[name] = { data: boards[name].data, err: res.error };
+      loadErr = res.error || '接口返回的内容不对';
     }
-    paintBoards();
+    paintPage();
     if (activeId) paintReader();
   }
 
-  async function openDetail(id, { force = false, trigger = null, silent = false, srcBoard = null, fromStep = false, skipHistoryPush = false } = {}) {
-    if (trigger) lastTrigger = trigger;
-    if (srcBoard) {
-      readerBoard = srcBoard;
-    } else if (!fromStep) {
-      const hit = findItemWithBoard(id);
-      readerBoard = hit.board || activeTab;
+  // 阅读层在历史里只占一层：翻条、点别的卡都是换掉这一层，后退一次就关
+  function noteHistory(id, fresh) {
+    if (suppressNextPop) {
+      pushAfterPop ||= fresh;
+      return;
     }
+    if (!pushedModal && !fresh) return; // 深链直接打开的没有加层
+    try {
+      history[pushedModal ? 'replaceState' : 'pushState']({ ...(history.state || {}), radarOpen: id, radarModal: true }, '', location.href);
+      pushedModal = true;
+    } catch { /* ignore */ }
+  }
 
-    const openingFresh = !dlg.open;
+  async function openDetail(id, { force = false, trigger = null, silent = false, skipHistoryPush = false } = {}) {
+    if (trigger) lastTrigger = trigger;
+    if (activeId !== id) {
+      origOpen = false;
+      pendingFocus = null;
+    }
     activeId = id;
     detailErr = '';
-    if (!silent) stateErr = '';
-
-    if (openingFresh && !skipHistoryPush && !fromStep) {
-      try {
-        history.pushState({ ...(history.state || {}), radarOpen: id, radarModal: true }, '', location.href);
-        pushedModal = true;
-      } catch { /* ignore */ }
-    } else if (pushedModal && fromStep) {
-      try {
-        history.replaceState({ ...(history.state || {}), radarOpen: id, radarModal: true }, '', location.href);
-      } catch { /* ignore */ }
-    }
+    if (!skipHistoryPush) noteHistory(id, !dlg.open);
 
     const cached = !force ? detailCache.get(id) : null;
     if (cached) {
@@ -867,7 +479,7 @@ export async function render(root, alive, q) {
       return;
     }
     if (!silent) {
-      activeDetail = findItemWithBoard(id).item;
+      activeDetail = null;
       detailLoading = true;
       paintReader({ initialFocus: true });
     }
@@ -886,69 +498,93 @@ export async function render(root, alive, q) {
 
   function stepReader(delta) {
     if (!activeId) return;
-    const nav = readerNav(boardList(readerBoard), activeId);
+    const nav = navIn(data, activeId);
     const target = delta < 0 ? nav.prev : nav.next;
-    if (!target) return;
-    openDetail(target.id, { fromStep: true, srcBoard: readerBoard });
+    if (target) openDetail(target.id);
   }
 
   async function writeState(id, patch, btn) {
-    stateErr = '';
-    const restoreAct = btn?.dataset?.act || null;
-    pendingFocusAct = restoreAct;
-    if (btn) btn.disabled = true;
+    const mine = { id, act: btn.dataset.act };
+    pendingFocus = mine;
+    saveErrs.delete(id);
+    btn.disabled = true;
     const res = await fetchRadarJson(itemStateUrl(id), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
     if (!alive()) return;
-    pendingFocusAct = null;
     if (res.ok) {
       mergeUpdatedItem(res.data);
-      paintBoards();
-      paintReader({ focusAct: restoreAct });
+      paintPage();
     } else {
-      stateErr = res.error;
-      if (btn) btn.disabled = false;
-      paintReader({ focusAct: restoreAct });
+      saveErrs.set(id, `没存上：${res.error}`);
     }
+    // 回来时可能已经翻到别的条：那就只记下结果，不动眼前这条
+    if (activeId === id) paintReader({ focusAct: pendingFocus === mine ? mine.act : null });
+    if (pendingFocus === mine) pendingFocus = null;
   }
 
+  const plainClick = e => e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+
   host.addEventListener('click', e => {
-    const tabBtn = e.target.closest('[data-tab]');
-    if (tabBtn) {
-      const next = tabBtn.dataset.tab;
-      if (next !== activeTab) {
-        activeTab = next;
-        paintBoards();
-        if (!boards[activeTab].data || boards[activeTab].err) loadBoard(activeTab);
-      }
+    const openBtn = e.target.closest('[data-open]');
+    if (openBtn) {
+      openDetail(openBtn.dataset.open, { trigger: openBtn });
       return;
     }
 
-    const openBtn = e.target.closest('[data-open]');
-    if (openBtn) {
-      const src = openBtn.dataset.src === 'x_hot' ? 'x_hot' : activeTab;
-      openDetail(openBtn.dataset.open, { trigger: openBtn, srcBoard: src });
+    if (e.target.closest('.r-dom-all') && plainClick(e)) {
+      // 记下滚到哪了，后退回来时接着看
+      try { history.replaceState({ ...(history.state || {}), radarY: Math.round(scrollY) }, ''); } catch { /* ignore */ }
+      cameFromOverview = true;
+      return;
+    }
+    if (e.target.closest('#rHome') && fromOverview && plainClick(e)) {
+      e.preventDefault();
+      history.back();
+      return;
+    }
+    const tab = e.target.closest('.r-tab');
+    if (tab && plainClick(e)) {
+      // 换页签不进历史，后退一次就回总览
+      e.preventDefault();
+      view = tab.dataset.dom;
+      try { history.replaceState(history.state, '', `#/radar?d=${view}`); } catch { /* ignore */ }
+      paintPage();
+      $('.r-tab.on')?.focus({ preventScroll: true });
       return;
     }
 
     const actBtn = e.target.closest('[data-act]');
     if (actBtn) {
       const act = actBtn.dataset.act;
-      if (act === 'retry-cur') { loadBoard(activeTab); return; }
-      if (act === 'retry-x') { loadBoard('x_hot'); return; }
-      if (act === 'retry-detail') { openDetail(actBtn.dataset.id, { force: true, fromStep: true }); return; }
+      if (act === 'retry') { load(); return; }
+      if (act === 'retry-detail') { openDetail(actBtn.dataset.id, { force: true }); return; }
+      if (act === 'orig') { origOpen = !origOpen; paintReader({ focusAct: 'orig' }); return; }
 
       const id = actBtn.dataset.id;
-      const item = (activeDetail && activeDetail.id === id) ? activeDetail : findItemWithBoard(id).item;
+      const item = itemOf(id);
       if (!item) return;
       if (act === 'save') writeState(id, { saved_to_topic: !item.saved_to_topic }, actBtn);
       else if (act === 'read') writeState(id, { is_read: !item.is_read }, actBtn);
       else if (act === 'queue') writeState(id, { queued_for_deep_dive: !item.queued_for_deep_dive }, actBtn);
     }
   });
+
+  // 图没下载到：封面退到头像或排版封面，小头像退到首字母（error 不冒泡，用捕获）
+  host.addEventListener('error', e => {
+    const img = e.target;
+    if (img.tagName !== 'IMG') return;
+    const id = img.closest('[data-open]')?.dataset.open || activeId;
+    const item = itemOf(id);
+    if (!item) return;
+    const cov = img.closest('.r-cov');
+    Object.assign(item, withoutImage(item, img.getAttribute('src')));
+    if (!cov) img.outerHTML = initialHtml(item, img.dataset.cls);
+    else if (cov.dataset.size === 'rd') cov.parentElement.remove();
+    else cov.outerHTML = coverHtml(item, { size: cov.dataset.size, lazy: false });
+  }, true);
 
   function closeReader({ fromPop = false, restoreFocus = true, skipHistory = false } = {}) {
     if (!activeId && !dlg.open && !pushedModal) return;
@@ -958,8 +594,9 @@ export async function render(root, alive, q) {
     activeDetail = null;
     detailLoading = false;
     detailErr = '';
-    stateErr = '';
+    pendingFocus = null;
     pushedModal = false;
+    pushAfterPop = false;
     document.body.classList.remove('r-reader-open');
 
     if (dlg.open) dlg.close();
@@ -969,7 +606,7 @@ export async function render(root, alive, q) {
         suppressNextPop = true;
         history.back();
       } else if (location.hash.startsWith('#/radar/') || (location.hash.startsWith('#/radar?') && location.hash.includes('open='))) {
-        try { history.replaceState(history.state, '', '#/radar'); } catch { /* ignore */ }
+        try { history.replaceState(history.state, '', view ? `#/radar?d=${view}` : '#/radar'); } catch { /* ignore */ }
       }
     }
 
@@ -997,17 +634,27 @@ export async function render(root, alive, q) {
     closeReader();
   });
   dlg.addEventListener('close', () => {
-    if (activeId || pushedModal) closeReader();
+    // close 事件是晚一步来的：来的时候可能又点开了一条，那就不关
+    if (!dlg.open && (activeId || pushedModal)) closeReader();
   });
+
+  // 历史停在阅读层那一层（浏览器前进、刷新）：把那一条重新打开，这样后退一次就关
+  function reopenFromHistory() {
+    if (!history.state?.radarModal) return false;
+    pushedModal = true;
+    if (activeId !== history.state.radarOpen) openDetail(history.state.radarOpen, { skipHistoryPush: true });
+    return true;
+  }
 
   const onPopState = () => {
     if (suppressNextPop) {
       suppressNextPop = false;
+      if (pushAfterPop && activeId) noteHistory(activeId, true);
+      pushAfterPop = false;
       return;
     }
-    if ((dlg.open || activeId) && !history.state?.radarModal) {
-      closeReader({ fromPop: true });
-    }
+    if (reopenFromHistory()) return;
+    if (dlg.open || activeId) closeReader({ fromPop: true });
   };
   const onKeyDown = e => {
     if (!dlg.open) return;
@@ -1016,7 +663,8 @@ export async function render(root, alive, q) {
     else if (e.key === 'ArrowRight') { e.preventDefault(); stepReader(1); }
   };
   const onResize = () => {
-    if (activeId) paintReader();
+    fitLeads();
+    fitOrig();
   };
   const onDocNavClick = e => {
     if (!pushedModal) return;
@@ -1035,10 +683,6 @@ export async function render(root, alive, q) {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', onResize);
   document.addEventListener('click', onDocNavClick, true);
-  if (history.state?.radarModal && !deepLinkPending) {
-    suppressNextPop = true;
-    history.back();
-  }
   onLeave(() => {
     window.removeEventListener('popstate', onPopState);
     window.removeEventListener('keydown', onKeyDown);
@@ -1049,19 +693,24 @@ export async function render(root, alive, q) {
 
   live(['radar'], () => {
     detailCache.clear();
-    loadBoard(activeTab);
-    if (activeTab !== 'x_hot') loadBoard('x_hot');
-    if (activeId) openDetail(activeId, { force: true, silent: true, fromStep: true });
+    load();
+    if (activeId) openDetail(activeId, { force: true, silent: true });
   });
 
-  paintBoards();
-  const loaders = [loadBoard(activeTab)];
-  if (activeTab !== 'x_hot') loaders.push(loadBoard('x_hot'));
-  await Promise.all(loaders);
+  paintPage();
+  if (view) scrollTo(0, 0);
+  await load();
   if (!alive()) return;
+  const { radarY, ...rest } = history.state || {};
+  if (radarY != null && !view) {
+    scrollTo(0, radarY);
+    try { history.replaceState(rest, ''); } catch { /* ignore */ }
+  }
   if (deepLinkPending) {
     const openId = deepLinkPending;
     deepLinkPending = null;
     openDetail(openId, { skipHistoryPush: true });
+  } else {
+    reopenFromHistory();
   }
 }

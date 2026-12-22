@@ -10,7 +10,7 @@ from pathlib import Path
 import anthropic
 from pydantic import BaseModel
 
-from workbench import chat, events
+from workbench import chat, events, testmode
 
 TRENDING = "https://github.com/trending?since=weekly"
 READER = "读者是在学 AI 应用开发的学生。用十岁孩子能听懂的中文写，术语第一次出现要顺手解释。"
@@ -215,7 +215,7 @@ def start(cfg, today: date | None = None) -> bool:
                 generate(cfg, today=today)
                 _error = None
             except Exception as e:
-                _error = (week, str(e) or type(e).__name__)
+                _error = (week, testmode.NO_NET if testmode.on() else str(e) or type(e).__name__)
             events.publish("weekly")
 
         _thread = threading.Thread(target=run, daemon=True)

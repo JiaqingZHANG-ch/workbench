@@ -8,6 +8,9 @@ export const CODE = /^(c|py|pj)\d/; // 项目实验（pj）也不整段翻译
 // 老师的话里 `反引号` 包起来的显示成行内代码
 const line = t => { const p = el('p'); p.append(...t.split('`').map((s, k) => (k % 2 ? el('code', s) : s))); return p; };
 
+// 测试模式拦下的是 503 加原因：照着说，别猜成别的
+const blocked = async r => (r?.status === 503 ? (await r.json().catch(() => null))?.detail : null);
+
 // 「打开 xx.py」按钮：在电脑上打开练习文件，结果写进 res（课页的练习卡和学习页的回测卡共用）
 export function openBtn(id, f, res) {
   const b = el('button', null, { type: 'button', className: 'chipbtn' });
@@ -15,7 +18,7 @@ export function openBtn(id, f, res) {
   b.onclick = async () => {
     const r = await postJson(`/api/practice/${encodeURIComponent(id)}/open/${encodeURIComponent(f)}`, {}).catch(() => null);
     const j = r?.ok ? await r.json().catch(() => ({})) : null;
-    if (!r?.ok) return say(res, 'bad', '没打开：只有在电脑上能直接打开文件');
+    if (!r?.ok) return say(res, 'bad', await blocked(r) || '没打开：只有在电脑上能直接打开文件');
     if (j?.via === 'url' && j.vscode_url) {
       const a = el('a', '', { href: j.vscode_url });
       document.body.append(a);
@@ -49,9 +52,14 @@ export function card(x, i, open, { tutor = false, onGreen } = {}) {
   chk.onclick = async () => {
     chk.disabled = true;
     say(res, 'info', '正在检查…');
-    let r = null;
-    try { r = await (await postJson(`/api/practice/${encodeURIComponent(x.id)}/check`, {})).json(); } catch (e) { /* 下面照实说 */ }
+    let r = null, why503 = null;
+    try {
+      const q = await postJson(`/api/practice/${encodeURIComponent(x.id)}/check`, {});
+      why503 = await blocked(q);
+      r = why503 ? null : await q.json();
+    } catch (e) { /* 下面照实说 */ }
     chk.disabled = false;
+    if (why503) return say(res, 'bad', why503);
     if (!r) return say(res, 'bad', '检查没跑起来，稍后再试');
     if (r.ok) {
       c.classList.add('done');
@@ -86,7 +94,7 @@ export function card(x, i, open, { tutor = false, onGreen } = {}) {
     sure = false;
     const r = await postJson(`/api/practice/${encodeURIComponent(x.id)}/reset`, {}).catch(() => null);
     rst.textContent = '恢复原样';
-    say(res, r?.ok ? 'info' : 'bad', r?.ok ? '已经换回原样，编辑器里重新打开一下文件' : '没恢复成，稍后再试');
+    say(res, r?.ok ? 'info' : 'bad', r?.ok ? '已经换回原样，编辑器里重新打开一下文件' : await blocked(r) || '没恢复成，稍后再试');
   };
   acts.append(chk, rst);
   const body = el('div', null, { className: 'px-b' });

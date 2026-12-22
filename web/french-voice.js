@@ -16,7 +16,9 @@ export function speakFrench(text, { rate = 0.94, btn = null, onEnd = null } = {}
   const u = new SpeechSynthesisUtterance(String(text).replace(/[«»]/g, ''));
   u.lang = 'fr-FR';
   u.rate = rate;
-  const v = (s.getVoices() || []).find(x => /^fr/i.test(x.lang));
+  const local = 'testMode' in document.documentElement.dataset; // 测试模式不连外网：Edge 的在线语音会把文字发给微软，只用装在本机的
+  const v = (s.getVoices() || []).find(x => /^fr/i.test(x.lang) && (!local || x.localService));
+  if (local && !v) { onEnd?.(); return; }
   if (v) u.voice = v;
   let finished = false;
   const finish = () => {

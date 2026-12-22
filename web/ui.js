@@ -1,6 +1,10 @@
 // 各页面共用的小件：DOM、取数、圆环、计数、液态滑块、弹层（手机底部弹层能往下拖着关）
 
+import { envTags } from './envtag.js';
+
 export function el(tag, text, attrs) {
+  // iframe 全是外站播放器：一放进页面浏览器就去连，CSP 只拦得住内容。测试模式的首页带 data-test-mode（api.py 加的）
+  if (tag === 'iframe' && 'testMode' in document.documentElement.dataset) return el('p', '测试模式下不连外网', { className: 'note' });
   const e = document.createElement(tag);
   if (text != null) e.textContent = text;
   Object.assign(e, attrs || {});
@@ -27,13 +31,14 @@ export const endMin = r => (r[1] ? (r[1] > r[0] ? minutes(r[1]) : 1440) : minute
 const sync = document.getElementById('sync');
 let lastOk = null, live = null; // live：null = 还没连过，true/false = 事件流连着/断了
 const failing = new Set();
+let running = ''; // 正在跑的提交号
 const hm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function paint() {
   const off = live === false, bad = failing.size > 0;
   sync.classList.toggle('bad', off || bad);
   // 点旁边的短字电脑上看得见（11-30：只剩小点时看不出断了）；详情放悬停提示
   sync.querySelector('b').textContent = off ? '已断开' : bad ? '读取失败' : live ? '实时' : '读取中';
-  sync.title = 'Obsidian：' + (off ? '已断开' : bad ? '读取失败' : live ? '实时' : '读取中') + ' · ' + (lastOk ? '上次读取成功：' + hm(lastOk) : '还没读到过');
+  sync.title = 'Obsidian：' + (off ? '已断开' : bad ? '读取失败' : live ? '实时' : '读取中') + ' · ' + (lastOk ? '上次读取成功：' + hm(lastOk) : '还没读到过') + (running ? ' · 正在跑 ' + running : '');
 }
 function synced(url, ok) {
   url = url.split('?')[0];
@@ -42,6 +47,19 @@ function synced(url, ok) {
 }
 // app.js 里的事件流连上/断开时调
 export const liveState = on => { live = on; paint(); };
+
+// 贴在屏幕顶边的小标签（/api/version）：测试模式一直在；合并了没重启时出现，重启后自己消失。平时没有，提交号看状态点的悬停提示
+export function showVersion(v) {
+  running = v.running || '';
+  if (v.test_mode) document.documentElement.dataset.testMode = '1'; // 朗读看它（french-voice.js）
+  paint();
+  const tag = document.getElementById('env-tag'), texts = envTags(v), key = texts.join('|');
+  if (tag.dataset.key === key) return; // 没变就不重画，读屏不会反复念
+  tag.dataset.key = key;
+  tag.hidden = !texts.length;
+  tag.classList.toggle('stale', !!v.stale);
+  tag.replaceChildren(...texts.map(t => Object.assign(document.createElement('span'), { textContent: t })));
+}
 
 // 页面登记：收到这几种数据变化就调 fn(kind)；返回取消函数（路由切页时统一取消，见 app.js 的 live）
 export function onLive(kinds, fn) {
