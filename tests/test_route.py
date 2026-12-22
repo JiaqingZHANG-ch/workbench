@@ -255,3 +255,32 @@ def test_project_step_links_to_its_lab_and_is_done_when_green(world):
     assert s2["ready"] is False and s3["ready"] is True and s3["href"] == ""
     assert route.status(c, [{**lab, "done": "2026-11-30"}], MON)["weeks"][0]["steps"][0]["done"] is True
     assert route.status(c, [{**lab, "done": "2026-11-30", "redo": True}], MON)["weeks"][0]["steps"][0]["done"] is False
+
+
+# ---- 12-22：一周一站的短名、选学周、只算必学的进度 ----
+@pytest.mark.parametrize("head", ["目标：会跑\n短名：起步", "短名: 起步\n\n目标: 会跑"])
+def test_short_name_and_goal_in_any_order(world, head):
+    c, _, _, write = world
+    write(f"## 第1周 ｜ 甲 ｜ 2026-11-30\n{head}\n- code:py01\n短名：太晚了\n## 第2周 ｜ 乙 ｜ 2026-12-07\n- code:py60\n")
+    a, b = route.status(c, [], MON)["weeks"]
+    assert (a["short"], a["goal"]) == ("起步", "会跑")
+    assert (b["short"], b["goal"]) == ("", "")  # 没写就是空；第一步后面的不认
+
+
+def test_optional_weeks_stay_out_of_core_progress(world):
+    c, _, _, write = world
+    write("## 第1周 ｜ 甲 ｜ 2026-11-30\n- code:py01\n- code:py60\n## 第2周 ｜ 选学：乙 ｜ 2026-12-07\n- wf:x1 看（30）\n- ai:p2\n"
+          "## 第3周 ｜ 不是选学 ｜ 2026-12-14\n- iv:x2 说（30）\n")
+    checks(c, {"x1": "2026-12-08"})
+    out = route.status(c, [], MON)
+    assert [w["optional"] for w in out["weeks"]] == [False, True, False]
+    assert (out["core_done"], out["core_total"]) == (1, 3)
+    assert (out["done"], out["total"]) == (2, 5)  # 原来的两个数含义不变
+
+
+def test_core_progress_is_there_even_without_a_route(world):
+    c, _, _, write = world
+    out = route.status(c, [], MON)
+    assert (out["core_done"], out["core_total"]) == (0, 0)
+    write("没有周头\n")
+    assert route.status(c, [], MON)["core_total"] == 0

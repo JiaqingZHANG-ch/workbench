@@ -1,5 +1,5 @@
-"""学习路线（用户 11-28）：8 周，一周一块，写在库里 04-AI学习/学习路线.md。
-周头「## 第N周 ｜ 标题 ｜ YYYY-MM-DD」（竖线中英文都认），下一行可写「目标：…」；别的都是给人看的话。
+"""学习路线（用户 11-28）：一周一块，几周看笔记里写了几个周头，写在库里 04-AI学习/学习路线.md。
+周头「## 第N周 ｜ 标题 ｜ YYYY-MM-DD」（竖线中英文都认），第一步之前可写「目标：…」和「短名：…」（主页站名）；别的都是给人看的话。标题以「选学」开头的周不算进 core_done / core_total。
 每周只认四种步：「- code:<课号>」编码课、「- ai:<课号>」AI 课、「- wf:<id> 说明（分钟）」工作流实战、「- iv:<id> 说明（分钟）」面试题。
 默认分钟：code 60、ai 25、wf/iv 30；课笔记里写了 min 就用它。每天预算：周一到周五 120，周六日 240。
 完成：编码课看 code-course.json，AI 课看训练进度，wf/iv 手动打勾（存在 route-checks.json）。课还没写好的步算「待补」，跳过、不当下一步。
@@ -17,6 +17,7 @@ from workbench.schedule_edit import _write_atomic
 FILE = "学习路线.md"
 WEEK = re.compile(r"^## 第(\d+)周\s*[｜|]\s*(.+?)\s*[｜|]\s*(\d{4}-\d{2}-\d{2})\s*$")
 GOAL = re.compile(r"^目标[：:]\s*(.+)$")
+SHORT = re.compile(r"^短名[：:]\s*(.+)$")
 STEP = re.compile(r"^- (code|ai|wf|iv):([A-Za-z0-9-]+)\s*(.*)$")  # 课号只认字母数字和横线，后面紧跟中文标点也不会粘上
 MINS = re.compile(r"[（(](\d+)[）)]\s*$")
 YT_LINK = re.compile(r"(?:https?://)?youtu\.be/([A-Za-z0-9_-]{11})")
@@ -94,9 +95,12 @@ def _scan(text: str) -> tuple[list[dict], list[str], list[str]]:
     for ln in text.splitlines():
         ln = ln.strip()
         if (m := WEEK.match(ln)) and _valid(m[3]):  # 周头日期写错（2-30）就不当周头，别让整页 500（12-01 审计）
-            weeks.append({"n": int(m[1]), "title": m[2], "start": m[3], "goal": "", "steps": []})
+            weeks.append({"n": int(m[1]), "title": m[2], "start": m[3], "goal": "", "short": "",
+                          "optional": m[2].startswith("选学"), "steps": []})
         elif weeks and not weeks[-1]["steps"] and not weeks[-1]["goal"] and (m := GOAL.match(ln)):
             weeks[-1]["goal"] = m[1].strip()
+        elif weeks and not weeks[-1]["steps"] and not weeks[-1]["short"] and (m := SHORT.match(ln)):
+            weeks[-1]["short"] = m[1].strip()
         elif m := STEP.match(ln):
             kind, lid, rest = m.groups()
             if not weeks:
@@ -131,7 +135,7 @@ def toggle(cfg, sid: str, day: date) -> bool:
 
 
 def _empty(error: str) -> dict:
-    return {"error": error, "weeks": [], "steps": [], "stray": [], "done": 0, "total": 0, "next": None, "week": None,
+    return {"error": error, "weeks": [], "steps": [], "stray": [], "done": 0, "total": 0, "core_done": 0, "core_total": 0, "next": None, "week": None,
             "stuck": False, "missing": [], "dup": [], "today": [], "budget": 120,
             "code": {"passed": 0, "total": 0, "labs": 0, "levels": []},
             "feedback": {"ahead": 0, "hard": [], "passed": 0, "peeked": 0}}
@@ -205,9 +209,11 @@ def status(cfg, exps: list[dict], today: date | None = None) -> dict:
         if s["ready"] and not s["done"]:
             plan.append(s)
             used += s["min"]
-    # 编码能力（11-30 审查）：和 #/code 路线图同一份——整门编码课的全部课、全部级，不只 8 周路线里排到的那些
+    # 编码能力（11-30 审查）：和 #/code 路线图同一份——整门编码课的全部课、全部级，不只路线里排到的那些
     levels = [{"n": v["n"], "passed": v["n_passed"], "total": len(v["lessons"])} for v in code_course.levels(cfg, exps)]
+    core = [w for w in weeks if not w["optional"]]
     return {"weeks": weeks, "steps": flat, "stray": stray, "done": done, "total": len(flat), "next": nxt,
+            "core_done": sum(w["done"] for w in core), "core_total": sum(w["total"] for w in core),
             "week": nxt["week"] if nxt else None,
             "stuck": nxt is None and done < len(flat),  # 没走完，但剩下的课都还没写
             "missing": [s["id"] for s in flat if not s["ready"]], "dup": dup, "today": plan, "budget": budget,

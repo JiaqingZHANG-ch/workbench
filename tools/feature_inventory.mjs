@@ -241,7 +241,7 @@ async function runHomeChecks(cdp) {
         const errs = [];
         const checks = [
           ['.dp-ai a.dp-t[href="#/learn"]', 'AI 路线标题链接'],
-          ['.dp-ai a.ai-net[href="#/learn"]', 'AI 知识网入口'],
+          ['.dp-ai a.ai-net[href="#/learn"]', 'AI 路线图入口'],
           ['.dp-ai a.ai-next[href]', 'AI 下一步入口'],
         ];
         for (const [sel, lbl] of checks) {
@@ -254,7 +254,7 @@ async function runHomeChecks(cdp) {
         return errs;
       })()`,
     );
-    record("首页入口 12：AI 学习路线面板（标题 / 知识网 / 下一步入口）", ai.length === 0, ai.join("；"));
+    record("首页入口 12：AI 学习路线面板（标题 / 路线图 / 下一步入口）", ai.length === 0, ai.join("；"));
   }
 
   // E. 今天的计划面板入口
@@ -324,7 +324,58 @@ async function runHomeChecks(cdp) {
 
   await clickTileModal("首页入口 18：本周大事（新闻）小格入口（弹窗可开合）", "button.dw.dw-news");
 
-  // 首页雷达小格：显示接口 top 那一条（对不上时显示热度最高的一条），底下每个领域一根条数柱
+  // 12-22 合并版：每张卡用的图形都在，图上的数和接口对得上
+  {
+    const errs = [];
+    try {
+      const [route, review, stats, gym] = await Promise.all(["/api/route", "/api/review", "/api/french/stats", "/api/gym/next"].map(fetchJson));
+      const ui = await evalJs(
+        cdp,
+        `(() => {
+          const $$ = sel => [...document.querySelectorAll(sel)];
+          const inside = (el, box) => { const a = el.getBoundingClientRect(), b = box.getBoundingClientRect(); return a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
+          const stops = $$('.dp-ai .ai-net .st'), books = $$('.dw-course .cr-art rect'), left = $$('.dash .col-l > *'), news = document.querySelector('.dw-news');
+          return {
+            stops: stops.length, stopsIn: stops.filter(x => inside(x, x.closest('.ai-net'))).length, cur: $$('.dp-ai .st.cur').length,
+            legs: $$('.ai-way :is(.done,.todo)').length, curAt: stops.findIndex(x => x.classList.contains('cur')), opt: stops.filter(x => x.matches('.opt')).length,
+            names: stops.map(x => (x.querySelector('.zh') || x.querySelector('b > span') || x).textContent), allPct: document.querySelector('.ai-all b')?.textContent || '',
+            books: books.length, booksOn: books.filter(x => x.classList.contains('on')).length, booksIn: books.filter(x => inside(x, x.closest('.cr-art'))).length,
+            parts: $$('.dw-gym .hg-l').map(x => ({ name: x.querySelector('span')?.textContent || '', n: x.querySelector('b')?.textContent || '' })),
+            gymNext: document.querySelector('.dw-gym .hg-next')?.textContent || '',
+            voice: $$('.dw-fr .fr-v g').map(x => ({ n: Number(x.dataset.n), h: Math.max(...[...x.querySelectorAll('rect')].map(b => b.getBoundingClientRect().height)) })),
+            newsLast: !!news && left.at(-1) === news && left.every(x => x === news || x.getBoundingClientRect().bottom <= news.getBoundingClientRect().top + 1),
+          };
+        })()`,
+      );
+      if (!route.error) {
+        const ws = route.weeks, N = ws.length, names = ws.map(w => w.short || `第 ${w.n} 周`), left = w => route.steps.some(s => s.week === w.n && !(s.kind === "iv" && /-lc$/.test(s.id)) && !s.done);
+        if (ui.stops !== N || ui.stopsIn !== N) errs.push(`路线该有 ${N} 站（一周一站）且都在图里，实际 ${ui.stops} 站、${ui.stopsIn} 站在图里`);
+        if (ui.names.join() !== names.join()) errs.push(`站名和接口的周对不上：${ui.names.join("、")}`);
+        if (ui.legs !== Math.max(0, N - 1)) errs.push(`${N} 站该有 ${N - 1} 段线，实际 ${ui.legs}`);
+        const at = route.next ? ws.findIndex(w => w.n === route.next.week) : -1;
+        if (ui.curAt !== at || ui.cur !== (at < 0 ? 0 : 1)) errs.push(`「下一步」该标在第 ${at + 1} 站，实际第 ${ui.curAt + 1} 站`);
+        const opt = ws.filter(w => w.optional && left(w)).length;
+        if (ui.opt !== opt) errs.push(`该有 ${opt} 个淡的选学站，实际 ${ui.opt}`);
+        const cn = route.core_total ?? route.total, pct = `${cn ? Math.round(100 * (route.core_done ?? route.done) / cn) : 0}%`;
+        if (ui.allPct !== pct) errs.push(`整条路线该写 ${pct}，实际 ${ui.allPct}`);
+      }
+      const total = review.reduce((a, c) => a + c.total, 0), done = review.reduce((a, c) => a + c.done, 0);
+      if (ui.books !== total || ui.booksOn !== done || ui.booksIn !== total) errs.push(`书架该有 ${total} 本、${done} 本上色，实际 ${ui.books} 本、${ui.booksOn} 本上色、${ui.booksIn} 本完整在书架里`);
+      if (ui.parts.length !== 6 || ui.parts.some(x => !x.name || !/^\d+(\.5)?$/.test(x.n))) errs.push(`雷达该有六个部位各带组数，实际 ${JSON.stringify(ui.parts)}`);
+      const train = gym.day && (gym.coach?.mode || "train") === "train", gymName = train ? gym.days?.find(x => x.kind === gym.kind)?.name || gym.title : "";
+      if (!!gym.day !== !!ui.gymNext || !ui.gymNext.includes(gymName)) errs.push(`健身卡的下一次该是「${gym.day ? gymName || gym.coach.mode : "没有"}」，和健身页一样，实际「${ui.gymNext}」`);
+      const days = (stats.daily || []).slice(-7).map(d => d.fautes);
+      if (days.length !== 7) errs.push(`/api/french/stats 只给了 ${days.length} 天，没法验七根声柱`);
+      if (JSON.stringify(ui.voice.map(v => v.n)) !== JSON.stringify(days)) errs.push(`声柱该是 ${days.join("、")}，实际 ${ui.voice.map(v => v.n).join("、")}`);
+      if (ui.voice.some(v => v.h < 1)) errs.push("有声柱画成 0 高");
+      if (!ui.newsLast) errs.push("新闻不在左栏最下面");
+    } catch (e) {
+      errs.push(`读取首页图形异常：${e.message}`);
+    }
+    record("首页样子 20：路线一周一站、书架、六部位雷达、下一次练什么、七根声柱、新闻在左栏最下面", errs.length === 0, errs.join("；"));
+  }
+
+  // 首页雷达小格：显示接口 top 那一条（对不上时显示热度最高的一条），底下每个领域一个胶囊写条数
   {
     const errs = [];
     try {
@@ -344,17 +395,17 @@ async function runHomeChecks(cdp) {
             all: w?.textContent || '', // 翻译后中文原文藏在里面，innerText 读不到
             id: w?.querySelector('[data-top]')?.dataset.top || '',
             title: t('.rd-h-zh'), dom: t('.rd-h-dom'), stat: t('.rd-h-stat'), label: w?.querySelector('.rd-h-stat')?.getAttribute('aria-label') || '',
-            bars: [...(w?.querySelectorAll('.rd-h-bar') || [])].map(b => ({ n: Number(b.dataset.n), short: b.textContent.trim(), h: b.querySelector('i')?.getBoundingClientRect().height || 0 })),
+            bars: [...(w?.querySelectorAll('.rd-h-bar') || [])].map(b => ({ short: (b.querySelector('.rd-h-s')?.textContent || '').trim(), text: (b.querySelector('i')?.textContent || '').trim() })),
             over: w ? w.scrollHeight - w.clientHeight : 0,
             box: r ? Math.round(r.width) + '×' + Math.round(r.height) : '',
           };
         })()`,
       );
-      if (tile.bars.length !== domains.length) errs.push(`条数柱期望 ${domains.length} 根，实际 ${tile.bars.length} 根`);
+      if (tile.bars.length !== domains.length) errs.push(`条数胶囊期望 ${domains.length} 个，实际 ${tile.bars.length} 个`);
       domains.forEach((d, i) => {
         const b = tile.bars[i];
-        if (b && b.n !== d.items.length) errs.push(`第 ${i + 1} 根柱期望 ${d.items.length} 条，实际 ${b.n}`);
-        if (b && b.short !== RADAR_SHORT[d.id]) errs.push(`第 ${i + 1} 根柱期望简称「${RADAR_SHORT[d.id]}」，实际「${b.short}」`);
+        if (b && b.text !== String(d.items.length)) errs.push(`第 ${i + 1} 个胶囊该写 ${d.items.length}，实际「${b.text}」`);
+        if (b && b.short !== RADAR_SHORT[d.id]) errs.push(`第 ${i + 1} 个胶囊期望简称「${RADAR_SHORT[d.id]}」，实际「${b.short}」`);
       });
       if (want) {
         if (tile.id !== want.id) errs.push(`小格显示「${tile.id}」，期望「${want.id}」`);
@@ -398,10 +449,109 @@ async function runHomeChecks(cdp) {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await sleep(200);
     }
-    record("首页入口 19a：AI 前沿雷达小格显示接口 top，带每个领域的条数柱", errs.length === 0, errs.join("；"));
+    record("首页入口 19a：AI 前沿雷达小格显示接口 top，带每个领域的条数", errs.length === 0, errs.join("；"));
   }
 
   await clickTileNav("首页入口 19：AI 前沿雷达小格入口（点击跳 #/radar）", "button.dw.dw-radar", "#/radar");
+  await runHomeFaults(cdp);
+}
+
+// 接口出错时首页说不说真话：在页面里换掉 fetch 的返回（纯中文界面，好对字），null = 503，其余当 200 的内容
+const HOME_CARDS = { 今天的计划: ".dp-day", "AI 路线": ".dp-ai", 健身: ".dw-gym", 法语: ".dw-fr", 课程: ".dw-course", 新闻: ".dw-news", 前沿雷达: ".dw-radar" };
+async function runHomeFaults(cdp) {
+  const RETRY = "，稍后会自动再试";
+  const withFakes = async (fakes, fn) => {
+    const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        if (location.protocol === 'about:') return;
+        localStorage.setItem('wb-lang', 'zh');
+        window.__fakes = ${JSON.stringify(fakes)}; window.__errs = 0; window.__busy = 0; window.__last = 0;
+        const real = window.fetch.bind(window), err = console.error;
+        console.error = (...xs) => { window.__errs++; err(...xs); };
+        window.fetch = (u, o) => { const p = new URL(u, location.href).pathname; return p in __fakes ? Promise.resolve(new Response(JSON.stringify(__fakes[p] ?? {}), { status: __fakes[p] === null ? 503 : 200, headers: { 'content-type': 'application/json' } })) : (__busy++, real(u, o).finally(() => { __busy--; __last = performance.now(); })); };
+      })()`,
+    });
+    try {
+      await navigateAndWait(cdp, "#/", null);
+      await waitFor(cdp, "!!document.querySelector('#app .dash:not(.wait), #app > .note')");
+      await waitFor(cdp, "window.__busy === 0 && performance.now() - window.__last > 300"); // 请求都回来、画完了再看
+      return await fn();
+    } finally {
+      await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      await evalJs(cdp, "localStorage.removeItem('wb-lang')");
+    }
+  };
+  const cards = () => evalJs(cdp, `({ page: (document.querySelector('#app')?.textContent || '').slice(0, 60), errs: window.__errs, text: Object.fromEntries(Object.entries(${JSON.stringify(HOME_CARDS)}).map(([k, s]) => [k, document.querySelector('.dash ' + s)?.textContent ?? null])) })`);
+  const onlyBad = (s, bad, says, when) => {
+    const gone = Object.keys(s.text).filter(k => s.text[k] === null);
+    if (gone.length) return [`${when}：${gone.join("、")} 不见了，整页是「${s.page}」`];
+    const errs = Object.keys(s.text).filter(k => k !== bad && s.text[k].includes("读不到")).map(k => `${when}：${k}也跟着写了读不到`);
+    if (bad && !s.text[bad].includes(says + RETRY)) errs.push(`${when}：${bad}该写「${says + RETRY}」，实际「${s.text[bad].slice(0, 60)}」`);
+    return errs;
+  };
+
+  // 1. 回 200 但内容是 {}：只有那张卡说读不到；进页时、数据变了重画时都一样，好了能画回来
+  {
+    const errs = [];
+    for (const [path, bad, says, kind] of [
+      ["/api/french/stats", "法语", "读不到纠错本"], ["/api/french/today", "法语", "读不到纠错本"], ["/api/review", "课程", "读不到复习清单", "review"], ["/api/route", "AI 路线", "读不到学习路线", "map"],
+      ["/api/today", "今天的计划", "读不到今天的日程"], ["/api/weekly", "新闻", "读不到本周 AI 动态", "weekly"], ["/api/radar/domains", "前沿雷达", "读不到前沿雷达", "radar"], ["/api/log", null],
+    ]) {
+      try {
+        errs.push(...await withFakes({ [path]: {} }, async () => {
+          const first = await cards(), out = onlyBad(first, bad, says, `${path} 回 {}`);
+          if (!out.length && !first.errs) out.push(`${path} 回 {}：控制台里没有报错，被悄悄吞掉了`);
+          if (out.length || !kind) return out;
+          const fire = async fakes => { await evalJs(cdp, `window.__fakes = ${JSON.stringify(fakes)}; dispatchEvent(new CustomEvent('live', { detail: '${kind}' }))`); await sleep(50); await waitFor(cdp, "window.__busy === 0 && performance.now() - window.__last > 300"); return cards(); };
+          const back = await fire({});
+          if (back.text[bad]?.includes("读不到")) out.push(`${path} 好了以后，${bad}没画回来`);
+          return [...out, ...onlyBad(await fire({ [path]: {} }), bad, says, `${path} 重画时回 {}`)];
+        }));
+      } catch (e) {
+        errs.push(`${path}：${e.message}`);
+      }
+    }
+    record("首页出错 21：一个接口回 {}，只有那张卡写读不到，其余卡照常", errs.length === 0, errs.join("；"));
+  }
+
+  // 2. 训练量读不到写「—」，真的是 0 才写 0
+  {
+    const errs = [];
+    try {
+      const zero = Object.fromEntries(Object.keys(await fetchJson("/api/gym/volume")).map(k => [k, 0]));
+      for (const [when, body, want, label] of [["训练量 503", null, "—", "读不到近 4 周训练量"], ["训练量回 {}", {}, "—", "读不到近 4 周训练量"], ["训练量真的是 0", zero, "0", "胸 0 · 背 0"]]) {
+        const ui = await withFakes({ "/api/gym/volume": body }, () => evalJs(cdp, `({ n: [...document.querySelectorAll('.dw-gym .hg-l')].map(x => x.querySelector('span').textContent + x.querySelector('b').textContent), area: document.querySelectorAll('.dw-gym .hg-area,.dw-gym .hg-pt').length, label: document.querySelector('.dw-gym .hg-rad')?.getAttribute('aria-label') || '' })`));
+        const names = ["胸", "背", "肩", "手臂", "腹", "腿"].map(x => x + want);
+        if (ui.n.join() !== names.join()) errs.push(`${when}：该写 ${names.join("、")}，实际 ${ui.n.join("、")}`);
+        if (ui.area) errs.push(`${when}：还画了多边形`);
+        if (!ui.label.startsWith(label)) errs.push(`${when}：读屏文字该是「${label}」，实际「${ui.label}」`);
+      }
+    } catch (e) {
+      errs.push(e.message);
+    }
+    record("首页出错 22：训练量读不到时六个部位写「—」，真的是 0 才写 0", errs.length === 0, errs.join("；"));
+  }
+
+  // 3. 法语卡：不知道就不说；只有真做完了才写做完了
+  {
+    const errs = [];
+    try {
+      const real = await fetchJson("/api/french/stats"), rule = { regle: "x", fr: "Exemple", zh: "例子", en: "Example", total: 3 };
+      const stats = rules => ({ ...real, stats: { ...real.stats, rules } }), day = done => ({ cards: [], minutes: 0, done, spoke: 0 });
+      for (const [when, today, rules, k, meta, spoke] of [
+        ["今天的卡片 503", null, [rule], "— 张卡片要练", "", ""],
+        ["一张卡片都没有", day(0), [], "还没有练习卡片", "", "还没开口说法语"],
+        ["有规则、今天没有到期的", day(0), [rule], "今天没有要练的卡片", "", "还没开口说法语"],
+        ["今天的做完了", day(3), [rule], "今天做完了", "练完了", "还没开口说法语"],
+      ]) {
+        const ui = await withFakes({ "/api/french/today": today, "/api/french/stats": stats(rules) }, () => evalJs(cdp, `(() => { const t = s => document.querySelector('.dw-fr ' + s)?.textContent || ''; return { k: t('.fr-k'), meta: t('.dw-m'), spoke: t('.fr-spoke') }; })()`));
+        for (const [name, got, want] of [["正文", ui.k, k], ["右上角", ui.meta, meta], ["开口那行", ui.spoke, spoke]]) if (got !== want) errs.push(`${when}：${name}该写「${want}」，实际「${got}」`);
+      }
+    } catch (e) {
+      errs.push(e.message);
+    }
+    record("首页出错 23：法语卡只在真做完时写做完了，读不到不说「还没开口」", errs.length === 0, errs.join("；"));
+  }
 }
 
 const RADAR_SHORT = { ai_product: "AI", creator: "自媒体", learning: "学习", pkm: "知识", workbench: "工程", ui_design: "UI", quant: "量化" };

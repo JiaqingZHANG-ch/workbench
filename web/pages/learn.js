@@ -31,6 +31,7 @@ const SUBS = {
 const hrs = m => fmtNum(m / 60);
 const ymd = s => { const [y, m, d] = s.split('-'); return new Date(Number(y), Number(m) - 1, Number(d)); };
 const pctInt = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const core = r => [r.core_done ?? r.done, r.core_total ?? r.total]; // 总进度不算选学周，和主页同一个数；旧服务没有这两个字段
 const kw = (zh, fr, tag = 'span') => {
   const e = el(tag, zh);
   if (fr) e.append(el('i', fr, { className: 'fr', lang: 'fr' }));
@@ -319,7 +320,7 @@ export async function render(root, alive) {
       }
       box.append(ul);
     }
-    wrap.append(shut(), el('h3', '全部课'), el('p', '不在 8 周路线里的课也从这里进', { className: 'ln-dr-goal' }), box);
+    wrap.append(shut(), el('h3', '全部课'), el('p', `不在 ${r.weeks.length} 周路线里的课也从这里进`, { className: 'ln-dr-goal' }), box);
     openModal([wrap], true);
   }
 
@@ -327,7 +328,7 @@ export async function render(root, alive) {
   function routeCard(cur) {
     const box = el('section', null, { className: 'solid ln-route' });
     const weeks = r.weeks || [];
-    const totalPct = pctInt(r.done, r.total);
+    const totalPct = pctInt(...core(r));
     const curPct = cur ? pctInt(cur.done, cur.total) : totalPct;
 
     const sum = el('div', null, { className: 'ln-sum' });
@@ -345,7 +346,7 @@ export async function render(root, alive) {
     const title = kw(`${weeks.length || 8} 周路线`, 'parcours', 'div');
     title.className = 'ln-l';
     const kl = el('div', null, { className: 'ln-kl' });
-    const s1 = el('span'), d1 = el('i'); d1.style.background = 'var(--ln-pd)'; s1.append(d1, `路线 ${r.done}/${r.total} 步`);
+    const s1 = el('span'), d1 = el('i'); d1.style.background = 'var(--ln-pd)'; s1.append(d1, `路线 ${core(r).join('/')} 步`);
     const s2 = el('span'), d2 = el('i'); d2.style.background = 'var(--ln-pl)'; s2.append(d2, `这周 ${curPct}%`);
     kl.append(s1, s2);
     const wipA = el('a', '🎯 主攻课', { href: '#/review', className: 'ln-wip-pill', title: '双线 WIP ≤ 2 聚焦：点这里直达当前主攻课' });
@@ -413,7 +414,7 @@ export async function render(root, alive) {
     const steps = (r.weeks || []).flatMap(w => w.steps.map(s => ({ ...s, week: w.n })));
     const box = el('div', null, { className: 'ks' });
     if (!steps.length) return box;
-    const pct = pctInt(r.done, r.total);
+    const pct = pctInt(...core(r));
     const num = el('b', String(pct));
     const big = el('div', null, { className: 'ks-pct' });
     big.append(num, el('small', '%'));
@@ -427,9 +428,9 @@ export async function render(root, alive) {
       lg.append(li);
     }
     const info = el('div', null, { className: 'ks-info' });
-    info.append(big, el('span', `已点亮 ${r.done} / ${r.total} 步`, { className: 'ks-sub' }), lg);
+    info.append(big, el('span', `必学已点亮 ${core(r).join(' / ')} 步`, { className: 'ks-sub' }), lg);
 
-    const stage = el('div', null, { className: 'ks-stage', role: 'img', ariaLabel: `知识球：路线 ${r.total} 步，已点亮 ${r.done} 步。拖动可以转，点一个点看是哪一课` });
+    const stage = el('div', null, { className: 'ks-stage', role: 'img', ariaLabel: `知识球：全部 ${r.total} 步（必学加选学），已点亮 ${r.done} 步。拖动可以转，点一个点看是哪一课` });
     const tip = el('div', null, { className: 'ks-tip' });
     tip.hidden = true;
     stage.append(tip);
@@ -522,7 +523,7 @@ export async function render(root, alive) {
       return box;
     }
     if (!n) {
-      box.append(el('h2', '8 周路线全部走完了'), el('p', '每一周的课、项目和面试步都完成了。', { className: 'ln-notew' }));
+      box.append(el('h2', `${r.weeks.length} 周路线全部走完了`), el('p', '每一周的课、项目和面试步都完成了。', { className: 'ln-notew' }));
       const acts = el('div', null, { className: 'ln-acts' });
       const catBtn = el('button', '全部课', { type: 'button', className: 'ln-btn ghost' });
       catBtn.onclick = catalog;
@@ -662,7 +663,7 @@ export async function render(root, alive) {
     box.append(hd);
 
     if (!cur) {
-      box.append(el('p', '8 周都走完了', { className: 'ln-goal' }));
+      box.append(el('p', `${r.weeks.length} 周都走完了`, { className: 'ln-goal' }));
       return box;
     }
 

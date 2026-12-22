@@ -362,6 +362,20 @@ test('阅读层用的名次：在自己那一块里算', () => {
   assert.equal(radar.spotIn(null, null), null);
 });
 
+test('主页前沿卡：头条照接口的 top，只有 GitHub 或只有 X 的领域也对；来源标记跟着那一条走', () => {
+  const only = (id, g, x) => ({ ...splitDomain(g, x), id });
+  const domains = [only('ai_product', 3, 2), only('quant', 3, 0), only('ui_design', 0, 2), only('pkm', 0, 0)];
+  const see = (domain, id) => {
+    const { domain: d, item } = radar.findTop({ top: { domain, id }, domains });
+    return [d.id, item.id, radar.metricTag(item).label, radar.metricIcon(item) === radar.metricIcon({ source: 'x' })];
+  };
+  assert.deepEqual(see('ai_product', 'gh:o/1'), ['ai_product', 'gh:o/1', '本周涨星', false]); // 接口里它不在第一个
+  assert.deepEqual(see('ai_product', 'x:1'), ['ai_product', 'x:1', 'X 点赞', true]);
+  assert.deepEqual(see('quant', 'gh:o/1'), ['quant', 'gh:o/1', '本周涨星', false]);
+  assert.deepEqual(see('ui_design', 'x:1'), ['ui_design', 'x:1', 'X 点赞', true]);
+  assert.equal(radar.domainsOk({ domains }), true);
+});
+
 test('「新」签按块判断：X 推荐过就不再出现，整块都没有前一天名次，不满屏挂「新」', () => {
   const d = splitDomain(2, 2);
   d.items.find(it => it.id === 'gh:o/1').rank_prev = 1;

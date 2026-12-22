@@ -733,7 +733,7 @@ a.hc:focus-visible{outline:2px solid var(--c);outline-offset:3px}
 .i18n>.fr,.i18n>.zh,.i18n>.en{background:none!important;padding:0!important;border:0!important;margin:0!important;box-shadow:none!important;border-radius:0!important}
 .i18n>.zh,.i18n>.en{display:none;order:-1;margin-bottom:2px!important;font-size:max(11px,.74em);font-weight:400;color:var(--ink3);letter-spacing:0;text-transform:none}
 [data-tr=zh] .i18n>.zh,[data-tr=en] .i18n>.en{display:block}
-@media (max-width:820px){[data-tr] .side-nav .lb .i18n>.fr{display:none}[data-tr] .side-nav .lb .i18n>.zh,[data-tr] .side-nav .lb .i18n>.en{margin:0!important;font-size:inherit;color:inherit}}
+@media (max-width:820px){[data-tr] .side-nav .i18n>.fr{display:none}[data-tr] .side-nav .i18n>:is(.zh,.en){margin:0!important;font-size:inherit;font-weight:inherit;color:inherit}}
 .tr-wrap{position:relative;margin-left:auto}
 /* 语言按钮浮在顶栏上：玻璃（11-30） */
 .tr-btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 14px;border-radius:999px;border:0;background:var(--glass-bg);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);box-shadow:var(--glass-edge);font:600 13px/1 var(--font);color:var(--ink2);cursor:pointer}
