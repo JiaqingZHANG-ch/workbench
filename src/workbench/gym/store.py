@@ -89,33 +89,52 @@ def log_session(db: sqlite3.Connection, day: date, kind: str, deload: bool, sets
     return sid
 
 
-def save_session(db: sqlite3.Connection, day: date, kind: str, deload: bool, sets: list[SetLog],
-                 finish: bool = False) -> tuple[int, bool]:
-    """网页存的是整节课：同一天同一计划已有就整节换掉，一模一样就不动（超时重存不会记两次）。返回 (节 id, 有没有变)。"""
-    old = db.execute("SELECT id, deload FROM sessions WHERE day=? AND kind=? ORDER BY id DESC",
-                     (day.isoformat(), kind)).fetchone()
-    if old is None:
-        sid = log_session(db, day, kind, deload, sets)
-        if finish:
-            with db:
-                db.execute("UPDATE sessions SET finished = 1 WHERE id = ?", (sid,))
-        return sid, True
-    sid, ids = old[0], {s.exercise_id for s in sets}
-    have = [SetLog(e, n, w, r, bool(p)) for e, n, w, r, p in db.execute(
-        "SELECT exercise_id, set_no, weight, reps, pain FROM sets WHERE session_id=? ORDER BY rowid", (sid,))
-        if e in ids]
-    if have == list(sets) and bool(old[1]) == deload:
-        if finish:  # 组没变、只是这次点了结束
-            return sid, finish_one(db, sid)
-        return sid, False
-    with db:  # 只换网页这次交上来的动作；对话框里另记的动作不删（12-01 审计）
-        db.execute("UPDATE sessions SET deload=? WHERE id=?", (int(deload), sid))
-        if finish:
-            db.execute("UPDATE sessions SET finished = 1 WHERE id = ?", (sid,))
-        db.executemany("DELETE FROM sets WHERE session_id=? AND exercise_id=?", [(sid, e) for e in ids])
+class Stale(Exception):
+    """网页读完以后那天的组又变了（别的设备刚存过）：不能照旧的整项替换，叫它重读。"""
+
+
+def save_session(db: sqlite3.Connection, day: date, kind: str, deload: bool, sets: list[SetLog], finish: bool = False,
+                 cleared: list[str] | None = None, seen: list[SetLog] | None = None) -> tuple[int | None, bool]:
+    """网页存的是整节课：同一天同一计划已有就按动作整项换掉，一模一样就不动（超时重存不会记两次）。返回 (节 id, 有没有变)。
+    cleared：撤到 0 组的动作；一组都不剩时整节删掉，空的一节会被当成练过。seen：网页交之前读到的组，对不上就抛 Stale。"""
+    ids = {s.exercise_id for s in sets} | set(cleared or [])
+    with db:
+        db.execute("BEGIN IMMEDIATE")  # 对的和改的是同一份，中间别的设备插不进来
+        old = db.execute("SELECT id, deload FROM sessions WHERE day=? AND kind=? ORDER BY id DESC",
+                         (day.isoformat(), kind)).fetchone()
+        have = [s for s in _sets(db, old[0]) if s.exercise_id in ids] if old else []
+        if seen is not None and _key(have) != _key(s for s in seen if s.exercise_id in ids):
+            raise Stale
+        if old is None:
+            if not sets:
+                return None, False
+            sid = db.execute("INSERT INTO sessions(day, kind, deload, finished) VALUES(?,?,?,?)",
+                             (day.isoformat(), kind, int(deload), int(finish))).lastrowid
+        else:
+            sid = old[0]
+            done = finish and db.execute("UPDATE sessions SET finished = 1 WHERE id = ? AND finished = 0", (sid,)).rowcount > 0
+            if have == list(sets) and bool(old[1]) == deload:
+                return sid, done  # 组没变、只是这次点了结束，也算变了
+            db.execute("UPDATE sessions SET deload=? WHERE id=?", (int(deload), sid))
+            # 只换网页这次交上来的动作；对话框里另记的动作不删（12-01 审计）
+            db.executemany("DELETE FROM sets WHERE session_id=? AND exercise_id=?", [(sid, e) for e in ids])
         db.executemany("INSERT INTO sets VALUES(?,?,?,?,?,?)",
                        [(sid, s.exercise_id, s.set_no, s.weight, s.reps, int(s.pain)) for s in sets])
+        if not sets and not _sets(db, sid):
+            db.execute("DELETE FROM sessions WHERE id=?", (sid,))
+            # SQLite 会把删掉的最大号再发给下一节：旧反馈别挂过去，教练给「下一次」的改动也别把它当成改之前那节
+            db.execute("DELETE FROM feedback WHERE session_id=?", (sid,))
+            db.execute("UPDATE coach_edits SET after_sid = after_sid - 1 WHERE after_sid = ?", (sid,))
     return sid, True
+
+
+def _key(sets) -> list[tuple]:
+    return sorted((s.exercise_id, s.set_no, s.weight, s.reps, s.pain) for s in sets)
+
+
+def _sets(db: sqlite3.Connection, sid: int) -> list[SetLog]:
+    return [SetLog(e, n, w, r, bool(p)) for e, n, w, r, p in db.execute(
+        "SELECT exercise_id, set_no, weight, reps, pain FROM sets WHERE session_id=? ORDER BY rowid", (sid,))]
 
 
 def finish_one(db: sqlite3.Connection, sid: int) -> bool:
@@ -208,13 +227,13 @@ def feedback_due(db: sqlite3.Connection, today: date) -> dict | None:
 # ---- 教练：改动、记忆、疼。next_session 每次都读；写的那几个不自己提交，由 coach.py 一起提交或一起撤 ----
 def coach_edit(db: sqlite3.Connection, today: date, day: date, kind: str, open_sid: int | None) -> dict | None:
     """这一节用哪份改动：认日期的只管那一天；没写日期的（后面几天）管到那天练完为止，休息和有氧另有到期日。"""
-    for eday, sid, text in db.execute(
-            "SELECT day, after_sid, body FROM coach_edits WHERE kind = ? AND undone = 0 ORDER BY id DESC", (kind,)):
+    for eday, sid, at, text in db.execute(
+            "SELECT day, after_sid, at, body FROM coach_edits WHERE kind = ? AND undone = 0 ORDER BY id DESC", (kind,)):
         edit = json.loads(text)
         if eday:
             if eday == day.isoformat():
                 return _hush(db, edit)
-        elif (open_sid is None or open_sid > sid) and day.isoformat() <= (edit.get("until") or "9") and not _used(db, today, kind, sid):
+        elif (open_sid is None or open_sid > sid) and day.isoformat() <= (edit.get("until") or "9") and not _used(db, today, kind, sid, at):
             return _hush(db, edit)  # open_sid：正在练的这节开得更早，改动是给下一次的
     return None
 
@@ -224,18 +243,20 @@ def _hush(db: sqlite3.Connection, edit: dict) -> dict:
     return {**edit, "why": "", "notes": []} if edit["msg"] < forgotten(db)[0] else edit
 
 
-def _used(db: sqlite3.Connection, today: date, kind: str, sid: int) -> bool:
-    return db.execute(f"SELECT 1 FROM sessions WHERE kind = ? AND id > ? AND {DONE}", (kind, sid, today.isoformat())).fetchone() is not None
+def _used(db: sqlite3.Connection, today: date, kind: str, sid: int, at: str) -> bool:
+    # day >= at：断网补存进来的前几天号更大，但那时还没有这次改动
+    return db.execute(f"SELECT 1 FROM sessions WHERE kind = ? AND id > ? AND day >= ? AND {DONE}",
+                      (kind, sid, at[:10], today.isoformat())).fetchone() is not None
 
 
 def coach_edited(db: sqlite3.Connection, today: date) -> bool:
     """还有没有管用的改动（「回到原计划」要不要露出来）。"""
     t = today.isoformat()
-    for day, kind, sid, text in db.execute("SELECT day, kind, after_sid, body FROM coach_edits WHERE undone = 0").fetchall():
+    for day, kind, sid, at, text in db.execute("SELECT day, kind, after_sid, at, body FROM coach_edits WHERE undone = 0").fetchall():
         if day:
             if day > t or day == t and not db.execute("SELECT 1 FROM sessions WHERE kind = ? AND day = ? AND finished = 1", (kind, t)).fetchone():
                 return True
-        elif t <= (json.loads(text).get("until") or "9") and not _used(db, today, kind, sid):
+        elif t <= (json.loads(text).get("until") or "9") and not _used(db, today, kind, sid, at):
             return True
     return False
 

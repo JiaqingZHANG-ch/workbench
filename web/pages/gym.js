@@ -5,7 +5,7 @@ import { figure } from '../figure.js';
 import { mountWaterVial } from '../water-vial.js';
 import { every, live, onLeave } from '../app.js';
 import { holdEdits } from '../editing.js';
-import { pickedKind, pickDay, started, nameOf, subName, icon, shut, demo } from './train.js';
+import { flush, pickedKind, pickDay, started, nameOf, subName, icon, shut, demo } from './train.js';
 import { mountCoach, resting, tileNote } from './gym-coach.js';
 
 // 目标是一个数（上下限相等，用户 11-30 定）时只写一个数，否则写区间
@@ -1032,5 +1032,8 @@ export async function render(root, alive) {
     else if (!hold.defer(refresh) && !busy) load();
   };
   live(['gym'], refresh);
+  flush(); // 训练页没存上的组在后面补；存上了后端会推一声，这里自己刷新
+  addEventListener('online', flush);
+  onLeave(() => removeEventListener('online', flush));
   await load();
 }

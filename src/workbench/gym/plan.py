@@ -124,6 +124,24 @@ def _logged(rows) -> list[dict]:
     return [{"exercise_id": s.exercise_id, "set_no": s.set_no, "weight": s.weight, "reps": s.reps, **({"pain": True} if s.pain else {})} for s in rows]
 
 
+def is_deload(db, day: date) -> bool:
+    """这一天所在的那周是不是减量周（只看上周练得怎么样）。"""
+    first, monday = store.first_day(db), _monday(day)
+    if not first or first >= monday:  # 第一周没有"上周"，不减量
+        return False
+    sess_last = store.sessions_between(db, monday - timedelta(days=7), monday - timedelta(days=1))
+    n_last = len(sess_last)
+    # D7：空周本身就是减量周，下一周正常练；所以上周 0 次时不调用 deload_next_week（它对 0 返回 True）
+    # 上周刚是减量周也不连着再减（否则 D5 的旧失败记录会让减量周无限续下去）
+    return n_last > 0 and not all(s[2] for s in sess_last) and deload_next_week(_weeks_trained(db, monday), _d5_count(db, load_exercises(), monday), n_last)
+
+
+def day_log(db, day: date) -> dict:
+    """某一天存过的组，按第几天分：训练页存之前先读，好和别的设备记的合到一起。"""
+    return {"on": day.isoformat(), "deload": is_deload(db, day),
+            "saved": {k: _logged(store.session_sets(db, i)) for i, k in store.sessions_on(db, day)}}
+
+
 def next_session(cfg: Config, db, today: date, kind: str | None = None, preview: bool = False,
                  problems: list[str] | None = None) -> dict:
     """kind（d1–d5）：用户在训练页点了「换一天练」，这次练那一天，不照日程轮。
@@ -170,15 +188,7 @@ def next_session(cfg: Config, db, today: date, kind: str | None = None, preview:
     if not future:
         return base
 
-    deload = False
-    if first and first < monday:  # 第一周没有"上周"，不减量
-        last = monday - timedelta(days=7)
-        sess_last = store.sessions_between(db, last, monday - timedelta(days=1))
-        n_last = len(sess_last)
-        # D7：空周本身就是减量周，下一周正常练；所以上周 0 次时不调用 deload_next_week（它对 0 返回 True）
-        # 上周刚是减量周也不连着再减（否则 D5 的旧失败记录会让减量周无限续下去）
-        if n_last > 0 and not all(s[2] for s in sess_last):
-            deload = deload_next_week(_weeks_trained(db, monday), _d5_count(db, ex, monday), n_last)
+    deload = is_deload(db, today)
 
     if open_ and future[0][0] == today:  # 没练完：还是这一天，「换一天练」也不换（页面那边也锁着）
         kind = open_[1]

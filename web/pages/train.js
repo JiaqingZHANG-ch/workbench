@@ -6,10 +6,10 @@ import { ico, ringW } from '../cards.js';
 import { allSets, blank, fill, kgOk, pull, said, swapsById, sync, unsaved } from '../gym-logic.js';
 
 // 开始训练：一次一个超级组，A/B 两张动作卡；每组点一下记下，接着自动休息倒计时；全部做完一次保存
-// 记了一半的存在 localStorage（按日期），切页、刷新、关掉再开都还在；保存成功才清
+// 记了一半的存在 localStorage，切页、刷新、关掉再开都还在；过了零点还没存上的挪到 OLD，存回它自己那天；保存成功才清
 // 11-29 用户：计划太死板 → 每个动作「⋯」调整（换动作 / 跳过 / 加减一组）、顶上「换一天练」「时间不够」，计划只是预先填好，记的是实际做的
 // 11-29 重做照样稿方案 1（.impeccable/mockups/gym-redesign.html）：示范区固定 16:9、要领收起、调整面板从底部弹出
-const KEY = 'workbench-train';
+const KEY = 'workbench-train', OLD = KEY + '-old'; // 今天的一份；前几天没存上的几份
 const REST_AB = 30, REST_ROUND = 90; // docs/gym-rules-research.md B5：组内 ≤30 秒，一轮做完 90–120 秒
 const WARM = 5; // 热身分钟，和后端 plan.WARMUP_MIN 一样
 const EQUIP = { machine: '器械', cable: '龙门架', dumbbell: '哑铃', smith: '史密斯架', bodyweight: '自重' };
@@ -119,20 +119,38 @@ function beep() {
   } catch (e) { /* 没有声音也不影响 */ }
 }
 
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    return s && s.day === today() ? s : null;
-  } catch (e) { return null; }
+const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+const olds = () => read(OLD) || [];
+const is = (a, b) => !!a && a.day === b.day && a.kind === b.kind;
+const load = () => { const s = read(KEY); return s?.day === today() ? s : null; };
+const shelve = (s, xs = olds().filter(o => !is(o, s))) => localStorage.setItem(OLD, JSON.stringify([...xs, s]));
+// 过了零点：KEY 里还是前几天的，没存上的先挪进 OLD 再空出来；挪不进去会抛错，KEY 就不动
+function aside(but) {
+  const k = read(KEY);
+  if (!k || k.day === today()) return;
+  if (k.kind && !(but && is(k, but)) && unsaved(k)) shelve(k);
+  localStorage.removeItem(KEY);
 }
-const keep = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* 存不了就只在这一页里记 */ } };
-const drop = () => { try { localStorage.removeItem(KEY); } catch (e) { /* 没存过 */ } }; // 只在后端说存好了以后调
+const keep = s => {
+  try {
+    if (s.day !== today()) { shelve(s); aside(s); } else { aside(); localStorage.setItem(KEY, JSON.stringify(s)); }
+  } catch (e) { /* 存不了就只在这一页里记 */ }
+};
+// 只在后端说存好了以后调
+function drop(s) {
+  try {
+    if (is(read(KEY), s)) localStorage.removeItem(KEY);
+    const xs = olds().filter(o => !is(o, s));
+    if (xs.length) localStorage.setItem(OLD, JSON.stringify(xs)); else localStorage.removeItem(OLD);
+  } catch (e) { /* 没存过 */ }
+}
 // 交给后端；成了返回 ''，没成返回要给他看的原因；heard：后端有回音就叫一声
 async function put(url, body, heard) {
   try {
     const r = await postJson(url, body);
     heard?.();
     if (r.ok) return '';
+    if (r.status === 409) return 'stale';
     const m = (await r.json().catch(() => ({}))).detail;
     if (typeof m === 'string') return m;
   } catch (e) {
@@ -140,26 +158,54 @@ async function put(url, body, heard) {
   }
   return '没保存成功，请稍后再试';
 }
+async function one(s, opt) {
+  const why = await sync(s, {
+    get: async () => { const r = await fetch('/api/gym/day?day=' + s.day, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(r.status); return r.json(); },
+    put,
+    save: () => { if ([read(KEY), ...olds()].some(o => is(o, s))) keep(s); }, // 等的时候换了一天、已经清掉了：不写回去
+  }, opt);
+  if (!why && s.day !== today() && !unsaved(s)) drop(s);
+  return why;
+}
 // 存组：一次一份排着来，不然两次「先读再交」会互相盖掉
 let line = Promise.resolve();
-const store = (s, opt) => (line = line.catch(() => {}).then(() => sync(s, {
-  get: async () => { const r = await fetch('/api/gym/next', { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(r.status); return r.json(); },
-  put,
-  save: () => { if (load()?.kind === s.kind) keep(s); }, // 等的时候换了一天、已经清掉了：不写回去
-}, opt)));
-// 另一天的组没存上：停在这里，不进下一天，本机那份不动
-function stuck(s, why, again) {
+const queue = fn => (line = line.catch(() => {}).then(fn));
+const store = (s, opt) => queue(() => one(s, opt));
+let live = null; // 训练页开着的那份，由那一页自己存；同一份存两次会变成两倍的组
+// 几个标签页也只能有一个在补存；手机走 http 时没有 locks，那里只开一页
+const alone = (name, opt, fn) => (navigator.locks ? navigator.locks.request(name, opt, fn) : fn());
+// 前几天没存上的，一份一份存回它自己那天；返回第一份没存上的 { s, why }，都存上了返回 null
+const late = () => queue(() => alone(OLD, {}, async () => {
+  try { aside(); } catch (e) { /* 挪不动就留在 KEY 里 */ }
+  let bad = null;
+  for (const s of olds()) {
+    const why = is(live, s) ? '' : await one(s);
+    if (why) bad ||= { s, why };
+  }
+  return bad;
+}));
+// 健身页打开、连上网时在后面补：前几天的，加上今天离开训练页时还没存上的（别的标签页正开着训练页就让它自己存）
+export async function flush() {
+  try {
+    await late();
+    await queue(() => alone(KEY, { signal: AbortSignal.timeout(1000) }, async () => { const s = load(); if (!live && s?.kind && unsaved(s)) await one(s); }));
+  } catch (e) { /* 本机那份还在，下次再补 */ }
+}
+const dayOf = s => { const [, m, d] = s.day.split('-').map(Number); return s.day === today() ? [] : [el('span', `${m} 月 ${d} 日`), ' · ']; };
+const skipBtn = skip => { const b = el('button', '先练今天的', { type: 'button', className: 'btn' }); b.onclick = skip; return b; };
+// 另一天的组没存上：停在这里，不进下一天，本机那份不动。skip：前几天的可以先放着
+function stuck(s, why, again, skip) {
   const box = el('section', null, { className: 'gy-off-train' }), c = el('div', null, { className: 'solid gy-done' }), t = el('div'), b = el('button', '再试一次', { type: 'button', className: 'go-set' });
   const p = el('p');
-  p.append(el('span', `第 ${s.kind[1]} 天`), ' · ', el('span', `已记 ${allSets(s.sets).length} 组`));
+  p.append(...dayOf(s), el('span', `第 ${s.kind[1]} 天`), ' · ', el('span', `已记 ${allSets(s.sets).length} 组`));
   t.append(el('h2', '没保存成功'), p);
   b.onclick = () => { b.disabled = true; again(); };
-  c.append(t, b, ...(why.startsWith('没保存成功') ? [] : [el('p', why, { className: 'note gy-err', role: 'status' })])); // 后端说了原因才多写一行
+  c.append(t, b, ...(skip ? [skipBtn(skip)] : []), ...(why.startsWith('没保存成功') ? [] : [el('p', why, { className: 'note gy-err', role: 'status' })])); // 后端说了原因才多写一行
   box.append(c);
   return box;
 }
 // 本机有没填重量的组，后端整份不收：一组一组补上或删掉，都弄好了再往下走（done）
-function fixKg(s, moves, other, done) {
+function fixKg(s, moves, other, done, skip) {
   const box = el('section', null, { className: 'gy-off-train' });
   const paint = () => {
     const at = blank(s, moves);
@@ -168,7 +214,7 @@ function fixKg(s, moves, other, done) {
     const c = el('form', null, { className: 'solid gy-done', noValidate: true }), t = el('div'), p = el('p'), row = el('label', null, { className: 'gy-set' }), acts = el('div', null, { className: 'sum-row' });
     const inp = el('input', null, { type: 'number', inputMode: 'decimal', min: '0', step: 'any', className: 'field', value: v.slice(0, at.i).findLast(o => kgOk(x, o.weight))?.weight ?? '' });
     const err = el('p', '', { className: 'note gy-err', role: 'alert' }), del = el('button', '删掉这一组', { type: 'button', className: 'btn' });
-    p.append(...(other ? [el('span', `第 ${s.kind[1]} 天`), ' · '] : []), el('span', nameOf(x)), ' · ', el('span', `第 ${at.i + 1} 组`), ' · ', el('span', `${v[at.i].reps} 次`));
+    p.append(...dayOf(s), ...(other ? [el('span', `第 ${s.kind[1]} 天`), ' · '] : []), el('span', nameOf(x)), ' · ', el('span', `第 ${at.i + 1} 组`), ' · ', el('span', `${v[at.i].reps} 次`));
     t.append(el('h2', '有一组没填重量'), p);
     row.append(el('span', '重量'), inp, el('span', x.equipment === 'dumbbell' ? '公斤/只' : '公斤'));
     const next = kg => { fill(s, at, kg); keep(s); paint(); box.querySelector('input')?.focus(); };
@@ -181,7 +227,7 @@ function fixKg(s, moves, other, done) {
     };
     del.onclick = () => next(null);
     acts.append(el('button', '补上重量', { type: 'submit', className: 'go-set' }), del);
-    c.append(t, row, err, acts);
+    c.append(t, row, err, acts, ...(skip ? [skipBtn(skip)] : []));
     box.replaceChildren(c);
   };
   paint();
@@ -205,14 +251,30 @@ function endRow(day, s, again) {
 export const pickedKind = () => load()?.pick || null;
 // 没排也想练：选一天，就今天练（健身页、训练页同一个做法）
 // 训练页今天已经记了组：健身页别让人换一天（pickDay 会清掉记了一半的组）
-export const started = () => Object.values(load()?.sets || {}).some(v => v.length);
+export const started = () => { const s = load(); return !!s?.kind && (allSets(s.sets).length > 0 || unsaved(s)); };
 export const pickDay = kind => keep({ day: today(), kind: null, pick: kind, pair: 0, turn: 'a', sets: {} });
 
-export async function render(root, alive) {
+let turn = 0;
+export async function render(root, here, q, skip = false) { // skip：前几天没存上的先放着，练今天的
+  const me = ++turn, alive = () => here() && me === turn; // 重画以后，上一次留下的定时器、监听都不算数
+  live = null;
+  const off = new Promise(onLeave);
+  if (navigator.locks) navigator.locks.request(KEY, { mode: 'shared' }, () => off);
+  const again = (skip_ = skip) => { if (alive()) { root.replaceChildren(); render(root, here, q, skip_); } };
+  const onNet = fn => { addEventListener('online', fn); onLeave(() => removeEventListener('online', fn)); };
   await line.catch(() => {}); // 上次离开时还在存的那份先存完
   if (!alive()) return;
+  const bad = skip ? null : await late().catch(() => null);
+  if (!alive()) return;
+  if (bad) { // 前几天的没存上：先说清楚，他可以再试、也可以先练今天的
+    const moves = allSets(bad.s.sets).some(o => !(o.weight > 0)) ? await getJson('/api/gym/exercises').catch(() => ({})) : {};
+    if (!alive()) return;
+    const go = () => again(true), fix = blank(bad.s, moves);
+    root.replaceChildren(fix ? fixKg(bad.s, moves, true, again, go) : stuck(bad.s, bad.why, again, go));
+    if (!fix) onNet(() => again());
+    return;
+  }
   const saved = load();
-  const again = () => { if (alive()) { root.replaceChildren(); render(root, alive); } };
   let d;
   try { d = await getJson('/api/gym/next' + (saved?.pick ? '?kind=' + saved.pick : '')); } catch (e) { if (alive()) { root.replaceChildren(failNote('今天的训练')); retryLater(); } return; }
   if (!alive()) return;
@@ -223,9 +285,9 @@ export async function render(root, alive) {
   }
   // 本机还有另一天没存过的组（别的设备结束了、换了一天）：先存回它自己那天，存上了才清
   if (saved?.kind && saved.kind !== d.kind && unsaved(saved)) {
-    const why = await store(saved, { deload: d.deload });
+    const why = await store(saved);
     if (!alive()) return;
-    if (why) { root.replaceChildren(stuck(saved, why, again)); return; }
+    if (why) { root.replaceChildren(stuck(saved, why, () => again())); return; }
     keep({ day: today(), kind: null, pick: saved.pick || null, pair: 0, turn: 'a', sets: {} });
     return again();
   }
@@ -271,18 +333,21 @@ export async function render(root, alive) {
       c.append(heal, no);
     }
     // 练到一半改成了休息：已经记的组照样能结束
-    const mine = saved?.kind === d.kind && allSets(saved.sets).length > 0;
-    if (mine) pull(saved, d);
+    const mine = saved?.kind === d.kind && (allSets(saved.sets).length > 0 || unsaved(saved));
+    if (mine) {
+      pull(live = saved, d);
+      if (unsaved(saved)) store(saved); // 断网时撤的、没存上的：不用等他点结束
+    }
     const count = () => (mine ? allSets(saved.sets).length : d.open?.n || 0), n = count();
     if (n) {
       const end = el('button', '结束训练', { type: 'button', className: 'go-set' }), err = el('p', '', { className: 'note gy-err', role: 'status' });
       end.onclick = async () => {
         end.disabled = c.inert = true;
         end.textContent = '正在保存…';
-        err.textContent = await (mine ? store(saved, { deload: d.deload, end: true }) : put('/api/gym/finish', { day: d.day }));
+        err.textContent = await (mine ? store(saved, { end: true }) : put('/api/gym/finish', { day: d.day }));
         c.inert = false;
         if (err.textContent) { end.disabled = false; end.textContent = '结束训练'; return; }
-        drop();
+        if (saved) drop(saved);
         const row = endRow(mine ? saved.day : d.day, saved, again);
         t.replaceChildren(el('h2', '练完了'), el('p', `已记 ${count()} 组`));
         end.replaceWith(row);
@@ -299,7 +364,9 @@ export async function render(root, alive) {
   if (!s || s.kind !== d.kind) s = { day: today(), kind: d.kind, pick: saved?.pick || null, pair: 0, turn: 'a', sets: {} };
   s.pair = Math.max(0, Math.min(s.pair, d.pairs.length - 1));
   // 12-01：今天已经存进工作台的组（换了设备、清了缓存、在对话框里记的）带出来，接着往后记；本机没存过的也留着
-  if (allSets(s.sets).length) pull(s, d);
+  live = s;
+  onLeave(() => { if (live === s) live = null; });
+  if (allSets(s.sets).length || unsaved(s)) pull(s, d); // 撤到 0 组还没存上的也算：不然撤掉的又带出来
   else { s.sent = '[]'; delete s.tried; pull(s, { ...d, saved: null }); }
   for (const x of exs) s.sets[x.id] ||= [];
   // 器械被占时现场换的动作（用户 11-26）：s.swap 记「原动作 id → 换成的 id」，刷新后照样是换过的
@@ -417,6 +484,7 @@ export async function render(root, alive) {
     if (!Number.isInteger(r) || r < 0 || r > 100) { err = { id: x.id, t: '次数要在 0–100 之间' }; return draw(); }
     err = null;
     msg.textContent = '';
+    last = Date.now();
     s.sets[x.id].push({ set_no: logged(x) + 1, weight: w, reps: r, pain: false });
     const o = k === 'a' ? 'b' : 'a', other = p[o], i = d.pairs.indexOf(p);
     if (s.turn !== k) s.straight[i] = !s.straight[i]; // 没照提示做：交替时接着做同一个 → 分开做；分开做时点另一张 → 回到交替
@@ -438,9 +506,32 @@ export async function render(root, alive) {
     }
     keep(s);
     draw();
-    // 只是顺手存一份，没成不吭声；结束训练时会整份再存。别的设备多记了组就画出来
-    store_(false).then(() => { if (alive() && !over && allSets(s.sets).length !== drawn) settle(); });
+    push(false); // 只是顺手存一份，没成不吭声，过一会儿自己再存
   }
+  // say：没存上要说（撤销）；说过的，后来存上了就收掉。别的设备多记了组就画出来
+  let told = false;
+  function push(say) {
+    return store_(false).then(why => {
+      if (!alive() || over) return;
+      if (why ? say : told) { msg.textContent = why && '没保存成功，请稍后再试'; told = !!why; }
+      if (allSets(s.sets).length !== drawn) settle();
+    });
+  }
+  // 没存上的自己再试；页面开过了夜，隔两小时没动就从头来（昨天的存回昨天，今天的重新排）
+  let last = Date.now(), busy = false, more = false;
+  async function retry() {
+    if (!alive() || over || busy || board.inert) return;
+    if (s.day !== today() && Date.now() - last > 72e5) return again();
+    busy = true;
+    do {
+      more = false;
+      if (unsaved(s)) await push(false);
+      if (olds().length) await late().catch(() => {});
+    } while (more && alive() && !over);
+    busy = false;
+  }
+  every(retry, 20000);
+  onNet(() => { more = true; retry(); }); // 正忙着就记下，忙完马上再来一次
 
   function stepper(x, f, unit, step) {
     const v = draft[x.id], box = el('div', null, { className: 'stp' });
@@ -515,10 +606,12 @@ export async function render(root, alive) {
         draft[x.id] = { w: v.weight, r: v.reps };
         s.pair = d.pairs.indexOf(p);
         s.turn = k;
+        last = Date.now();
         keep(s);
         draw();
+        push(true); // 工作台和 Obsidian 里也撤掉
       };
-      got.append(undo);
+      if (!s.sets[x.id].at(-1).pain) got.append(undo); // 标了疼的组撤掉，停练也跟着没了：不在这里撤
       body.append(got);
     }
     // 要领、备注、练到哪：组间不用每次看，收进「要领」
@@ -663,7 +756,7 @@ export async function render(root, alive) {
 
   // 存进工作台：end = 这次练完了（轮换往下走、训练环打勾）；不带 end 只是存组，今天这次还开着（用户 12-01）
   function store_(end) {
-    return store(s, { deload: d.deload, end, skipped: () => (end ? shown().filter(x => isOff(x) && !logged(x)).map(x => x.id) : []) });
+    return store(s, { end, skipped: () => (end ? shown().filter(x => isOff(x) && !logged(x)).map(x => x.id) : []) });
   }
 
   async function save() {
@@ -683,7 +776,7 @@ export async function render(root, alive) {
       return;
     }
     over = true;
-    drop();
+    drop(s);
     summary();
   }
 
@@ -784,4 +877,5 @@ export async function render(root, alive) {
   }
   if (pairOver(d.pairs[s.pair])) { const j = nextOpen(s.pair); if (j >= 0) { s.pair = j; s.turn = firstTurn(d.pairs[j]); } } // 带出来的组已做完这一项
   draw();
+  retry(); // 上次没存上的（断网时记的、撤的）
 }

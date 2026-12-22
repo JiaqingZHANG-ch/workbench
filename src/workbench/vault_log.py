@@ -32,7 +32,7 @@ def _day_name(kind: str) -> str:
 
 
 def _replace_section(p: Path, title: str, block: str) -> bool:
-    """把这一天这一计划已有的节（标题行 + 紧跟着的「- 」行）换成 block，只留一节；用户在节后手写的行不动。
+    """把这一天这一计划已有的节（标题行 + 紧跟着的「- 」行）换成 block，只留一节；block 空 = 删掉这一节。用户在节后手写的行不动。
     没有这一节返回 False（由调用方追加）。读完到写之前文件被改过就抛 OSError，不盖掉用户的改动。"""
     if not p.exists():
         return False
@@ -46,9 +46,9 @@ def _replace_section(p: Path, title: str, block: str) -> bool:
         j = k + 1
         while j < len(lines) and lines[j].startswith("- "):
             j += 1
-        drop.update(range(k, j))
+        drop.update(range(k if block or not k or lines[k - 1].strip() else k - 1, j))  # 删掉时连前面空行一起，不越积越多
     first = heads[0]
-    out = [ln for k, ln in enumerate(lines[:first]) if k not in drop] + block.strip("\n").split("\n") + \
+    out = [ln for k, ln in enumerate(lines[:first]) if k not in drop] + (block.strip("\n").split("\n") if block else []) + \
           [ln for k, ln in enumerate(lines[first:], first) if k not in drop]
     if p.read_text(encoding="utf-8") != text:
         raise OSError("健身记录笔记刚被改过，这次没抄进去")
@@ -76,6 +76,9 @@ def gym(cfg, day: date, kind: str, sets: list[tuple[str, float, int, bool]], del
             lines.setdefault(eid, []).append(f"{w:g}kg×{reps}{'（疼）' if pain else ''}")
         body = "\n".join([f"- {ex[e].zh if e in ex else e}：{', '.join(s)}" for e, s in lines.items()] + [f"- {n}" for n in notes or []])
         title = f"## {day.isoformat()} · {_day_name(kind)}"
+        if whole and not sets:  # 整节撤空了
+            _replace_section(p, title, "")
+            return None
         block = f"\n{title}{'（减量）' if deload else ''}\n{body}\n"
         if not (whole and _replace_section(p, title, block)):
             _append(p, head, block)
