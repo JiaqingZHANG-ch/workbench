@@ -83,39 +83,14 @@ try {
   await installReadOnlyFetchGuard(cdp, {
     expectedOrigin,
     allowedFontOrigins: allowedOrigins,
-    onBlocked: m => {
-      if (m.includes("8790")) {
+    onBlocked: (m, banned) => {
+      if (banned) {
         hit8790 ||= m;
       } else if (!blockedNotes.has(m)) {
         blockedNotes.add(m);
         console.error(m);
       }
     },
-  });
-  // WebSocket 不走 Fetch.requestPaused：注入构造器拦截 + 监听兜底，阻止直连 8790
-  await cdp.send("Runtime.addBinding", { name: "__wbWsBlocked" });
-  cdp.on("Runtime.bindingCalled", p => {
-    if (p.name === "__wbWsBlocked") hit8790 ||= p.payload;
-  });
-  cdp.on("Network.webSocketCreated", ({ url: wsUrl }) => {
-    try { if (new URL(wsUrl).port === "8790") hit8790 ||= `拦截 WebSocket ${wsUrl}`; } catch {}
-  });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `(() => {
-      const W = globalThis.WebSocket, B = globalThis.__wbWsBlocked;
-      if (!W) return;
-      globalThis.WebSocket = function WebSocket(u, ...rest) {
-        let p;
-        try { p = new URL(String(u), location.href); } catch {}
-        if (p && p.port === "8790") {
-          B?.("拦截 WebSocket " + p.origin);
-          throw new DOMException("禁止连接 8790", "SecurityError");
-        }
-        return new W(u, ...rest);
-      };
-      globalThis.WebSocket.prototype = W.prototype;
-      Object.setPrototypeOf(globalThis.WebSocket, W);
-    })();`,
   });
   await cdp.send("Emulation.setEmulatedMedia", { features: [] }); // 助手默认关动效；截图按平常的样子拍
   // 无界面 Edge 开了手机模拟会把页面当 hidden，过渡动画停住
@@ -146,8 +121,7 @@ try {
     shots.push({ file: path.join(out, `${name}-${w}.png`), data: Buffer.from(s.data, "base64") });
   }
 } finally {
-  let t;
-  await Promise.race([close().finally(() => clearTimeout(t)), new Promise(r => { t = setTimeout(r, 2000); })]);
+  await close();
 }
 
 if (hit8790) refuse8790(hit8790);
