@@ -6,7 +6,7 @@
   不跑   浏览器测试（pytest 标了 browser 的、node 里用到 findBrowser 的）、端到端测试、一屏检查、功能清单检查
 跳过的、认不出对应测试的，都打印出来。
 
-退出码：0 跑了的全过；1 至少一步没过（含超时）。
+退出码：0 跑了的全过；1 至少一步没过（含超时）；64 参数不对，没查；75 排队等到上限也没轮到，没查，不算过也不算没过（见 tools/check_slot.py）。
 """
 import ast
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,11 +18,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
+import check_slot  # noqa: E402
 
 SLOW = ("tests/test_autostart.py", "tests/test_testmode.py")  # 各要一分钟上下
 END_TO_END = "tests/test_evals.py::test_run_reference_end_to_end_in_subprocesses"
 WORKERS = 5  # 16 核的电脑只占一小部分，别的会话还在用
-TIME_LIMIT = 240  # 整体时限。收工钩子最多等 270 秒：自己先停下说清楚，也不留下没人管的子进程
+TIME_LIMIT = 240  # 整体时限，不含排队。收工钩子最多等 270 秒：自己先停下说清楚，也不留下没人管的子进程
 
 PY_SYNTAX = "import sys; [compile(open(f, 'rb').read(), f, 'exec') for f in sys.argv[1:]]"
 # 不能直接 node --check 文件：.js 里写了 import/export 时，语法错它也返回 0
@@ -152,7 +153,7 @@ def run(root: str = check.ROOT, runner=check._run_cmd) -> int:
         for job in as_completed(jobs):
             rc, tail = job.result()
             results.append(check.CheckResult(jobs[job], "pass" if rc == 0 else "fail", detail=tail))
-            say(check.format_result(results[-1]))
+            say(check.format_result(results[-1]))  # 收工钩子认格式：从第一条结果起只能有 ✓、✗ 和报错、结论：、跳过：
     code, summary = check.evaluate(results)
     say(summary)
     say(f"跳过：{'、'.join(skipped)}。合并前仍要跑完整的 tools/check.py")
@@ -161,4 +162,8 @@ def run(root: str = check.ROOT, runner=check._run_cmd) -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")  # 本机默认 GBK，打印 ✓ 会崩
+    parser = check_slot.Parser()
+    # 收工钩子读这个文件里有没有带引号的 --wait 来认会不会排队，别挪进 check_slot.py
+    parser.add_argument("--wait", type=check_slot.seconds, default=check_slot.WAIT["quick"], metavar="秒", help="最多排队多久，默认 %(default)s；0 是不等")
+    check_slot.enter("quick", check.ROOT, parser.parse_args().wait)
     sys.exit(run())
