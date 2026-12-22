@@ -332,7 +332,7 @@ body[data-m=today] .top{display:none}
  :where(.dash) .col{display:contents}
  :where(.dash) .dp-day{grid-area:day}:where(.dash) .dp-ai{grid-area:ai}:where(.dash) .gy{grid-area:gym}:where(.dash) .dw-course{grid-area:course}:where(.dash) .dw-fr{grid-area:fr}:where(.dash) .dw-news{grid-area:news}:where(.dash) .dw-radar{grid-area:radar}
  :where(.dash) .hd{grid-template-columns:minmax(0,1fr) auto;gap:8px;min-height:38px}
- :where(.dash) .hd-l{display:grid;gap:2px}:where(.dash) .hd-date{font-size:14.5px}:where(.dash) .hd-clock{font-size:15px}:where(.dash) .hd-clock small,:where(.dash) .hd-now{display:none}
+ :where(.dash) .hd-l{display:grid;gap:2px}:where(.dash) .hd-date{font-size:14.5px;white-space:nowrap}:where(.dash) .hd-clock{font-size:15px}:where(.dash) .hd-clock small,:where(.dash) .hd-now{display:none}
  :where(.dash) .jd-wrap{width:128px;justify-self:end}
  :where(.dash) .dp,:where(.dash) .dw{padding:6px 10px 7px;gap:4px;border-radius:17px;line-height:1.32}:where(.dash) .dw-b{gap:4px}:where(.dash) .dw-h{gap:4px 6px}:where(.dash) .dw-t{padding-left:13px} /* 「Parcours IA 100%」在 375 上也排一行 */
  :where(.dash) .col-m .dp-day,:where(.dash) .dp-day .dw-b{min-height:auto}

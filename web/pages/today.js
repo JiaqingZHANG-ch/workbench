@@ -5,6 +5,7 @@ import { doneKey, detail } from '../calendar.js';
 import { every, live, onLeave, retryLater } from '../app.js';
 import { ymd, load, post, loadLog, kit } from '../plan.js';
 import { ico } from '../cards.js';
+import { tr, addContent } from '../i18n.js';
 import { ROUTE, SHELF, VOICE, DIAL, DIAL_M, route, spread, shelf, voice, dayPos, arcAt, arcD } from '../home-art.js';
 import { createJellyDay, fmtTime } from '../jelly-day.js';
 import { coverHtml, domainShort, domainsOk, findTop, itemCopy, metricIcon, metricTag, withoutImage } from '../radar.js';
@@ -123,7 +124,11 @@ export async function render(root, alive) {
     if (dateKey === ymd(d)) return;
     if (dateKey) refresh();
     dateKey = ymd(d);
-    dDate.textContent = `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`;
+    // 手机上只有一行的地方，不写年份；译文也从带年份的那句去掉末尾的年份
+    const short = `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`, long = `${d.getFullYear()} 年 ${short}`;
+    addContent({ [short]: ['fr', 'en'].map(l => tr(long, l).replace(/ \d+$/, '')) });
+    dDate.replaceChildren();
+    names(dDate, [long, short]);
   };
 
   // ===== 中间：今天的计划。日弧 + 现在 + 下一件 + 清单；手机上弧压扁，只留过期那行和两件事 =====
