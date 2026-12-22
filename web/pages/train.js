@@ -287,11 +287,11 @@ export const pickedKind = () => load()?.pick || null;
 export const started = () => { const s = load(); return !!s?.kind && (allSets(s.sets).length > 0 || unsaved(s)); };
 export const pickDay = kind => keep({ day: today(), kind: null, pick: kind, pair: 0, turn: 'a', sets: {} });
 
-let missed = null; // 隔天按的「完成这一组」：重排以后没记上的那一组 { x, w, r }
+let missed = null; // 隔天按的「完成这一组」：重排以后没记上的那一组 { x, w, r, day }。画出训练页才清，中间的几屏都写着；又过了一天就不提了
 const tell = () => {
   const p = el('p', null, { className: 'note gy-err', role: 'status' });
+  if (missed?.day !== today()) missed = null;
   if (missed) p.append(el('span', '已换成今天的计划。刚才这一组还没记上：'), el('span', nameOf(missed.x)), ` ${num(missed.w)}×${missed.r}`);
-  missed = null;
   return p;
 };
 
@@ -319,13 +319,13 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     const moves = allSets(bad.s.sets).some(o => !(o.weight > 0)) ? await getJson('/api/gym/exercises').catch(() => ({})) : {};
     if (!alive()) return;
     const go = () => again(true), fix = blank(bad.s, moves);
-    root.replaceChildren(fix ? fixKg(bad.s, moves, true, again, go) : stuck(bad.s, bad.why, again, go));
+    root.replaceChildren(fix ? fixKg(bad.s, moves, true, again, go) : stuck(bad.s, bad.why, again, go), tell());
     if (!fix) onNet(() => again());
     return;
   }
   const saved = load();
   let d;
-  try { d = await getJson('/api/gym/next' + (saved?.pick ? '?kind=' + saved.pick : '')); } catch (e) { if (alive()) { root.replaceChildren(failNote('今天的训练')); retryLater(); } return; }
+  try { d = await getJson('/api/gym/next' + (saved?.pick ? '?kind=' + saved.pick : '')); } catch (e) { if (alive()) { root.replaceChildren(failNote('今天的训练'), tell()); retryLater(); } return; }
   if (!alive()) return;
   if (allSets(saved?.sets).some(o => !(o.weight > 0))) { // 有 0 才去问是不是自重动作；问不到就照旧往下走
     const moves = await getJson('/api/gym/exercises').catch(() => ({}));
@@ -469,6 +469,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
 
   const board = el('section', null, { className: 'solid board train fit reveal' });
   const msg = tell();
+  missed = null;
   root.append(board, msg);
   // 休息不再挡全屏，收成页面顶上一条：休息时还能看卡、调下一组的数字（12-01 审核）
   const rest = el('div', null, { className: 'rest', role: 'status', ariaLabel: '组间休息' });
@@ -534,7 +535,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     if (!Number.isInteger(r) || r < 0 || r > 100) { err = { id: x.id, t: '次数要在 0–100 之间' }; return draw(); }
     err = null;
     if (s.day !== today()) {
-      if (Date.now() - last > IDLE) { missed = { x, w, r }; return again(); } // 开着过了夜：重排成今天的，数字带过去
+      if (Date.now() - last > IDLE) { missed = { x, w, r, day: today() }; return again(); } // 开着过了夜：重排成今天的，数字带过去
       if (!allSets(s.sets).length) { // 零点前打开、还没记过组：这一节从今天算起
         if (unsaved(s)) keep(s); // 昨天记了又撤、还没撤成的：那份留着，自己去撤
         live = s = { ...s, day: today(), sets: Object.fromEntries(Object.keys(s.sets).map(id => [id, []])), sent: '[]', tried: undefined };
