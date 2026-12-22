@@ -173,10 +173,28 @@ let line = Promise.resolve();
 const queue = fn => (line = line.catch(() => {}).then(fn));
 const store = (s, opt) => queue(() => one(s, opt));
 let live = null; // 训练页开着的那份，由那一页自己存；同一份存两次会变成两倍的组
-// 几个标签页也只能有一个在补存；手机走 http 时没有 locks，那里只开一页
-const alone = (name, opt, fn) => (navigator.locks ? navigator.locks.request(name, opt, fn) : fn());
+// 训练页只在一个标签页里开：两边都开，同一组会各交一次变成两份。拿着 KEY 这把锁的那页管本机没存上的几份，别的页不碰。
+// 锁归整个标签页，重画、离开再进来都还是自己的；关掉、崩掉浏览器会放开。手机走 http 时没有 locks，那里只开一页
+let mine = null, free = null, gone = null; // 拿到没有（promise）、放开它、上一次要的锁了结了没有
+const grab = opt => new Promise((ok, no) => {
+  gone = navigator.locks.request(KEY, opt, k => { ok(!!k); return k && new Promise(r => { free = r; }); }).catch(no);
+});
+const claim = () => (mine ||= navigator.locks ? Promise.resolve(gone).then(() => grab({ ifAvailable: true })).catch(() => true) : Promise.resolve(true));
+// 离开训练页：还在存的存完、还在要的锁到手，再放；这时又进来了（turn 变了）就不放
+async function release(me) {
+  await line.catch(() => {});
+  await mine;
+  if (me === turn && free) { free(); mine = free = null; }
+}
+async function elsewhere() {
+  if (!navigator.locks || mine) return false;
+  await gone; // 自己刚放的那把
+  return (await navigator.locks.query()).held.some(k => k.name === KEY);
+}
+// 几个标签页也只能有一个在补存
+const alone = fn => (navigator.locks ? navigator.locks.request(OLD, fn) : fn());
 // 前几天没存上的，一份一份存回它自己那天；返回第一份没存上的 { s, why }，都存上了返回 null
-const late = () => queue(() => alone(OLD, {}, async () => {
+async function olders() {
   try { aside(); } catch (e) { /* 挪不动就留在 KEY 里 */ }
   let bad = null;
   for (const s of olds()) {
@@ -184,12 +202,17 @@ const late = () => queue(() => alone(OLD, {}, async () => {
     if (why) bad ||= { s, why };
   }
   return bad;
-}));
+}
+const late = () => queue(() => alone(olders));
 // 健身页打开、连上网时在后面补：前几天的，加上今天离开训练页时还没存上的（别的标签页正开着训练页就让它自己存）
 export async function flush() {
   try {
-    await late();
-    await queue(() => alone(KEY, { signal: AbortSignal.timeout(1000) }, async () => { const s = load(); if (!live && s?.kind && unsaved(s)) await one(s); }));
+    await queue(() => alone(async () => {
+      if (await elsewhere()) return;
+      await olders();
+      const s = load();
+      if (!live && s?.kind && unsaved(s)) await one(s);
+    }));
   } catch (e) { /* 本机那份还在，下次再补 */ }
 }
 const dayOf = s => { const [, m, d] = s.day.split('-').map(Number); return s.day === today() ? [] : [el('span', `${m} 月 ${d} 日`), ' · ']; };
@@ -202,6 +225,15 @@ function stuck(s, why, again, skip) {
   t.append(el('h2', '没保存成功'), p);
   b.onclick = () => { b.disabled = true; again(); };
   c.append(t, b, ...(skip ? [skipBtn(skip)] : []), ...(why.startsWith('没保存成功') ? [] : [el('p', why, { className: 'note gy-err', role: 'status' })])); // 后端说了原因才多写一行
+  box.append(c);
+  return box;
+}
+// 训练页在另一个标签页开着：这里不进记录界面
+function taken() {
+  const box = el('section', null, { className: 'gy-off-train' }), c = el('div', null, { className: 'solid gy-done' }), t = el('div'), b = el('button', '回到健身页', { type: 'button', className: 'go-set' });
+  t.append(el('h2', '训练页已在另一个标签页开着'), el('p', '去那边接着记。那边关掉或离开训练页，这里会自己接上'));
+  b.onclick = () => { location.hash = '#/gym'; };
+  c.append(t, b);
   box.append(c);
   return box;
 }
@@ -267,10 +299,18 @@ let turn = 0;
 export async function render(root, here, q, skip = false) { // skip：前几天没存上的先放着，练今天的
   const me = ++turn, alive = () => here() && me === turn; // 重画以后，上一次留下的定时器、监听都不算数
   live = null;
-  const off = new Promise(onLeave);
-  if (navigator.locks) navigator.locks.request(KEY, { mode: 'shared' }, () => off);
+  onLeave(() => { live = null; release(me); });
   const again = (skip_ = skip) => { if (alive()) { root.replaceChildren(); render(root, here, q, skip_); } };
   const onNet = fn => { addEventListener('online', fn); onLeave(() => removeEventListener('online', fn)); };
+  if (!await claim()) {
+    mine = null;
+    if (!alive()) return;
+    const stop = new AbortController();
+    onLeave(() => stop.abort());
+    root.replaceChildren(taken());
+    grab({ signal: stop.signal }).then(() => { mine = Promise.resolve(true); again(); }, () => { /* 没等到就离开了 */ });
+    return;
+  }
   await line.catch(() => {}); // 上次离开时还在存的那份先存完
   if (!alive()) return;
   const bad = skip ? null : await late().catch(() => null);
@@ -374,7 +414,6 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
   s.pair = Math.max(0, Math.min(s.pair, d.pairs.length - 1));
   // 12-01：今天已经存进工作台的组（换了设备、清了缓存、在对话框里记的）带出来，接着往后记；本机没存过的也留着
   live = s;
-  onLeave(() => { if (live === s) live = null; });
   if (allSets(s.sets).length || unsaved(s)) pull(s, d); // 撤到 0 组还没存上的也算：不然撤掉的又带出来
   else { s.sent = '[]'; delete s.tried; pull(s, { ...d, saved: null }); }
   for (const x of exs) s.sets[x.id] ||= [];

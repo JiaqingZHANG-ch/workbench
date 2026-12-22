@@ -707,9 +707,10 @@ export async function render(root, alive) {
   function pick(kind) {
     const was = pickedKind();
     closeModal();
+    if (started()) return load(); // 这页画好以后，另一个标签页里已经记了组：别换掉它
     pickDay(kind);
     load();
-    toast(`今天改练第 ${kind[1]} 天`, ['撤销', () => { pickDay(was); load(); }]);
+    toast(`今天改练第 ${kind[1]} 天`, ['撤销', () => { if (!started()) pickDay(was); load(); }]);
   }
 
   // ===== 11-29 减脂目标（spec 2026-11-29-fitness-goal-design「页面」）：数字全由后端 body.py 算，这里只画 =====
