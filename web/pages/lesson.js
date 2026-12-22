@@ -3,7 +3,6 @@ import { parseSteps } from '../steps.js';
 import { card } from '../practice-card.js';
 import { createFrenchRecognizer } from '../french-voice.js';
 import { flowSteps } from '../flowsteps.js';
-import { onLeave } from '../app.js';
 
 // #/lesson?id=w2d3：一课 = 讲给十岁的你 → 流程图 → AI 替你做了什么 / 常在哪跑偏 / 你要做的判断 → 有空再看视频 → 点选过关
 // 「跟着 Claude 搭工作台」的课多一块「跟着做」：必看视频在上，动手步骤在下，换掉「有空再看视频」
@@ -114,7 +113,7 @@ function pageFrame(id, onFail) {
   const stop = () => { clearTimeout(late); removeEventListener('message', onMsg); };
   const late = setTimeout(() => { stop(); onFail(); }, 3000);
   addEventListener('message', onMsg);
-  onLeave(stop);
+  addEventListener('hashchange', stop, { once: true }); // 不引 app.js：notemd.js 引了本文件，会把整个应用带进去
   return f;
 }
 const fold = (label, node) => { const d = el('details', null, { className: 'ls-fold' }); d.append(el('summary', label), node); return d; };
