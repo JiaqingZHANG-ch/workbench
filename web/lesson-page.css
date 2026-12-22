@@ -4,7 +4,7 @@
 :root{--board:#251A40;--tick:#8E7FB8;--rule:#CDBEFF;--you:#FF8A4C;--paper:#F4F1FA;--note:#FFE27D;--ink:#1D1630;--over:#FF5A6A;
 --serif:"Noto Serif SC","Songti SC",serif;--hand:"LXGW WenKai","KaiTi",serif}
 *{box-sizing:border-box}
-body{display:flow-root;margin:0;background:var(--background,#fff);color:var(--foreground,#17131f);font:400 16px/1.85 Inter,"Noto Sans SC","Microsoft YaHei",sans-serif} /* flow-root：最后一段的下边距也算进高度，不然底下被裁 */
+body{display:flow-root;margin:0;padding:6px;background:var(--background,#fff);color:var(--foreground,#17131f);font:400 16px/1.85 Inter,"Noto Sans SC","Microsoft YaHei",sans-serif} /* flow-root：最后一段的下边距也算进高度，不然底下被裁。6px：给贴边按钮的焦点框（3+2）留位置，课程页把 iframe 往外扩同样多（lesson.css 的 .ls-page），内容位置不变 */
 h2,h3{font-family:var(--serif);text-wrap:balance;margin:0}
 h2{font-size:22px;font-weight:700;line-height:1.35;margin:0 0 14px}
 h3{font-size:18px;font-weight:700;line-height:1.4;margin:0 0 4px}
