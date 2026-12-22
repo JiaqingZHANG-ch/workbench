@@ -161,6 +161,16 @@ def _fm_video(n: dict) -> dict:
     return {"id": n.get("video"), "t": t, "title": n.get("video_title", ""), "ch": n.get("video_ch", ""), "seg": n.get("video_seg", "")}
 
 
+def page_file(lid: str, cfg=None) -> Path | None:
+    """图文讲解页：图解/<课号>.html；没有就 None。"""
+    root = notes_dir(cfg or load_config()) / "图解"
+    if not re.fullmatch(r"[A-Za-z0-9-]+", lid):
+        return None
+    # 列出来按真名比：Windows 不分大小写，直接拼路径 C2 会命中 c2.html
+    f = next((p for p in root.glob("*.html") if p.name == f"{lid}.html"), None)
+    return f if f and f.is_file() and f.resolve().is_relative_to(root.resolve()) else None
+
+
 def get(lid: str, cfg=None) -> dict:
     cfg = cfg or load_config()
     try:
@@ -180,6 +190,7 @@ def get(lid: str, cfg=None) -> dict:
             "video": {"yt": v["id"], "start": int(v.get("t", 0)), "seg": v.get("seg", ""), "title": v.get("title", ""), "ch": v.get("ch", "")} if v.get("id") else None,
             **{k: n[k] for k in ("kid", "flow", "ai_does", "drifts", "judge", "quiz", "follow", "predict", "feynman")},
             "labs": [x.strip() for x in re.split(r"[,，\s]+", str(n.get("labs", ""))) if x.strip()],
+            "page": page_file(lid, cfg) is not None,
             "done": bool(_done(cfg).get(lid)),
             "recorded": _marker(lid) in _record_text(cfg)}  # 旧版地图过的课 done 为真但还没记过，新页过关照样要记
 
