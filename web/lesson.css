@@ -333,6 +333,14 @@
 .ls-lesson .ls-trio>.ls-sec.warn h3{color:var(--warn)}
 .ls-trio>.ls-sec.key{background:var(--success-soft);border-color:var(--success-border)}
 
+/* 图文讲解页：占满一行，高度由页面自己报（没报之前先占一块，免得下面跳太多）；原文字和流程图收在它下面 */
+.ls-page{display:block;width:100%;height:480px;border:0}
+.ls-fold{margin-top:12px;border:1px solid var(--line-soft);border-radius:16px}
+.ls-fold>summary{min-height:44px;padding:11px 18px;border-radius:16px;font:700 15px/1.45 var(--font);color:var(--ink2);cursor:pointer}
+.ls-fold>summary:hover{color:#6D3FD9}
+.ls-fold>summary:focus-visible{outline:2px solid var(--m-ai);outline-offset:2px}
+.ls-lesson .ls-fold>.ls-sec{margin:8px 18px 18px}
+
 /* 按正文卡实际多宽来排（左栏、右栏都会吃宽度，看屏幕宽不准）：内容区 ≥720 并排前三组，≥900 再并排后两组 */
 .ls-lesson>.ls-col{container-type:inline-size}
 @container (min-width:720px){

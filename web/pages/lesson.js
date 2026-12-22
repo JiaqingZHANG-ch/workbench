@@ -3,6 +3,7 @@ import { parseSteps } from '../steps.js';
 import { card } from '../practice-card.js';
 import { createFrenchRecognizer } from '../french-voice.js';
 import { flowSteps } from '../flowsteps.js';
+import { onLeave } from '../app.js';
 
 // #/lesson?id=w2d3：一课 = 讲给十岁的你 → 流程图 → AI 替你做了什么 / 常在哪跑偏 / 你要做的判断 → 有空再看视频 → 点选过关
 // 「跟着 Claude 搭工作台」的课多一块「跟着做」：必看视频在上，动手步骤在下，换掉「有空再看视频」
@@ -95,6 +96,29 @@ const steps = t => parseSteps(t).map(b => {
   return o;
 });
 
+// 图文讲解页（图解/<课号>.html）放在沙箱 iframe 里，高度由它自己报（发的那头在 lesson-page.js）。
+// 3 秒没报高度就当没有、调 onFail：iframe 碰到 404 不触发 error，只能等。el() 在测试模式不给 iframe，这里直接建
+function pageFrame(id, onFail) {
+  const f = document.createElement('iframe');
+  f.className = 'ls-page';
+  f.title = '图文讲解';
+  f.setAttribute('sandbox', 'allow-scripts'); // 别加 allow-same-origin：两个一起给等于没有沙箱
+  f.setAttribute('scrolling', 'no');
+  f.src = `/api/lesson/${encodeURIComponent(id)}/page`;
+  const onMsg = e => {
+    const h = e.data?.lessonHeight;
+    if (e.source !== f.contentWindow || !Number.isFinite(h) || h < 40 || h > 30000) return; // 沙箱页的 origin 是 "null"，只能认窗口
+    clearTimeout(late);
+    f.style.height = h + 'px';
+  };
+  const stop = () => { clearTimeout(late); removeEventListener('message', onMsg); };
+  const late = setTimeout(() => { stop(); onFail(); }, 3000);
+  addEventListener('message', onMsg);
+  onLeave(stop);
+  return f;
+}
+const fold = (label, node) => { const d = el('details', null, { className: 'ls-fold' }); d.append(el('summary', label), node); return d; };
+
 export async function render(root, alive, q) {
   if (!document.querySelector('link[href="/lesson.css"]')) document.head.append(el('link', null, { rel: 'stylesheet', href: '/lesson.css' }));
   const box = el('div', null, { className: 'ls ls-lesson' });
@@ -127,7 +151,17 @@ export async function render(root, alive, q) {
   const wrap = (cls, ...kids) => { const d = el('div', null, { className: cls }); d.append(...kids); return d; };
   const drift = sec('AI 常在哪跑偏', list(l.drifts, 'ls-drift'));
   drift.classList.add('warn');
-  bodyWrap.append(wrap('ls-pair ls-pair-flow', kid, flowSec), wrap('ls-trio', sec('AI 替你做了什么', ...paras(l.ai_does)), drift, judge));
+  // 有图文讲解页：它占满一行，原来的文字和流程图收在下面；没放成就换回原来那一对
+  let paged = null, flowFold = null;
+  if (l.page) {
+    flowFold = fold('展开看流程图', flowSec);
+    paged = sec(upgraded ? '② 图文讲解' : '图文讲解', pageFrame(id, () => {
+      paged.replaceWith(wrap('ls-pair ls-pair-flow', kid, flowSec));
+      if (upgraded) toc.set(1, '速查复盘', kid);
+      else { toc.set(0, '讲解', kid); toc.set(1, '流程图', flowSec); }
+    }), fold('展开看文字版', kid), flowFold);
+  }
+  bodyWrap.append(paged || wrap('ls-pair ls-pair-flow', kid, flowSec), wrap('ls-trio', sec('AI 替你做了什么', ...paras(l.ai_does)), drift, judge));
   const extra = l.follow ? follow(l) : l.video && !videoFirst ? video(l.video) : null;
   if (extra) bodyWrap.append(extra);
   const qz = quiz(l, { title: upgraded ? '③ 高仿真诊断题 · 闭卷检验' : '过关题' });
@@ -149,11 +183,11 @@ export async function render(root, alive, q) {
   // 本课流程：宽屏是右边一列跟着滚的导航，窄屏是标题下一行；点了跳过去，滚到哪亮哪，过关后全打勾
   const v = l.video;
   const stages = upgraded
-    ? [[videoFirst ? '看视频' : '先猜后看', videoFirst && v.start ? `从 ${Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')} 起` : '带着问题进来', hero || pre || kid],
-      ['速查复盘', '机制 · 流程图 · 判断', kid],
+    ? [[videoFirst ? '看视频' : '先猜后看', videoFirst && v.start ? `从 ${Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')} 起` : '带着问题进来', hero || pre || (paged ? head : kid)],
+      [paged ? '图文讲解' : '速查复盘', '机制 · 流程图 · 判断', paged || kid],
       ['诊断 + 费曼', `${l.quiz.length} 道题${l.feynman ? ` · ${l.feynman.rubric.length} 个判定点` : ''}`, qz],
       ['实战 & 复习', 'D+1 到 D+30 自动回测', end]]
-    : [['讲解', '讲给十岁的你', kid], ['流程图', '', flowSec], ['你要做的判断', '', judge],
+    : [[paged ? '图文讲解' : '讲解', '讲给十岁的你', paged || kid], ['流程图', '', flowFold || flowSec], ['你要做的判断', '', judge],
       ...(extra ? [[l.follow ? '跟着做' : '视频', l.follow ? '' : '有空再看', extra]] : []), ['过关题', `${l.quiz.length} 道`, qz]];
   const toc = outline(stages, l.done);
   head.append(toc.bar);
@@ -181,7 +215,8 @@ function outline(stages, done) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const add = (t, sub, node) => {
     const n = items.length + 1;
-    const go = () => { pin = n - 1; spy(); node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' }); };
+    const it = { node };
+    const go = () => { pin = n - 1; if (it.node.tagName === 'DETAILS') it.node.open = true; spy(); it.node.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth', block: 'start' }); };
     const a = el('button', null, { type: 'button', className: 'ls-loop-step' + (done ? ' done' : '') });
     a.append(el('i', String(n)), el('span', t));
     const b = el('button', null, { type: 'button', className: 'ls-step' + (done ? ' done' : '') });
@@ -192,7 +227,7 @@ function outline(stages, done) {
     const li = el('li');
     li.append(b);
     list.append(li);
-    items.push({ node, btns: [a, b] });
+    items.push(Object.assign(it, { btns: [a, b] }));
   };
   for (const [t, sub, node] of stages) if (node) add(t, sub, node);
   // 滚到哪亮哪：最后一个顶边过了视口 35% 的那段
@@ -214,7 +249,8 @@ function outline(stages, done) {
   const UNPIN = ['wheel', 'touchstart', 'keydown'], unpin = () => { pin = -1; };
   for (const t of UNPIN) addEventListener(t, unpin, { passive: true });
   requestAnimationFrame(spy);
-  return { bar, side, add, done: () => items.forEach(it => it.btns.forEach(x => x.classList.add('done'))) };
+  const set = (i, t, node) => { items[i].node = node; items[i].btns.forEach(x => { x.querySelector('span, b').textContent = t; }); };
+  return { bar, side, add, set, done: () => items.forEach(it => it.btns.forEach(x => x.classList.add('done'))) };
 }
 
 // 置顶主视频卡：名校/一线权威视频 + 精准片段提示 + 页内播放 & YouTube 直达外链

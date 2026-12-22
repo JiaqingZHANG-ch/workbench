@@ -1,0 +1,65 @@
+/* 图文讲解页共用样式：每课的 图解/<课号>.html 都引这一份，那一课才有的样式留在课文件里。
+   颜色意思固定：深 --board = AI 眼前的地方，浅紫 --rule = 规矩，白 --paper = 资料，黄 --note = 摘要，橙 --you = 这课要盯住的一样东西，红 --over = 超了或坏了 */
+@import url(/fonts/noto-serif-sc.css);
+@import url(/fonts/lxgw-wenkai.css);
+:root{--board:#251A40;--tick:#8E7FB8;--rule:#CDBEFF;--you:#FF8A4C;--paper:#F4F1FA;--note:#FFE27D;--ink:#1D1630;--over:#FF5A6A;
+--serif:"Noto Serif SC","Songti SC",serif;--hand:"LXGW WenKai","KaiTi",serif}
+*{box-sizing:border-box}
+body{display:flow-root;margin:0;background:var(--background,#fff);color:var(--foreground,#17131f);font:400 16px/1.85 Inter,"Noto Sans SC","Microsoft YaHei",sans-serif} /* flow-root：最后一段的下边距也算进高度，不然底下被裁 */
+h2,h3{font-family:var(--serif);text-wrap:balance;margin:0}
+h2{font-size:22px;font-weight:700;line-height:1.35;margin:0 0 14px}
+h3{font-size:18px;font-weight:700;line-height:1.4;margin:0 0 4px}
+p{margin:0 0 14px;max-width:40em}.lead{font-size:17px}
+section{margin-top:40px}
+.fact{font-family:var(--serif);font-weight:700;font-size:21px;line-height:1.6;margin:22px 0}
+.y{background:var(--you);color:var(--ink);padding:1px 6px;border-radius:3px;font-family:var(--hand);white-space:nowrap}
+b.n{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+ol{margin:0 0 14px;padding-left:1.4em}li{margin-bottom:10px;padding-left:.2em}
+em{font-style:normal}code{font:500 .94em/1 Consolas,'Noto Sans SC',monospace}
+[hidden]{display:none}
+
+/* 双栏（左讲右图）、三栏 */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:40px;align-items:start}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:22px 0 34px}
+.three button{width:100%}
+
+/* 板：1 格 = --u，高度就是格数 */
+.board{--u:4.4px;overflow-x:clip;position:relative;height:calc(var(--u)*100);background:var(--board);border-radius:14px;margin:0 0 calc(var(--u)*5 + 12px)}
+.board.s{border-radius:10px;margin-bottom:12px}
+.tk{position:absolute;left:0;width:38px;border-top:1px solid var(--tick);opacity:.55}.tk.b{opacity:1}
+.tk i{position:absolute;top:2px;left:7px;font:500 11px/1 "Noto Sans SC",sans-serif;color:#C6BBE4;font-variant-numeric:tabular-nums}
+.s .tk{width:9px}.s .tk i{display:none}
+.free{position:absolute;left:46px;right:12px;top:calc(var(--u)*var(--t));height:calc(var(--u)*(100 - var(--t)));display:grid;place-items:center;color:#C6BBE4;font:700 15px/1 "Noto Sans SC",sans-serif}
+.s .free{left:16px;right:8px;font-size:17px}
+
+/* 纸条：--t 从第几格贴起，--h 占几格。r 规矩、y0 要盯住的、n 便利贴、o 超出；off 拿走、wait 还没贴 */
+.slip{position:absolute;left:46px;right:12px;top:calc(var(--u)*var(--t));height:calc(var(--u)*var(--h) - 2px);background:var(--paper);color:var(--ink);font:400 13px/1.42 var(--hand);padding:4px 10px;overflow:hidden;border-radius:4px;box-shadow:0 1px 0 rgba(0,0,0,.35);transition:top .5s cubic-bezier(.2,.8,.2,1),opacity .35s,transform .5s cubic-bezier(.2,.8,.2,1)}
+.s .slip{left:16px;right:8px;font-size:12px;padding:3px 8px}
+.slip strong{font-weight:700;font-size:1.08em}.slip span{display:flex;justify-content:space-between;gap:8px;opacity:.72;white-space:nowrap}
+.slip.r{background:var(--rule)}.slip.y0{background:var(--you);padding-top:0;padding-bottom:0;display:flex;align-items:center;font-size:14px;z-index:2}
+.s .slip.y0{font-size:12.5px}.s .slip.n{font-size:12.5px;line-height:1.3;padding:0 8px}
+.slip.n{background:var(--note);line-height:1.2;z-index:2}
+.slip.off{opacity:0;transform:translateX(46%) rotate(5deg)}.slip.wait{opacity:0;transform:translateY(26px)}
+.slip.o{box-shadow:0 0 0 2px var(--over);overflow:visible}
+.slip.o:after{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(var(--u)*5);background:repeating-linear-gradient(135deg,var(--over) 0 5px,#ffb3ba 5px 10px)}
+@media(prefers-reduced-motion:reduce){.slip{transition:none}}
+
+/* 板下面的读数、按钮；q 是次要按钮 */
+.read{display:flex;align-items:baseline;gap:12px;min-height:58px;line-height:1.4}
+.read output{font:700 40px/1 var(--serif);font-variant-numeric:tabular-nums;min-width:74px}
+.read.bad output{color:var(--destructive,#c51d2b)}
+button{font:700 15px/1.3 "Noto Sans SC",sans-serif;min-height:44px;padding:9px 18px;border:0;border-radius:999px;background:#6D3FD9;color:#fff;cursor:pointer}
+button:hover{background:#5A31BD}button:focus-visible{outline:3px solid var(--you);outline-offset:2px}
+button.q{background:transparent;color:var(--foreground,#17131f);box-shadow:inset 0 0 0 1px var(--border,#cfc9da)}button.q:hover{background:var(--muted,#f3f0f8)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+
+/* 名词表、浅底框、代码、出处 */
+dl{margin:0;display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr)}
+dt,dd{padding:13px 0;border-top:1px solid var(--border,#e4e0ec);margin:0}dt{font-family:var(--serif);font-weight:700;padding-right:16px}
+dd small{display:block;color:var(--muted-foreground,#635c70);font-size:14px}
+pre{margin:0;font:500 14px/1.6 Consolas,'Noto Sans SC',monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.code{padding:14px 0;border-top:1px solid var(--border,#e4e0ec)}.code p{margin:4px 0 0}
+.well{background:var(--muted,#F4F4F6);border-radius:16px;padding:6px 20px}.well>:first-child,.well dt:first-child,.well dt:first-child+dd{border-top:0}
+.src{color:var(--muted-foreground,#635c70);font-size:14px;margin-top:44px}
+@media(max-width:680px){.pair{grid-template-columns:1fr;gap:24px}.three{grid-template-columns:1fr;gap:34px}section{margin-top:32px}h2{font-size:19px}
+dl{grid-template-columns:8em minmax(0,1fr)}.well{padding:4px 16px}}
