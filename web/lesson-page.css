@@ -34,13 +34,14 @@ em{font-style:normal}code{font:500 .94em/1 Consolas,'Noto Sans SC',monospace}
 
 /* 纸条：--t 从第几格贴起，--h 占几格。r 规矩、y0 要盯住的、n 便利贴、o 超出；off 拿走、wait 还没贴 */
 .slip{position:absolute;left:46px;right:12px;top:calc(var(--u)*var(--t));height:calc(var(--u)*var(--h) - 2px);background:var(--paper);color:var(--ink);font:400 13px/1.42 var(--hand);padding:4px 10px;overflow:hidden;border-radius:4px;box-shadow:0 1px 0 rgba(0,0,0,.35);transition:top .5s cubic-bezier(.2,.8,.2,1),opacity .35s,transform .5s cubic-bezier(.2,.8,.2,1)}
-.s .slip{left:16px;right:8px;font-size:12px;padding:3px 8px}
-.slip strong{font-weight:700;font-size:1.08em}.slip span{display:flex;justify-content:space-between;gap:8px;opacity:.72;white-space:nowrap}
+.s .slip{left:16px;right:8px;font-size:13px;padding:3px 8px}
+.slip strong{font-weight:700;font-size:1.08em}.slip span{display:flex;justify-content:space-between;gap:8px;opacity:.9;white-space:nowrap}
 .slip.r{background:var(--rule)}.slip.y0{background:var(--you);padding-top:0;padding-bottom:0;display:flex;align-items:center;font-size:14px;z-index:2}
-.s .slip.y0{font-size:12.5px}.s .slip.n{font-size:12.5px;line-height:1.3;padding:0 8px}
+.s .slip.y0{font-size:13.5px}.s .slip.n{font-size:12.5px;line-height:1.3;padding:0 8px}
 .slip.n{background:var(--note);line-height:1.2;z-index:2}
 .slip.off{opacity:0;transform:translateX(46%) rotate(5deg)}.slip.wait{opacity:0;transform:translateY(26px)}
 .slip.o{box-shadow:0 0 0 2px var(--over);overflow:visible}
+.slip.o span:last-child{visibility:hidden} /* 最后一行正好压在红斜纹上沿，只露半截 */
 .slip.o:after{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(var(--u)*5);background:repeating-linear-gradient(135deg,var(--over) 0 5px,#ffb3ba 5px 10px)}
 @media(prefers-reduced-motion:reduce){.slip{transition:none}}
 
