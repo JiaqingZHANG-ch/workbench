@@ -1,5 +1,6 @@
 """把健身记录、没懂的问题实时抄进 Obsidian 知识库（用户 11-24 定：数据库是正本，这里只是给人和 AI 看的副本）。
 写笔记失败不影响数据库那一笔：每个函数都不抛，出错返回原因（成功返回 None）。"""
+import re
 from datetime import date
 from pathlib import Path
 
@@ -24,6 +25,9 @@ def _append(p: Path, head: str, block: str) -> None:
         f.write(block)
 
 
+_SET = r"\d[\d.e+]*kg×\d+(?:（疼）)?"  # 和 gym() 里写的一样
+
+
 def _day_name(kind: str) -> str:
     try:
         return load_split()["days"][int(kind.removeprefix("d")) - 1]["name"]
@@ -31,8 +35,25 @@ def _day_name(kind: str) -> str:
         return kind
 
 
+def _own_lines(title: str, lines: list[str]) -> int:
+    """标题下面有几行是 gym()、weight() 写的；遇到第一行不像的就停，后面算手写的。从 11-24 起格式没变过，改格式时旧的也要留在这里。"""
+    if title.endswith("称体重"):
+        return int(bool(lines and re.fullmatch(r"- \d+\.\d kg", lines[0])))
+    zh = "|".join(re.escape(e.zh) for e in load_exercises().values())  # 不认得的动作写的是 id，都带下划线
+    row = re.compile(rf"- (?:({zh}|[a-z0-9]+(?:_[a-z0-9]+)+)：{_SET}(?:, {_SET})*|计划：(?:{zh}) → 实际：(?:{zh})|跳过：(?:{zh}))")
+    seen = set()
+    for n, ln in enumerate(lines):
+        m = row.fullmatch(ln)
+        if not m or m[1] in seen:  # 一节里一个动作只写一行，再来一行就是手写的
+            return n
+        if m[1]:
+            seen.add(m[1])
+    return len(lines)
+
+
 def _replace_section(p: Path, title: str, block: str) -> bool:
-    """把这一天这一计划已有的节（标题行 + 紧跟着的「- 」行）换成 block，只留一节；block 空 = 删掉这一节。用户在节后手写的行不动。
+    """把这一天这一计划已有的节（标题行 + 紧跟着的程序写的行）换成 block，只留一节；block 空 = 删掉这一节。手写的行不动，
+    删的时候下面还有手写的就留着标题，不然那几行会挂到前一天那节下面。
     没有这一节返回 False（由调用方追加）。读完到写之前文件被改过就抛 OSError，不盖掉用户的改动。"""
     if not p.exists():
         return False
@@ -43,9 +64,11 @@ def _replace_section(p: Path, title: str, block: str) -> bool:
         return False
     drop = set()
     for k in heads:
-        j = k + 1
-        while j < len(lines) and lines[j].startswith("- "):
-            j += 1
+        j = k + 1 + _own_lines(title, lines[k + 1:])
+        end = next((i for i in range(j, len(lines)) if lines[i].startswith("#")), len(lines))
+        if not block and any(ln.strip() for ln in lines[j:end]):
+            drop.update(range(k + 1, j))
+            continue
         drop.update(range(k if block or not k or lines[k - 1].strip() else k - 1, j))  # 删掉时连前面空行一起，不越积越多
     first = heads[0]
     out = [ln for k, ln in enumerate(lines[:first]) if k not in drop] + (block.strip("\n").split("\n") if block else []) + \
