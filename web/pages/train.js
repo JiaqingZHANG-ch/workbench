@@ -11,6 +11,7 @@ import { allSets, blank, fill, kgOk, pull, said, swapsById, sync, unsaved } from
 // 11-29 重做照样稿方案 1（.impeccable/mockups/gym-redesign.html）：示范区固定 16:9、要领收起、调整面板从底部弹出
 const KEY = 'workbench-train', OLD = KEY + '-old'; // 今天的一份；前几天没存上的几份
 const REST_AB = 30, REST_ROUND = 90; // docs/gym-rules-research.md B5：组内 ≤30 秒，一轮做完 90–120 秒
+const IDLE = 72e5; // 离上一组超过两小时，又过了零点：不是同一节了
 const WARM = 5; // 热身分钟，和后端 plan.WARMUP_MIN 一样
 const EQUIP = { machine: '器械', cable: '龙门架', dumbbell: '哑铃', smith: '史密斯架', bodyweight: '自重' };
 // 进度条上每项的短名字：主练肌肉归到主页身体卡的六块（today.js 的 PARTS）
@@ -254,6 +255,14 @@ export const pickedKind = () => load()?.pick || null;
 export const started = () => { const s = load(); return !!s?.kind && (allSets(s.sets).length > 0 || unsaved(s)); };
 export const pickDay = kind => keep({ day: today(), kind: null, pick: kind, pair: 0, turn: 'a', sets: {} });
 
+let missed = null; // 隔天按的「完成这一组」：重排以后没记上的那一组 { x, w, r }
+const tell = () => {
+  const p = el('p', null, { className: 'note gy-err', role: 'status' });
+  if (missed) p.append(el('span', '已换成今天的计划。刚才这一组还没记上：'), el('span', nameOf(missed.x)), ` ${num(missed.w)}×${missed.r}`);
+  missed = null;
+  return p;
+};
+
 let turn = 0;
 export async function render(root, here, q, skip = false) { // skip：前几天没存上的先放着，练今天的
   const me = ++turn, alive = () => here() && me === turn; // 重画以后，上一次留下的定时器、监听都不算数
@@ -304,7 +313,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
       sec.append(el('h2', '还想练？'), el('small', '选一天，就今天练'));
       box.append(sec, dayList(d.days, k => { pickDay(k); again(); }));
     }
-    root.append(box);
+    root.append(box, tell());
     return;
   }
   if (!d.pairs.length || (d.coach && d.coach.mode !== 'train')) { // 教练把今天改成休息 / 轻松有氧 / 先别练：pairs 里可能还留着做过的动作，也不能接着记
@@ -314,7 +323,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     t.append(el('h2', k.acute ? '今天先别练' : k.mode === 'cardio' ? '轻松有氧' : d.day === today() ? '今天休息' : '下一次休息'), ...(k.cardio_min ? [el('p', `${k.cardio_min} 分钟`)] : []), ...(k.why ? [why] : []));
     c.append(t);
     box.append(c);
-    root.append(box);
+    root.append(box, tell());
     if (k.acute) {
       const heal = el('button', '好了，恢复', { type: 'button', className: 'btn' }), no = el('p', '', { className: 'note gy-err', role: 'status' });
       heal.onclick = async () => {
@@ -387,6 +396,8 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     const last = s.sets[x.id].at(-1);
     draft[x.id] = { w: last ? last.weight : x.weight ?? '', r: last ? last.reps : x.rep_high ?? '' };
   }
+  const redo = missed && draft[missed.x.id] && missed.x.id;
+  if (redo) draft[redo] = { w: missed.w, r: missed.r };
 
   // 这次要做几组：跳过的、时间不够砍掉的、说了疼停掉的（后端的 stopped）= 已经做了的那几组（没做就是 0）；否则计划 ± 自己加减的，至少 1 组
   const logged = x => s.sets[x.id].length;
@@ -418,7 +429,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
   }
 
   const board = el('section', null, { className: 'solid board train fit reveal' });
-  const msg = el('p', '', { className: 'note gy-err', role: 'status' });
+  const msg = tell();
   root.append(board, msg);
   // 休息不再挡全屏，收成页面顶上一条：休息时还能看卡、调下一组的数字（12-01 审核）
   const rest = el('div', null, { className: 'rest', role: 'status', ariaLabel: '组间休息' });
@@ -483,8 +494,15 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     if (v.r === '') { err = { id: x.id, t: '先填做了几次' }; return draw(); } // 空着以前会记成 0 次
     if (!Number.isInteger(r) || r < 0 || r > 100) { err = { id: x.id, t: '次数要在 0–100 之间' }; return draw(); }
     err = null;
+    if (s.day !== today()) {
+      if (Date.now() - last > IDLE) { missed = { x, w, r }; return again(); } // 开着过了夜：重排成今天的，数字带过去
+      if (!allSets(s.sets).length) { // 零点前打开、还没记过组：这一节从今天算起
+        if (unsaved(s)) keep(s); // 昨天记了又撤、还没撤成的：那份留着，自己去撤
+        live = s = { ...s, day: today(), sets: Object.fromEntries(Object.keys(s.sets).map(id => [id, []])), sent: '[]', tried: undefined };
+      }
+    }
     msg.textContent = '';
-    last = Date.now();
+    last = s.at = Date.now();
     s.sets[x.id].push({ set_no: logged(x) + 1, weight: w, reps: r, pain: false });
     const o = k === 'a' ? 'b' : 'a', other = p[o], i = d.pairs.indexOf(p);
     if (s.turn !== k) s.straight[i] = !s.straight[i]; // 没照提示做：交替时接着做同一个 → 分开做；分开做时点另一张 → 回到交替
@@ -517,11 +535,11 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
       if (allSets(s.sets).length !== drawn) settle();
     });
   }
-  // 没存上的自己再试；页面开过了夜，隔两小时没动就从头来（昨天的存回昨天，今天的重新排）
-  let last = Date.now(), busy = false, more = false;
+  // 没存上的自己再试；页面开过了夜，离上一组超过两小时就从头来（昨天的存回昨天，今天的重新排）
+  let last = s.at || Date.now(), busy = false, more = false;
   async function retry() {
     if (!alive() || over || busy || board.inert) return;
-    if (s.day !== today() && Date.now() - last > 72e5) return again();
+    if (s.day !== today() && Date.now() - last > IDLE) return again();
     busy = true;
     do {
       more = false;
@@ -606,7 +624,6 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
         draft[x.id] = { w: v.weight, r: v.reps };
         s.pair = d.pairs.indexOf(p);
         s.turn = k;
-        last = Date.now();
         keep(s);
         draw();
         push(true); // 工作台和 Obsidian 里也撤掉
@@ -875,6 +892,8 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     }
     board.replaceChildren(...kids, pair, foot);
   }
+  const at = d.pairs.findIndex(p => [p.a, p.b].some(x => x?.id === redo && !doneAll(x))); // 没记上的那个动作直接翻出来
+  if (at >= 0) { s.pair = at; s.turn = d.pairs[at].a.id === redo ? 'a' : 'b'; }
   if (pairOver(d.pairs[s.pair])) { const j = nextOpen(s.pair); if (j >= 0) { s.pair = j; s.turn = firstTurn(d.pairs[j]); } } // 带出来的组已做完这一项
   draw();
   retry(); // 上次没存上的（断网时记的、撤的）
