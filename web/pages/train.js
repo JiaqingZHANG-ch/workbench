@@ -792,7 +792,12 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
   // 换一天练：已经记了组就不让换（换了那几组对不上这一天），先保存
   function daySheet() {
     const started = Object.values(s.sets).some(v => v.length);
-    const row = dayList(d.days || [], kind => { closeModal(); if (kind === d.kind) return; s.pick = kind; keep(s); again(); }, d.kind, started);
+    const row = dayList(d.days || [], kind => {
+      closeModal();
+      if (kind === d.kind && (started || s.day === today())) return;
+      if (s.day !== today()) pickDay(kind); else { s.pick = kind; keep(s); } // 过了零点：选的是今天的，不能记在昨天那份上
+      again();
+    }, d.kind, started);
     openModal([shut(), el('h3', '今天练哪一天'), el('p', started ? '已经记了组：先保存这次，再换别的一天' : '只改今天；下次接着从你练的这天往后轮', { className: 'note' }), row]);
   }
 
