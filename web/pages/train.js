@@ -435,7 +435,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
     const last = s.sets[x.id].at(-1);
     draft[x.id] = { w: last ? last.weight : x.weight ?? '', r: last ? last.reps : x.rep_high ?? '' };
   }
-  const redo = missed && draft[missed.x.id] ? missed.x.id : null; // 今天的计划里没有那个动作就是 null
+  const redo = missed?.day === today() && draft[missed.x.id] ? missed.x.id : null; // 今天的计划里没有那个动作就是 null
   if (redo) draft[redo] = { w: missed.w, r: missed.r };
 
   // 这次要做几组：跳过的、时间不够砍掉的、说了疼停掉的（后端的 stopped）= 已经做了的那几组（没做就是 0）；否则计划 ± 自己加减的，至少 1 组
