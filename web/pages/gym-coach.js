@@ -389,7 +389,7 @@ export function mountCoach(ctx) {
   // 对话下面那块：在想 / 用不了 / 起头的四个词
   function paintAux() {
     const dn = down(), kept = !!S.down?.kept, slow = S.pending && Date.now() - S.pending.at >= 14900, empty = !ui.msgs.children.length;
-    const sig = JSON.stringify([busy(), slow, dn, kept, empty, keyMsg, here(), S.about, d.feedback_due, d.tired, mood()]);
+    const sig = JSON.stringify([busy(), slow, dn, kept, empty, keyMsg, here(), S.about, d.feedback_due, d.tired, mood() === 'tired']); // 只看这一种：别的设备改了计划时别重画，正在粘 key 的框会丢焦点
     if (ui.auxSig === sig) return; // 正在粘 key、读屏正在念的别重画
     ui.auxSig = sig;
     const out = [];

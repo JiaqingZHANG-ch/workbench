@@ -343,6 +343,7 @@ it('矮手机小卡掉字收掉人形：卡头不掉到按钮下面，放回按�
     s.use = x => { real.call(s, x); s.body = 'new'; };
     for (const [w, h] of [[390, 750], [375, 667], [360, 740]]) {
       await page('A', { w, h });
+      assert.ok(await ev(`!document.querySelector('.gy').classList.contains('gy-nofig')`), `${w}×${h}：撑高前人形就收了，这条会空转`);
       await swell(w, h);
       const r = await ev(`(()=>{const g=document.querySelector('.gy'),c=document.querySelector('.gy-body>.gy-ch');
         const under=getComputedStyle(c).position!=='absolute'&&[...document.querySelectorAll('.gy-body>.gy-vbtn,.gy-nog>.gy-dark')].some(b=>b.getClientRects().length&&c.getBoundingClientRect().top>=b.getBoundingClientRect().bottom-1);
@@ -361,16 +362,33 @@ it('矮手机小卡掉字收掉人形：卡头不掉到按钮下面，放回按�
   assert.deepEqual(bad, []);
 });
 
-it('没设目标的小卡「设目标」：矮手机收矮但点按区够 40px，高屏还是 42px', async () => {
+it('没设目标的小卡「设目标」：矮手机收矮但点按区够 40px，高屏至少 42px', async () => {
   const real = s.use;
   try {
     s.use = x => { real.call(s, x); s.body = 'nogoal'; };
     await page('A', { w: 390, h: 844 });
-    assert.equal(await ev(`Math.round(document.querySelector('.gy-wtl>.gy-tool').getBoundingClientRect().height)`), 42);
+    assert.ok(await ev(`Math.round(document.querySelector('.gy-wtl>.gy-tool').getBoundingClientRect().height)`) >= 42);
     await page('A', { w: 375, h: 667 });
     // 中心上下各 19px 都点得到它
     assert.deepEqual(await ev(`(b=>{const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return [-19.5,19.5].map(d=>document.elementFromPoint(x,y+d)===b)})(document.querySelector('.gy-wtl>.gy-tool'))`), [true, true]);
   } finally { s.use = real; }
+});
+
+it('高屏手机没设目标：「设目标」的字在按钮框里，小卡不掉字，人体图还在', async () => {
+  const real = s.use, bad = [];
+  try {
+    s.use = x => { real.call(s, x); s.body = 'nogoal'; };
+    for (const [w, h] of [[390, 844], [360, 780]]) for (const lang of ['fr', 'zh', 'en']) {
+      await page('A', { lang: 'fr', w, h });
+      if (lang !== 'fr') await switchTr(lang); else await painted();
+      const r = await ev(`(b=>{const k=b.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(b);
+        return {h:Math.round(k.height),lines:[...b.querySelectorAll('*')].filter(e=>!e.children.length&&e.getClientRects().length).reduce((n,e)=>{const q=document.createRange();q.selectNodeContents(e);return n+q.getClientRects().length},0),out:[...g.getClientRects()].some(x=>x.width&&(x.top<k.top-.5||x.bottom>k.bottom+.5||x.left<k.left-.5||x.right>k.right+.5)),
+          fig:!document.querySelector('.gy').classList.contains('gy-nofig')&&!!document.querySelector('.gy-figs>svg').getClientRects().length}})(document.querySelector('.gy-wtl>.gy-tool'))`);
+      const c = await smallCards();
+      if (r.h < 42 || r.lines > 2 || r.out || !r.fig || c.spill > 0) bad.push(`${w}×${h} ${lang} ${JSON.stringify({ ...r, spill: c.spill })}`);
+    }
+  } finally { s.use = real; }
+  assert.deepEqual(bad, []);
 });
 
 it('睡得少、今天聊过但计划没变：圆钮有圆点，抽屉里看得到原因', async () => {
