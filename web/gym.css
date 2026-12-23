@@ -3,7 +3,7 @@
    手机（≤820）：身体卡吃掉剩下的高度 → 训练一条 → 睡眠、步数、体重三块小卡；细节都在抽屉里。
    颜色只三种：电光橙 --acc（训练、肌肉、活动、步数）、靛蓝 --gy-ind（睡眠）、青 --gy-cy（喝水）。
    动效只动 transform / opacity / stroke-dasharray，曲线 var(--ease)，入场只放一次（.still、body.settled），减少动效时全关（style.css 全局规则） */
-:root{--gy-fig-min:64px;--gy-ind:#5B6CF0;--gy-ind2:#B4BCFA;--gy-cy:#1FA9CF;--gy-acc-t:#C2360F}
+:root{--gy-fig-min:64px;--gy-pods-min:16px;--gy-ind:#5B6CF0;--gy-ind2:#B4BCFA;--gy-cy:#1FA9CF;--gy-acc-t:#C2360F}
 
 .gy-stage{display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:18px}
 .gy-col{display:grid;gap:16px;min-width:0;min-height:0}
@@ -484,6 +484,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-wo>.gy-lb>.gy-cbtn:focus-visible{box-shadow:var(--focus)}
  .gy-strip{display:none}
  .gy-cap,.gy-wtl{height:100px}
+ .gy-wtl{padding-block:8px;gap:2px}.gy-wmid{gap:3px} /* 100px 高装得下两行字和进度条 */
  .gy-wo{padding:12px 14px}
 }
 @media (max-width:380px){.gy-go>svg{display:none}.gy-g{padding:0 5px;gap:5px}.gy-gr{width:30px;height:30px}.gy-gr.gy-vial-mini{width:22px;height:32px;margin:0 1px}} /* 375 宽：法语「Démarrer →」放不下，箭头先让 */
@@ -770,6 +771,8 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-stage.gy-nofig .gy-vbtn>svg{width:15px;height:15px;fill:none;stroke:var(--ink3);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
  .gy-stage.gy-nofig .gy-vbtn:focus-visible{box-shadow:var(--focus)}
  [data-tr] .gy-stage.gy-nofig .gy-vbtn .i18n{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 5px}
+ .gy-stage.gy-nopods .gy-pods{display:none} /* 柱子矮过 --gy-pods-min 只剩几条短线：整块不画 */
+ .gy-stage.gy-nofig.gy-novbtn .gy-vbtn{display:none}
  /* 练完那句问话要读得全：放不下就折行，这一行跟着长高 */
  .gy-cr.gy-fb{height:auto;min-height:44px}
  .gy-cq{height:auto;min-height:44px}

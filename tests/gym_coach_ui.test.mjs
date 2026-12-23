@@ -263,6 +263,12 @@ it('圆钮和那一行说同一件事：只改了后面几天、教练断线', a
   assert.deepEqual(await both(), ['后面几天改过了', '后面几天改过了', true]);
   await page('F:offline', { w: 375, h: 667 });
   assert.deepEqual(await both(), ['没连上，照原计划练', '没连上，照原计划练', true]);
+  const real = s.use, note = '之前改的那版现在不合适了，先按原计划。';
+  try {
+    s.use = x => { real.call(s, x); s.next.coach = { mode: 'train', note, changes: [] }; };
+    await page('A', { w: 375, h: 667 });
+    assert.deepEqual(await both(), [note, note, true]);
+  } finally { s.use = real; }
 });
 
 it('密钥失效或到上限：回不了话，就不写「教练在等你回一句」', async () => {
@@ -275,6 +281,42 @@ it('密钥失效或到上限：回不了话，就不写「教练在等你回一�
       assert.ok(said.every(t => !t.includes('等你回')), `${scene} ${state}：${said}`);
     }
   } finally { s.use = real; }
+});
+
+// 画一帧让 ResizeObserver 跑完；切译文走和用户一样的菜单
+const painted = async () => { await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); await ev(buildSettleExpr(800, 60)); };
+const switchTr = async lang => { await ev(`document.querySelector('.tr-menu button[lang="${lang}"]').click()`); await painted(); };
+// 三张小卡：内容超出卡底多少 px、画着的柱子最矮多高
+const smallCards = () => ev(`(()=>{const seen=e=>e.getClientRects().length,cards=[...document.querySelectorAll('.gy-two>.gy-card')];
+  const spill=Math.max(0,...cards.flatMap(c=>[...c.querySelectorAll('*')].filter(seen).map(e=>e.getBoundingClientRect().bottom-c.getBoundingClientRect().bottom)));
+  const pods=cards.map(c=>c.querySelector('.gy-pods')).filter(p=>p&&seen(p)).map(p=>Math.round(p.getBoundingClientRect().height));
+  return {n:cards.length,spill:Math.round(spill),low:pods.filter(h=>h<16)}})()`);
+
+for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休息、有氧和训练日', ['rest', 'cardio', 'A', 'B']]]) {
+  it(`矮手机小卡（${what}）：内容不掉出卡底，柱子不留短线`, async () => {
+    const bad = [];
+    for (const [w, h] of [[375, 667], [360, 740]]) for (const scene of scenes) for (const lang of ['fr', 'zh', 'en']) {
+      await page(scene, { lang: 'fr', w, h });
+      if (lang !== 'fr') await switchTr(lang); else await painted();
+      const r = await smallCards();
+      if (r.n !== 3 || r.spill > 0 || r.low.length) bad.push(`${w}×${h} ${lang} ${scene} ${JSON.stringify(r)}`);
+      if (scene === 'rest' || scene === 'cardio') {
+        if (lang !== 'fr' && !await ev(`(e=>e.getClientRects().length>0&&e.getBoundingClientRect().height>=40)(document.querySelector('.gy-vbtn'))`)) bad.push(`${w}×${h} ${lang} ${scene} 入口按钮没了`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+}
+
+it('矮手机切译文：英文切中文人体图回来，中文切英文又收掉', async () => {
+  const fig = () => ev(`Math.round(document.querySelector('.gy-figs>svg').getBoundingClientRect().height)`);
+  await page('B', { lang: 'fr', w: 375, h: 667 });
+  await switchTr('en');
+  assert.equal(await fig(), 0, '英文');
+  await switchTr('zh');
+  assert.ok(await fig() >= 64, '英文切中文');
+  await switchTr('en');
+  assert.equal(await fig(), 0, '中文切英文');
 });
 
 it('记忆：能忘掉、能撤销；返回后焦点回到入口', async () => {

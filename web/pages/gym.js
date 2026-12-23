@@ -568,7 +568,6 @@ export async function render(root, alive) {
     all.append(el('span', '每块肌肉每周几组'), icon('next'));
     all.onclick = () => volume(vol, d);
     c.append(head, top, stage, note, all, weekStrip(d.week));
-    fitFig(c);
     c.onclick = e => {
       const p = e.target.closest('.fig [data-m]');
       if (p) muscle(p.dataset.m, vol, d);
@@ -577,18 +576,31 @@ export async function render(root, alive) {
     return c;
   }
 
-  // 手机上人形画不到看得清的高度：先收紧身体卡，还不够就整块收掉。每次都从原样量起，不会来回跳
-  function fitFig(c) {
+  // 手机上按量出来的结果收东西：人形画不清就先收紧身体卡、再整块收掉；小卡柱子太矮就收掉；
+  // 身体卡的按钮把小卡内容挤出卡底时不露（点卡片空白照样打开）。每次都从原样量起，不会来回跳
+  function fitPhone(body, cards) {
     const fit = () => {
-      if (!c.isConnected) return ro.disconnect();
-      const svg = c.querySelector('.gy-figs>svg'), low = () => svg.getBoundingClientRect().height < parseFloat(getComputedStyle(c).getPropertyValue('--gy-fig-min'));
-      box.classList.remove('gy-tight', 'gy-nofig');
+      if (!body.isConnected) { ro.disconnect(); mo.disconnect(); return; }
+      const css = getComputedStyle(body), min = k => parseFloat(css.getPropertyValue(k));
+      const h = e => e.getBoundingClientRect().height;
+      const lowFig = () => h(body.querySelector('.gy-figs>svg')) < min('--gy-fig-min');
+      const lowPods = () => cards.some(c => { const p = c.querySelector('.gy-pods'); return p && h(p) < min('--gy-pods-min'); });
+      const spills = () => cards.some(c => { const end = c.getBoundingClientRect().bottom + .5; return [...c.querySelectorAll('*')].some(e => e.getBoundingClientRect().bottom > end); });
+      box.classList.remove('gy-tight', 'gy-nofig', 'gy-nopods', 'gy-novbtn');
       if (!matchMedia('(max-width:820px)').matches) return;
-      if (low()) box.classList.add('gy-tight');
-      if (low()) box.classList.add('gy-nofig');
+      if (lowFig()) box.classList.add('gy-tight');
+      if (lowFig()) box.classList.add('gy-nofig');
+      if (lowPods()) box.classList.add('gy-nopods');
+      if (box.classList.contains('gy-nofig') && spills()) {
+        box.classList.add('gy-novbtn');
+        box.classList.remove('gy-nopods'); // 按钮让出了高度，柱子重新量
+        if (lowPods()) box.classList.add('gy-nopods');
+      }
     };
-    const ro = new ResizeObserver(fit);
-    [box, c].forEach(x => ro.observe(x));
+    // 切译文时卡片外框可能一点不变（人形收着的时候），所以另外盯 data-tr
+    const ro = new ResizeObserver(fit), mo = new MutationObserver(fit);
+    [box, body, ...cards].forEach(x => ro.observe(x));
+    mo.observe(document.documentElement, { attributeFilter: ['data-tr'] });
   }
 
   // J1–J5：当天那个是「去训练页」的链接，别的点了就今天改练那一天；训练页已经记了组时锁住
@@ -1033,6 +1045,7 @@ export async function render(root, alive) {
     two.append(weightTile(b));
     R.append(woCard(d, sched), two);
     box.replaceChildren(L, R);
+    fitPhone(L, [...two.children]);
     [L, R.firstChild, ...two.children].forEach((c, i) => c.style.setProperty('--i', i)); // 入场一张接一张
     // 手机标题行：副标题「日期 · 本周 x/n」+ 44px 玻璃称重圆钮（电脑上外壳顶栏有日期、体重条里有「+」，这行藏起来）
     const D = new Date(), sub = el('p', null, { className: 'gy-hs' }), goal = b?.goal;

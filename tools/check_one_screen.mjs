@@ -264,6 +264,14 @@ function buildMeasureExpr(expectedHash, width, radar = null) {
       const h = s.getBoundingClientRect().height, min = parseFloat(css.get(s).getPropertyValue('--gy-fig-min')) || 64;
       if (s.getClientRects().length && h < min) out.push('人体图只有 ' + Math.round(h) + 'px 高，看不清（至少 ' + min + 'px，放不下就整块收掉）');
     }
+    // 健身页三张小卡（手机）：看得见的内容不许超出卡底；柱子要么看得清要么整块不画
+    for (const card of W <= 820 ? document.querySelectorAll('#app .gy-two>.gy-card') : []) {
+      const end = card.getBoundingClientRect().bottom;
+      const over = Math.max(0, ...[...card.querySelectorAll('*')].filter(e => e.getClientRects().length && !deco(e)).map(e => e.getBoundingClientRect().bottom - end));
+      if (over > 0.5) out.push('小卡内容掉出卡底 ' + name(card) + ' ' + Math.round(over) + 'px');
+      const pods = card.querySelector('.gy-pods'), min = parseFloat(css.get(card).getPropertyValue('--gy-pods-min')) || 16;
+      if (pods?.getClientRects().length && pods.getBoundingClientRect().height < min) out.push('柱子只有 ' + Math.round(pods.getBoundingClientRect().height) + 'px 高 ' + name(card) + '（至少 ' + min + 'px，放不下就整块收掉）');
+    }
     ${localExtra.CARD_CHECK ?? ""}
     return out;
   })()`;
@@ -384,6 +392,12 @@ async function measureSizes(sizes) {
           } catch {
             settled = false;
           }
+        }
+
+        // 无头浏览器偶尔不出帧，页面里的 ResizeObserver 还没跑就量会误红：截一张小图逼它画，再等它稳下来
+        if (rendered) {
+          await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 1 }).catch(() => {});
+          await cdp.send("Runtime.evaluate", { expression: buildSettleExpr(600, 60), awaitPromise: true }).catch(() => {});
         }
 
         let measured = null;
