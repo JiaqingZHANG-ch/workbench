@@ -2,6 +2,7 @@
 // 旧功能清单检查：首页（#/）与 AI 前沿雷达页（#/radar）改版丢功能就变红（退出码 1）。
 // 退出码：0 测到的全部通过（这份数据测不到的写「没测」，不算在通过里）；1 有检查失败；2 参数/地址/测试服或浏览器不可用；3 其余通过但有可选页没配置（由 check.py 映射为必查 SKIP）。
 // 用本机 Edge（无界面）打开独立测试服（默认 8791），禁止连接 8790；所有非 GET 请求均在网络层拦截，不写数据、不点任何写按钮。
+import os from "node:os";
 import {
   APP_READY_EXPR,
   buildSettleExpr,
@@ -72,11 +73,17 @@ async function evalJs(cdp, expression, awaitPromise = false) {
   return result?.value;
 }
 
+// 页面卡死时 evalJs 永远不回：最多等 ms 毫秒，到点当作 late
+function within(promise, ms, late) {
+  let timer;
+  return Promise.race([promise, new Promise(ok => { timer = setTimeout(ok, ms, late); })]).finally(() => clearTimeout(timer));
+}
+
 async function waitFor(cdp, expr, timeoutMs = RENDER_WAIT_MS) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const val = await evalJs(cdp, expr);
+      const val = await within(evalJs(cdp, expr), deadline - Date.now() + 2000, false); // 只防卡死：页面忙、回得慢一点的照样算
       if (val) return true;
     } catch {}
     await sleep(100);
@@ -84,17 +91,30 @@ async function waitFor(cdp, expr, timeoutMs = RENDER_WAIT_MS) {
   return false;
 }
 
+const cpuTimes = () => os.cpus().reduce(([idle, all], { times: t }) => [idle + t.idle, all + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
+
+// 首页等超时那一刻的现场，写成一行（check.py 会截断多行）。还没下完的文件浏览器不记，不在里面；外站不给看的写 0
+async function homeTimeoutInfo(cdp, [idle0, all0]) {
+  const [idle, all] = cpuTimes();
+  const files = await within(evalJs(cdp, `[...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')].sort((a, b) => b.responseEnd - a.responseEnd).map(e => {
+    const u = new URL(e.name);
+    return (u.origin === location.origin ? '' : u.host) + u.pathname + ' ' + [e.startTime, e.requestStart, e.responseStart, e.responseEnd].map(Math.round).join('/');
+  }).join('，')`), 2000, '读不到（页面没回应）').catch(e => `读不到（${e.message}）`);
+  return `：等的这段时间整机 CPU ${Math.round(100 * (1 - (idle - idle0) / (all - all0)))}%，可用内存 ${(os.freemem() / 2 ** 30).toFixed(1)}G；已下完的文件（开始/等到连接/首字节/完成，打开页面后的毫秒数，最晚的在前）：${files}`;
+}
+
 async function navigateAndWait(cdp, hash, readyExpr) {
+  const cpu0 = cpuTimes(), scene = () => (hash === "#/" ? homeTimeoutInfo(cdp, cpu0) : "");
   await cdp.send("Page.navigate", { url: "about:blank" });
   await sleep(40);
   const targetUrl = new URL(hash, `${base}/`).href;
   const nav = await cdp.send("Page.navigate", { url: targetUrl });
   if (nav?.errorText) throw new Error(`导航失败：${nav.errorText}`);
   const appOk = await waitFor(cdp, APP_READY_EXPR);
-  if (!appOk) throw new Error(`等待 #app 渲染超时（${hash}）`);
+  if (!appOk) throw new Error(`等待 #app 渲染超时（${hash}）${await scene()}`);
   if (readyExpr) {
     const readyOk = await waitFor(cdp, readyExpr);
-    if (!readyOk) throw new Error(`等待页面内容就绪超时（${hash}）`);
+    if (!readyOk) throw new Error(`等待页面内容就绪超时（${hash}）${await scene()}`);
   }
   if (SETTLE_MS > 0) {
     await evalJs(cdp, buildSettleExpr(SETTLE_MS), true).catch(() => {});
@@ -294,6 +314,7 @@ async function runHomeChecks(cdp) {
       }
       await navigateAndWait(cdp, "#/", HOME_READY_EXPR);
     } catch (e) {
+      ok = false; // 跳过去了但没回到首页，也不算过
       detail = e.message;
     }
     record(name, ok, detail);

@@ -340,10 +340,10 @@ export async function installReadOnlyFetchGuard(
   });
 }
 
-// 不等 document.readyState === 'complete'，避免慢字体/断网外链卡住应用就绪判定
+// 不等 document.readyState === 'complete'，避免慢字体/断网外链卡住应用就绪判定。首页 .dash.wait 时两边的卡还藏着（最多 1.2 秒），量不准也点不到，等它露出来
 export const APP_READY_EXPR = `(() => {
   const app = document.querySelector('#app');
-  return document.readyState !== 'loading' && !!app && app.children.length > 0;
+  return document.readyState !== 'loading' && !!app && app.children.length > 0 && !app.querySelector('.dash.wait');
 })()`;
 
 // 等页面稳定：1) 等 document.fonts.ready；2) 隔约 150ms 连续两次 #app 与 documentElement 的 scrollHeight 都不变；3) 最多等 maxMs

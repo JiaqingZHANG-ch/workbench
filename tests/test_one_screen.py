@@ -34,6 +34,18 @@ def test_other_posts_still_fail():
     assert "拦截非 GET 请求 POST" in r.stdout
 
 
+@pytest.mark.browser
+@requires_browser
+def test_home_cards_are_measured_after_they_show():
+    """首页两边的卡等数据齐了才露（.dash.wait，最多 1.2 秒）：藏着时量不出裁切，要等露出来再量。"""
+    r = _check(PAGE % """
+      document.head.insertAdjacentHTML('beforeend', '<style>.dash.wait .col-r{visibility:hidden}.dw{height:40px;overflow:hidden}</style>');
+      app.innerHTML = '<div class="dash wait"><div class="col-r"><div class="dw"><p style="height:200px">放不下</p></div></div></div>';
+      setTimeout(() => document.querySelector('.dash').classList.remove('wait'), 1000);""")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "卡片里被裁掉 div.dw" in r.stdout, r.stdout
+
+
 def test_radar_domains_redirect_is_not_followed(monkeypatch):
     """测试服把接口跳转到别处（可能是正式工作台）时不跟过去读。不给浏览器：问完接口就因为找不到浏览器停下。"""
     monkeypatch.setenv("ONE_SCREEN_BROWSER", "")
