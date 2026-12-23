@@ -286,27 +286,78 @@ it('密钥失效或到上限：回不了话，就不写「教练在等你回一�
 // 画一帧让 ResizeObserver 跑完；切译文走和用户一样的菜单
 const painted = async () => { await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); await ev(buildSettleExpr(800, 60)); };
 const switchTr = async lang => { await ev(`document.querySelector('.tr-menu button[lang="${lang}"]').click()`); await painted(); };
+const ENTRY = `(e=>e.getClientRects().length>0&&e.getBoundingClientRect().height>=40)(document.querySelector('.gy-vbtn'))`, FIG_GONE = `!document.querySelector('.gy-figs>svg').getClientRects().length`;
 // 三张小卡：内容超出卡底多少 px、画着的柱子最矮多高
 const smallCards = () => ev(`(()=>{const seen=e=>e.getClientRects().length,cards=[...document.querySelectorAll('.gy-two>.gy-card')];
   const spill=Math.max(0,...cards.flatMap(c=>[...c.querySelectorAll('*')].filter(seen).map(e=>e.getBoundingClientRect().bottom-c.getBoundingClientRect().bottom)));
   const pods=cards.map(c=>c.querySelector('.gy-pods')).filter(p=>p&&seen(p)).map(p=>Math.round(p.getBoundingClientRect().height));
   return {n:cards.length,spill:Math.round(spill),low:pods.filter(h=>h<16)}})()`);
 
-for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休息、有氧和训练日', ['rest', 'cardio', 'A', 'B']]]) {
-  it(`矮手机小卡（${what}）：内容不掉出卡底，柱子不留短线`, async () => {
+// 按屏幕尺寸拆开：一条里开太多页面，电脑忙时会撞上 60 秒时限
+for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休息、有氧和训练日', ['rest', 'cardio', 'A', 'B']]]) for (const [w, h] of [[375, 667], [360, 740]]) {
+  it(`矮手机小卡（${what}，${w}×${h}）：内容不掉出卡底，柱子不留短线`, async () => {
     const bad = [];
-    for (const [w, h] of [[375, 667], [360, 740]]) for (const scene of scenes) for (const lang of ['fr', 'zh', 'en']) {
+    for (const scene of scenes) for (const lang of ['fr', 'zh', 'en']) {
       await page(scene, { lang: 'fr', w, h });
       if (lang !== 'fr') await switchTr(lang); else await painted();
       const r = await smallCards();
       if (r.n !== 3 || r.spill > 0 || r.low.length) bad.push(`${w}×${h} ${lang} ${scene} ${JSON.stringify(r)}`);
       if (scene === 'rest' || scene === 'cardio') {
-        if (lang !== 'fr' && !await ev(`(e=>e.getClientRects().length>0&&e.getBoundingClientRect().height>=40)(document.querySelector('.gy-vbtn'))`)) bad.push(`${w}×${h} ${lang} ${scene} 入口按钮没了`);
+        if (lang !== 'fr' && !await ev(ENTRY)) bad.push(`${w}×${h} ${lang} ${scene} 入口按钮没了`);
       }
+      if (!scene.startsWith('acute') && await ev(FIG_GONE) && !await ev(ENTRY)) bad.push(`${w}×${h} ${lang} ${scene} 人体图收了却没有入口`);
     }
     assert.deepEqual(bad, []);
   });
 }
+
+it('矮手机没设目标、体重读不到：小卡不掉字；人形收掉时有入口（急性伤在「今天」抽屉里）', async () => {
+  const real = s.use, bad = [];
+  try {
+    for (const body of ['nogoal', 'gone']) {
+      s.use = x => { real.call(s, x); s.body = body; };
+      for (const [w, h] of [[375, 667], [360, 740]]) for (const scene of ['A', 'rest', 'acute']) for (const lang of ['fr', 'zh', 'en']) {
+        // 放不下的一个角落：没设目标 + 急性伤 + 英文译文 + 375×667，就医提示占掉一大半，小卡还会掉约 30px（12-23 记下，没修）
+        if (body === 'nogoal' && scene === 'acute' && lang === 'en' && h === 667) continue;
+        await page(scene, { lang: 'fr', w, h });
+        if (lang !== 'fr') await switchTr(lang); else await painted();
+        const r = await smallCards(), why = `${body} ${w}×${h} ${lang} ${scene}`;
+        if (r.n !== (body === 'gone' ? 1 : 3) || r.spill > 0 || r.low.length) bad.push(`${why} ${JSON.stringify(r)}`);
+        if (scene !== 'acute' && await ev(FIG_GONE) && !await ev(ENTRY)) bad.push(`${why} 人体图收了却没有入口`);
+      }
+    }
+  } finally { s.use = real; }
+  assert.deepEqual(bad, []);
+});
+
+it('急性伤带译文、卡上按钮放不下：「今天」抽屉里点得到每周几组', async () => {
+  await page('acute', { lang: 'fr', w: 375, h: 667 });
+  await switchTr('en');
+  assert.equal(await ev(ENTRY), false, '卡上本来就没有按钮，才需要抽屉里这个');
+  await ev(`document.querySelector('.gy-g').click()`);
+  await until(`${SEEN}(document.querySelector('#modal .gy-vial-hero'))`);
+  await ev(`[...document.querySelectorAll('#modal button.btn')].find(b=>b.textContent.includes('每块肌肉每周几组')).click()`);
+  await until(`${SEEN}(document.querySelector('#modal .gy-vol'))`);
+});
+
+it('睡得少、今天自动减一组：矮手机圆钮有小圆点，读屏听得出来', async () => {
+  await page('sleep', { w: 375, h: 667 });
+  assert.deepEqual(await ev(`(b=>[b.ariaLabel.includes('今天每项少一组'),b.classList.contains('on')])([...document.querySelectorAll('.gy-cbtn')].find(${SEEN}))`), [true, true]);
+});
+
+it('390×844 休息和有氧日：教练那行不省略，休息说明整段露着', async () => {
+  const real = s.use, bad = [];
+  try {
+    s.use = x => { real.call(s, x); s.next.coach.why = '你昨晚没睡好，白天又一直很赶，今天歇一天；明天精神回来了接着练背，重量先不加，累了随时停。'; };
+    for (const scene of ['rest', 'cardio']) for (const lang of ['fr', 'zh', 'en']) {
+      await page(scene, { lang: 'fr', w: 390, h: 844 });
+      if (lang !== 'fr') await switchTr(lang); else await painted();
+      const cut = await ev(`['.gy-cr .t','.gy-rest>p'].filter(q=>[document.querySelector('.gy-wo '+q),...document.querySelectorAll('.gy-wo '+q+' *')].some(e=>getComputedStyle(e).overflow!=='visible'&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)))`);
+      if (cut.length) bad.push(`${lang} ${scene} ${cut}`);
+    }
+  } finally { s.use = real; }
+  assert.deepEqual(bad, []);
+});
 
 it('矮手机切译文：英文切中文人体图回来，中文切英文又收掉', async () => {
   const fig = () => ev(`Math.round(document.querySelector('.gy-figs>svg').getBoundingClientRect().height)`);

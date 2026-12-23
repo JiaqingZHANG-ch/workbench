@@ -140,7 +140,7 @@ export async function render(root, alive) {
 
   // 今天三格：一条浅底胶囊，三格等宽，每格 小环 + 图标 / 灰标签 / 数字；点格子开抽屉看目标怎么来的。
   // 喝水格旁边一个小「+」记一瓶，记完 toast 里能撤销（抽屉里也有「撤销一瓶」）
-  function gauges(b) {
+  function gauges(b, vol, d) {
     const r = b.rings, row = el('div', null, { className: 'gy-gauges' });
     for (const [k, name, col] of G) {
       const x = r[k], g = el('button', null, { type: 'button', className: 'gy-g' }); // 名字就是看得见的「活动 500 kcal」
@@ -161,7 +161,7 @@ export async function render(root, alive) {
       g.style.setProperty('--c', col);
       if (x.done) g.classList.add('ok');
       g.append(ring, tx);
-      g.onclick = () => ringsInfo(b);
+      g.onclick = () => ringsInfo(b, vol, d);
       if (k !== 'water') { row.append(g); continue; }
       const w = el('span', null, { className: 'gy-gw' }), plus = el('button', null, { type: 'button', className: 'gy-gplus', title: `喝了一瓶 · ${Lt(b.goal.bottle_ml)} L`, ariaLabel: '喝了一瓶水' });
       plus.append(icon('plus'));
@@ -180,7 +180,7 @@ export async function render(root, alive) {
   }
 
   // 点今天三格：每项是什么、目标怎么来的，热量蛋白质和原因
-  function ringsInfo(b) {
+  function ringsInfo(b, vol, d) {
     const r = b.rings, t = b.targets, ul = el('ul', null, { className: 'gy-ri' });
     const say = {
       activity: 'Apple Watch 记的活动消耗，目标跟手表上的活动目标走',
@@ -221,7 +221,10 @@ export async function render(root, alive) {
       toast(`喝了一瓶 · ${Lt(b.goal.bottle_ml)} L`, ['撤销', async () => { if (await send('/api/body/water/undo')) load(); }]);
       load();
     };
-    open([shut(), el('h3', '今天'), vialBox, ul, el('h4', '吃多少、喝多少', { className: 'gy-h4' }), facts, rs]);
+    // 人形收掉时（急性伤带译文的矮手机，卡上的按钮也放不下）：每周几组的入口放这里
+    const all = el('button', '每块肌肉每周几组', { type: 'button', className: 'btn' });
+    all.onclick = () => volume(vol, d);
+    open([shut(), el('h3', '今天'), vialBox, ul, ...(box.classList.contains('gy-nofig') ? [all] : []), el('h4', '吃多少、喝多少', { className: 'gy-h4' }), facts, rs]);
     queueMicrotask(() => { if (vialHost.isConnected) tallVial = mountWaterVial(vialHost, { level: frac(r.water), shape: 'tall' }); });
   }
 
@@ -529,7 +532,7 @@ export async function render(root, alive) {
     const head = el('div', null, { className: 'gy-ch' });
     head.append(el('h2', '身体'), el('span', '颜色 = 近 4 周每周几组', { className: 'gy-mut' }));
     let top;
-    if (b?.goal) top = gauges(b);
+    if (b?.goal) top = gauges(b, vol, d);
     else {
       top = el('div', null, { className: 'gy-gauges gy-nog' });
       if (b) {
@@ -591,10 +594,16 @@ export async function render(root, alive) {
       if (lowFig()) box.classList.add('gy-tight');
       if (lowFig()) box.classList.add('gy-nofig');
       if (lowPods()) box.classList.add('gy-nopods');
+      if (!box.classList.contains('gy-nofig') && spills()) { // 小卡的字掉出卡底（没设目标时）：人形让出高度
+        box.classList.add('gy-nofig');
+        box.classList.remove('gy-nopods');
+        if (lowPods()) box.classList.add('gy-nopods');
+      }
       if (box.classList.contains('gy-nofig') && spills()) {
         box.classList.add('gy-novbtn');
         box.classList.remove('gy-nopods'); // 按钮让出了高度，柱子重新量
         if (lowPods()) box.classList.add('gy-nopods');
+        if (spills()) box.classList.remove('gy-novbtn'); // 收了按钮还是放不下：收它没用，放回来
       }
     };
     // 切译文时卡片外框可能一点不变（人形收着的时候），所以另外盯 data-tr

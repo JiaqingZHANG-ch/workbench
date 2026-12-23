@@ -72,9 +72,9 @@ export function scene(name) {
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
-// 返回 { base, posts（收到的 POST）, alts（练到一半改成休息时留下的动作带什么替代：{ 动作 id: [动作] }）, use(场景), reply（下一句教练怎么回：函数，可以返回 promise；返回 'cut' = 收到了但连接断在半路）, hold（promise：别的 POST 等它）, gone0（回到原计划时没有可撤的）, close }
+// 返回 { base, posts（收到的 POST）, alts（练到一半改成休息时留下的动作带什么替代：{ 动作 id: [动作] }）, use(场景), reply（下一句教练怎么回：函数，可以返回 promise；返回 'cut' = 收到了但连接断在半路）, hold（promise：别的 POST 等它）, body（'nogoal' 没设目标 / 'gone' 体重读不到）, gone0（回到原计划时没有可撤的）, close }
 export async function start(port = 0) {
-  const s = { posts: [], use(name) { Object.assign(s, scene(name), { was: null, log: {}, past: {} }); s.posts.length = 0; s.reply = s.lost = s.fail = s.hold = s.gone0 = s.alts = null; }, close() { server.close(); server.closeAllConnections(); } };
+  const s = { posts: [], use(name) { Object.assign(s, scene(name), { was: null, log: {}, past: {} }); s.posts.length = 0; s.reply = s.lost = s.fail = s.hold = s.gone0 = s.alts = s.body = null; }, close() { server.close(); server.closeAllConnections(); } };
   // 和 store.save_session 一样：同一天同一计划只有一份，按动作整项替换，没交的动作不动
   // s.log = 今天的，s.past = { 日期: 那天的 }
   const book = day => (!day || day === plus(0) ? s.log : s.past[day] ??= {});
@@ -156,13 +156,14 @@ export async function start(port = 0) {
   const GET = q => ({
     '/api/gym/day': { on: q.get('day'), deload: false, saved: { ...(q.get('day') === plus(0) && s.next.open ? { [s.next.kind]: s.next.open.logged } : {}), ...Object.fromEntries(Object.keys(book(q.get('day'))).map(k => [k, rows(k, book(q.get('day')))])) } },
     '/api/gym/exercises': Object.fromEntries(EX.map(({ id, zh, fr, equipment }) => [id, { zh, fr, equipment }])), '/api/gym/next': next(), '/api/gym/coach': { ...s.talk, unheard: s.talk.messages.some(m => m.card?.unheard), regions: PLACES.map(({ region, zh }) => ({ region, zh })) }, '/api/gym/volume': { back: 40, chest: 32, quads: 24, biceps: 20, triceps: 16, abs: 12, calves: 8 },
-    '/api/body': {
+    ...(s.body === 'gone' ? {} : { '/api/body': {
       goal: { height_cm: 170, age: 30, sex: 'male', start_day: plus(-30), start_kg: 80, target_lo: 70, target_hi: 70, end_day: plus(90), bottle_ml: 500 },
       weights: [], plan: { rate: 0.5, mid: 70, expected_today: 78, points: [] }, status: { state: 'nodata' }, trend: null, adjusts: [], lost: 0, progress: 0,
       targets: { kcal: 2000, protein_g: 100, water_ml: 2000, tdee: 2400, basis: '', adjust_total: 0, reasons: [] },
       rings: Object.fromEntries(['training', 'activity', 'sleep', 'water'].map(k => [k, { value: 100, target: 400, done: false, state: '' }])),
       week: Array.from({ length: 7 }, (_, i) => ({ day: plus(i - 6), sleep_min: 400, steps: 5000, active_kcal: 300 })),
-    },
+      ...(s.body === 'nogoal' ? { goal: null, plan: null, status: null, targets: null, rings: null, lost: null, progress: null } : {}), // 和 body.summary 没设目标时一样
+    } }),
     '/api/week': { days: [{ date: plus(0), rows: [['14:00', '15:00', '健身', '习惯']] }] }, '/api/i18n/content': {}, '/api/version': { web: 'test' },
   });
   const server = http.createServer(async (q, r) => {

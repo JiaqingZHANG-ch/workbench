@@ -728,6 +728,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  [data-tr] .gy-wo>.gy-lb{grid-row:2;margin-top:4px}
  [data-tr] :is(.gy-cap:not(.big),.gy-wtl){height:124px;padding:10px}
  [data-tr] .gy-cap .chev{display:none} /* 两种字并排后没有它的位置；整张卡本来就能点 */
+ [data-tr] .gy-cap .gy-ch h2{flex:0 1 auto;min-width:0} /* 360 / 375 宽「Sommeil Sleep」一行放不下：让它折行，不顶到卡边 */
  [data-tr] .gy-big>small{margin-top:4px}
  [data-tr=en] .gy-cap :is(.gy-big,.gy-big>small){margin-top:2px}[data-tr=en] .gy-cap .gy-pods{margin-top:4px} /* average / moyenne 要两行 */
  [data-tr] .gy-gw{padding-right:2px}
@@ -757,6 +758,32 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  [data-tr] .gy-stage:has(.gy-rest) .gy-body{flex:none;grid-template-rows:auto}
  [data-tr] .gy-stage:has(.gy-rest) .gy-r{flex:1;grid-template-rows:auto minmax(0,1fr)}
  [data-tr] .gy-stage:has(.gy-rest) :is(.gy-cap,.gy-wtl){height:auto}
+}
+/* 没设目标、体重读不到（12-23）：小卡不掉字。读不到时只剩体重这一张，占满一行；「设目标」收矮，人形收掉时身体卡那段说明也收紧 */
+@media (max-width:820px){
+ .gy-two>.gy-wtl:only-child{grid-column:1/-1}
+ .gy-two>.gy-wtl:has(>.gy-tool){padding:3px 8px;gap:0}
+ .gy-wtl>.gy-tool{justify-content:center;height:auto;min-height:28px;padding:1px 4px;font-size:11.5px;line-height:1.15;text-align:center}
+ .gy-wtl>.note{font-size:11px;line-height:1.2}
+ [data-tr] .gy-wtl>.gy-tool .i18n,[data-tr] .gy-wtl>.note .i18n{line-height:1.15}
+}
+@media (max-width:820px) and (max-height:760px){
+ .gy-stage.gy-nofig .gy-gauges.gy-nog{flex-direction:column;align-items:stretch;gap:1px;padding:2px 8px}
+ /* 没设目标又收掉人形：说明占一行，「每周几组」和「设目标」并排，不多占高度 */
+ .gy-stage.gy-nofig .gy-body:has(>.gy-nog){grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:2px 8px;padding-block:4px}
+ .gy-stage.gy-nofig .gy-gauges.gy-nog{display:contents}
+ .gy-stage.gy-nofig .gy-gauges.gy-nog>.note{grid-area:1/1/2/-1;font-size:11.5px;line-height:1.25}
+ .gy-stage.gy-nofig .gy-gauges.gy-nog>.gy-dark{grid-area:2/2;min-height:40px;padding:0 10px;font-size:12.5px}
+ .gy-stage.gy-nofig .gy-body:has(>.gy-nog)>.gy-vbtn{grid-area:2/1;margin:0}
+ [data-tr] .gy-stage.gy-nofig .gy-gauges.gy-nog>.note .i18n{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 5px;line-height:1.15}
+ [data-tr] .gy-stage.gy-nofig .gy-gauges.gy-nog>.gy-dark .i18n{line-height:1.15}
+}
+/* 休息、有氧日不矮的手机（390×844）：教练那行和休息说明要读得全，折行、不省略；高度从人形那边让 */
+@media (max-width:820px) and (min-height:761px){
+ .gy-wo.gy-noex>.gy-cr:not(.gy-fb){height:auto;min-height:44px;padding-block:4px}
+ .gy-wo.gy-noex>.gy-cr .t,.gy-wo.gy-noex>.gy-cr .t :is(span,.i18n,.fr){white-space:normal;overflow:visible}
+ .gy-wo.gy-noex>.gy-rest>p{display:block;grid-column:1/-1}
+ .gy-wo.gy-noex>.gy-rest>.gy-lbtn{grid-area:1/2}
 }
 /* 人形画不到 --gy-fig-min（gym.js 量）：先收卡头和内边距让出高度（.gy-tight），还不够就连图例整块收掉（.gy-nofig），高度给下面的卡 */
 @media (max-width:820px){
