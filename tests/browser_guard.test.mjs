@@ -132,6 +132,35 @@ describe('浏览器层拦 8790、关闭收尾', { skip, concurrency: 2 }, () => 
     }
   }
 
+  test('浏览器被强杀：全局原子表里不出现带这次随机目录名的名字（漏满了全电脑的截图粘贴都会失败）', { skip: process.platform !== 'win32' && '跳过：原子表只有 Windows 有' }, async () => {
+    const prefix = `wb-atom-${Date.now().toString(36)}-`, tmp = fs.mkdtempSync(path.join(dir, 'atom-'));
+    // 不用 spawnSync：假测试服也在这个进程里，整个进程一停，并行的那条会连不上
+    const exec = promisify(execFile);
+    const forceKill = pid => exec('taskkill', ['/PID', String(pid), '/T', '/F']).then(() => '', e => e.message); // 只结束自己起的这一棵进程树
+    const p = spawn(process.execPath, ['--input-type=module', '-e', `await (await import(${JSON.stringify(HELPER)})).launchHeadlessBrowser(${JSON.stringify(prefix)}); console.log('开好了')`],
+      { timeout: 60000, env: { ...process.env, ...browserEnv, TEMP: tmp, TMP: tmp, TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      let text = '';
+      p.stderr.on('data', d => { text += d; });
+      const exited = new Promise(ok => p.once('exit', () => ok(true)));
+      const opened = await Promise.race([new Promise(ok => p.stdout.once('data', () => ok(true))), exited.then(() => false)]);
+      assert.ok(opened, `浏览器没开起来：${text}`);
+      const said = await forceKill(p.pid);
+      assert.ok(await Promise.race([exited, new Promise(ok => setTimeout(ok, 30000, false).unref())]), `强杀后进程没退（${p.pid}）：${said}`);
+    } finally {
+      if (p.exitCode === null && p.signalCode === null) { await forceKill(p.pid); p.kill(); }
+      // 主进程没了浏览器子进程可能还在：按命令行里的临时目录找出来清掉
+      await browsersLeft({ tmp: path.join(tmp, 'x'), exitAt: Date.now() }).finally(() => removeProfile(tmp, Date.now() + 8000));
+    }
+    const py = `import ctypes;k=ctypes.WinDLL('kernel32');b=ctypes.create_unicode_buffer(256);print(chr(10).join(b.value for i in range(0xC000,0x10000) if k.GlobalGetAtomNameW(i,b,256)))`;
+    const { stdout } = await exec('python', ['-X', 'utf8', '-c', py], { maxBuffer: 1e8 }); // 退出码非 0、输出超限都会抛错
+    const atoms = stdout.split(/\r?\n/).filter(Boolean);
+    assert.ok(16384 - atoms.length >= 100, `原子表快满（${atoms.length}/16384），测不了：新名字写不进去，旧代码也会通过`);
+    const bare = s => s.replace(/[^A-Za-z0-9]/g, ''); // 浏览器起名时会去掉目录名里的 - 之类
+    assert.deepEqual(atoms.filter(n => bare(n).includes(bare(prefix))), [], '出现了带随机目录名的名字');
+    assert.ok(atoms.some(n => n.endsWith('.ud.Default')), '读到的原子表里没有浏览器固定用的名字，这条测试没量到东西');
+  });
+
   for (const page of Object.keys(BANNED_PAGES)) {
     test(`${page} 连禁用端口：假服务零命中，两个脚本都报错退出，不留截图`, async () => {
       const from = hits.length;
@@ -208,6 +237,11 @@ describe('浏览器层拦 8790、关闭收尾', { skip, concurrency: 2 }, () => 
         fs.mkdirSync(at(`${name}/Default`), { recursive: true });
         fs.writeFileSync(at(`${name}/Default/x`), 'x');
       }
+      // 现在的布局：浏览器数据在里面的 ud 子目录，按 ud 的时间算新旧
+      for (const name of ['shot-Ud2501', 'shot-Ud2301', 'shot-UdLive']) {
+        fs.mkdirSync(at(`${name}/ud/Default`), { recursive: true });
+        fs.writeFileSync(at(`${name}/ud/Default/x`), 'x');
+      }
       fs.mkdirSync(at('shot-review/notes'), { recursive: true }); // 手工建的，名字正好对得上
       fs.symlinkSync(outside, at('shot-Old123/link'), 'junction'); // 旧目录里面的链接也不能跟出去
       fs.symlinkSync(outside, at('shot-Link12'), 'junction');
@@ -215,13 +249,14 @@ describe('浏览器层拦 8790、关闭收尾', { skip, concurrency: 2 }, () => 
       busy = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: at('shot-AAbusy'), stdio: ['ignore', 'pipe', 'ignore'] }); // 占着当前目录，删不掉
       await new Promise(ok => busy.stdout.once('data', ok));
       fs.utimesSync(outside, old, old);
-      for (const name of fs.readdirSync(tmp)) { const t = name === 'shot-New123' ? recent : old; fs.lutimesSync(at(name), t, t); }
+      for (const name of fs.readdirSync(tmp)) { const t = ['shot-New123', 'shot-Ud2301'].includes(name) ? recent : old; fs.lutimesSync(at(name), t, t); }
+      for (const [name, t] of [['shot-Ud2501', old], ['shot-Ud2301', recent], ['shot-UdLive', recent]]) fs.utimesSync(at(`${name}/ud`), t, t);
       assert.ok(Date.now() - fs.lstatSync(at('shot-Link12')).mtimeMs > 24 * 3600e3, '链接本身也得是旧的，不然测不出');
     } });
-    const names = fs.readdirSync(r.tmp).filter(f => /Old1|New1|Link1|File1|AAbusy|review/.test(f)).sort(); // 不算这次运行自己的 profile
+    const names = fs.readdirSync(r.tmp).filter(f => /Old1|New1|Link1|File1|AAbusy|review|Ud2|UdLive/.test(f)).sort(); // 不算这次运行自己的 profile
     busy.kill();
     assert.deepEqual({ code: r.code, names, outside: fs.readdirSync(outside) },
-      { code: 0, names: ['a11y-Old123', 'shot-AAbusy', 'shot-File12', 'shot-Link12', 'shot-New123', 'shot-Old1234', 'shot-review', 'shot-test-Old123'], outside: ['keep.txt'] }, r.text);
+      { code: 0, names: ['a11y-Old123', 'shot-AAbusy', 'shot-File12', 'shot-Link12', 'shot-New123', 'shot-Old1234', 'shot-Ud2301', 'shot-UdLive', 'shot-review', 'shot-test-Old123'], outside: ['keep.txt'] }, r.text);
     assert.doesNotMatch(r.text, /AAbusy|EBUSY|EPERM/);
   });
 });

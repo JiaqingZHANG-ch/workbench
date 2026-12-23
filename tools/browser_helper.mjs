@@ -207,11 +207,14 @@ async function sweepOldProfiles(prefix, signal) {
   for (const name of await fs.promises.readdir(root).catch(() => [])) {
     if (signal.aborted) return;
     if (!name.startsWith(prefix) || !/^[A-Za-z0-9]{6}$/.test(name.slice(prefix.length))) continue;
-    const dir = path.join(root, name);
+    const dir = path.join(root, name), ud = path.join(dir, "ud");
     try {
       const st = await fs.promises.lstat(dir);
-      const isProfile = ["Local State", "Default"].some(f => fs.existsSync(path.join(dir, f)));
-      if (st.isDirectory() && isProfile && Date.now() - st.mtimeMs > 24 * 3600e3) await fs.promises.rm(dir, { recursive: true, force: true });
+      // 浏览器数据在 ud 子目录里；旧布局直接在第一层
+      const profile = fs.existsSync(ud) ? ud : dir;
+      const isProfile = ["Local State", "Default"].some(f => fs.existsSync(path.join(profile, f)));
+      const used = Math.max(st.mtimeMs, (await fs.promises.lstat(profile)).mtimeMs); // 浏览器写文件只更新它自己那层的时间
+      if (st.isDirectory() && isProfile && Date.now() - used > 24 * 3600e3) await fs.promises.rm(dir, { recursive: true, force: true });
     } catch {}
   }
 }
@@ -222,7 +225,9 @@ export async function launchHeadlessBrowser(prefix = "wb-check-") {
   const sink = await startBannedSink(host => cdp?.emit("bannedConnection", host));
   const closing = new AbortController();
   sweepOldProfiles(prefix, closing.signal); // 不等它：不拖慢启动
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  // 浏览器被强杀会在 Windows 全局原子表里永久留下一个带用户目录最后一段的名字：固定叫 ud，就只会有这一个
+  const profile = path.join(temp, "ud");
   const browser = spawn(
     exe,
     [
@@ -271,7 +276,7 @@ export async function launchHeadlessBrowser(prefix = "wb-check-") {
     try { browser.kill(); } catch {}
     await sleep(500);
     await new Promise(r => sink.close(r)); // 等最后几个连接报告完（只连不说话的最多 1 秒），调用方在 close() 之后还会再看一次
-    await removeProfile(profile, deadline);
+    await removeProfile(temp, deadline);
     // 前面几步失败都不报，最后统一看浏览器到底结束没有。直接问系统，不等退出事件：机器占满时，结束了的进程要十几秒才收完
     const alive = () => {
       if (hasExited()) return false;
