@@ -265,6 +265,18 @@ it('圆钮和那一行说同一件事：只改了后面几天、教练断线', a
   assert.deepEqual(await both(), ['没连上，照原计划练', '没连上，照原计划练', true]);
 });
 
+it('密钥失效或到上限：回不了话，就不写「教练在等你回一句」', async () => {
+  const ask = makeScene('ask').talk.messages[1], real = s.use;
+  try {
+    for (const scene of ['D', 'rest']) for (const state of ['bad_key', 'no_credit', 'cap']) {
+      s.use = x => { real.call(s, x); s.talk.messages.push({ ...ask, id: 9 }); s.talk.state = state; };
+      await page(scene, { w: 375, h: 667 });
+      const said = await ev(`[document.querySelector('.gy-wo>.gy-cr .t').textContent,document.querySelector('.gy-cbtn').ariaLabel]`);
+      assert.ok(said.every(t => !t.includes('等你回')), `${scene} ${state}：${said}`);
+    }
+  } finally { s.use = real; }
+});
+
 it('记忆：能忘掉、能撤销；返回后焦点回到入口', async () => {
   await page('A');
   await openRow();

@@ -150,7 +150,8 @@ export function mountCoach(ctx) {
   function mood() {
     if (busy()) return 'busy';
     if (down() && !d.coach?.edited && !resting(d)) return 'down';
-    if (lastCard()?.status === 'ask') return 'ask';
+    const dn = down(); // 密钥失效、到上限：点进去回不了话，别说在等他回
+    if (lastCard()?.status === 'ask' && !KEYED.has(dn) && dn !== 'cap') return 'ask';
     if (resting(d)) return 'rest';
     if (d.coach?.changes?.length) return 'changed';
     return !d.coach?.note && data?.edited ? 'later' : ''; // 只改了后面几天
