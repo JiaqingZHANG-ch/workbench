@@ -1,7 +1,7 @@
 // 每一页都载入 home.css，类名又短（.dd .st .gy），漏了限定就会改到别的页：每条选择器都要从首页自己的容器写起。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = f => readFileSync(new URL('../web/' + f, import.meta.url), 'utf8');
 // 开头是 .dash / :where(.dash) / body[data-m=today]，前面最多再带外壳的语言或 body 状态
@@ -44,7 +44,9 @@ test('home.css 每条选择器都限定在首页里', () => {
   assert.deepEqual(bad, [], `${bad.length} 条没限定`);
 });
 
-test('quant.css 里首页小卡那一段也一样', () => {
+const noQuant = !existsSync(new URL('../web/quant.css', import.meta.url)) && '公开版没有这个文件';
+
+test('quant.css 里首页小卡那一段也一样', { skip: noQuant }, () => {
   const m = read('quant.css').match(/\/\* =+ 首页小卡：[\s\S]*?首页小卡到此为止/);
   assert.ok(m, '找不到首页小卡那一段');
   const bad = loose(m[0] + ' */');
