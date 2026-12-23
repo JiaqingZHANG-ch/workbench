@@ -222,7 +222,7 @@ def test_weekly_gain_sources(tmp_path, prep, stars, age, want):
     elif prep:
         days, was = (7, 8400) if prep == "snapshot_7d" else (2, 8800)
         radar.record_star_snapshot(db, "gh:a/b", (NOW.date() - timedelta(days=days)).isoformat(), was)
-    created = (NOW - timedelta(days=age)).isoformat()
+    created = (NOW - timedelta(days=age)).replace(hour=12).isoformat()  # 取当天中午：NOW 的偏移是固定的，跨夏令时的深夜换成本地日期会差一天
     assert radar.weekly_gain(db, "gh:a/b", stars, created, day=DAY) == want
     db.close()
 
