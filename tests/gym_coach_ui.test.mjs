@@ -257,6 +257,14 @@ it('矮手机带译文、人形收掉：每周几组和「恢复练这块」都�
   } finally { s.use = real; }
 });
 
+it('圆钮和那一行说同一件事：只改了后面几天、教练断线', async () => {
+  const both = () => ev(`[document.querySelector('.gy-wo>.gy-cr .t').textContent,document.querySelector('.gy-cbtn').ariaLabel,document.querySelector('.gy-cbtn').classList.contains('on')]`);
+  await page('later', { w: 375, h: 667 });
+  assert.deepEqual(await both(), ['后面几天改过了', '后面几天改过了', true]);
+  await page('F:offline', { w: 375, h: 667 });
+  assert.deepEqual(await both(), ['没连上，照原计划练', '没连上，照原计划练', true]);
+});
+
 it('记忆：能忘掉、能撤销；返回后焦点回到入口', async () => {
   await page('A');
   await openRow();

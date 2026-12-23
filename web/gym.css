@@ -480,6 +480,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-wo>.gy-lb>.gy-cbtn{all:unset;box-sizing:border-box;position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:var(--well);cursor:pointer}
  .gy-wo:has(>.gy-fb)>.gy-lb>.gy-cbtn{display:none}
  .gy-wo>.gy-lb>.gy-cbtn.on::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px #fff}
+ .gy-wo>.gy-lb>.gy-cbtn.down::after{background:var(--warn)} /* 教练用不了 */
  .gy-wo>.gy-lb>.gy-cbtn:focus-visible{box-shadow:var(--focus)}
  .gy-strip{display:none}
  .gy-cap,.gy-wtl{height:100px}
