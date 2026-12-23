@@ -5,6 +5,7 @@
 .nt-act{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .nt-act small{color:var(--ink3);font-size:13px}
 .nt-done{min-height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--m-gym);color:#fff;font:700 14px/1 var(--font);cursor:pointer;box-shadow:0 8px 18px -10px rgba(10,10,10,.45);transition:background-color .2s var(--ease),transform .2s var(--ease)}
+[data-tr] .nt-done:not(.on){background:color-mix(in srgb,var(--m-gym) 76%,#000)} /* 开着译文压深一档，理由见 style.css 的 .i18n */
 .nt-done:hover{transform:translateY(-1px)}
 .nt-done:active{transform:none}
 .nt-done.on{background:color-mix(in srgb,var(--m-course) 12%,#fff);color:#0B7A6B;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--m-course) 30%,transparent)}

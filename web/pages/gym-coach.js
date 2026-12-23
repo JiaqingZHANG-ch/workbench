@@ -93,7 +93,8 @@ export function mountCoach(ctx) {
     Object.assign(S, { draft: '', about: null, down: null, pending: { text, at: Date.now() } });
     keyMsg = '';
     S.ui.paint();
-    ctx.box.querySelector('.gy-wo>.gy-cr')?.replaceWith(row()); // 卡上那行马上写「教练在想」，关掉抽屉也看得到
+    ctx.box.querySelector('.gy-wo>.gy-cr')?.replaceWith(row()); // 卡上那行（矮手机是圆钮）马上写「教练在想」，关掉抽屉也看得到
+    ctx.box.querySelector('.gy-wo>.gy-lb>.gy-cbtn')?.replaceWith(roundBtn());
     const slow = setTimeout(() => S.ui.paint(), 15000);
     let r, mark = { text, last: data?.messages.at(-1)?.id ?? 0 };
     try {
@@ -145,13 +146,21 @@ export function mountCoach(ctx) {
 
   // ---- 训练卡里的一行 ----
   const question = due => `${due.day === ymd(new Date()) ? '今天' : '昨天'} J${due.kind[1]} 练得怎么样？`;
+  // 这会儿该说哪件事：那一行和圆钮共用这个先后。等回话排在休息前面：歇着已经有一整块写着，等回话只有这里说
+  function mood() {
+    if (busy()) return 'busy';
+    if (down() && !d.coach?.edited && !resting(d)) return 'down';
+    if (lastCard()?.status === 'ask') return 'ask';
+    if (resting(d)) return 'rest';
+    return d.coach?.changes?.length ? 'changed' : '';
+  }
   function rowSays() { // [一句话, 右边的小字]
-    const c = d.coach, dn = down(), today = isToday(d.day);
-    if (busy()) return ['教练在想今天怎么改…'];
-    if (resting(d)) return [today ? '教练改过今天的计划' : '教练改过下一次的计划', '看改动'];
-    if (dn && !c?.edited) return [DOWN_ROW[dn], KEYED.has(dn) ? here() && (dn === 'no_key' ? '接上' : '换 key') : dn !== 'cap' && '再试一次'];
-    if (lastCard()?.status === 'ask') return ['教练在等你回一句'];
-    if (c?.changes?.length) {
+    const c = d.coach, dn = down(), today = isToday(d.day), now = mood();
+    if (now === 'busy') return ['教练在想今天怎么改…'];
+    if (now === 'down') return [DOWN_ROW[dn], KEYED.has(dn) ? here() && (dn === 'no_key' ? '接上' : '换 key') : dn !== 'cap' && '再试一次'];
+    if (now === 'ask') return ['教练在等你回一句'];
+    if (now === 'rest') return [today ? '教练改过今天的计划' : '教练改过下一次的计划', '看改动'];
+    if (now === 'changed') {
       const t = c.totals, by = t ? t.sets[1] - t.sets[0] || t.items[1] - t.items[0] : 0, [zh, fr, en] = delta(c);
       const how = by < 0 ? ['轻一点', 'Allégé', 'Lighter'] : by > 0 ? ['多练一点', 'Un peu plus', 'A bit more'] : ['微调', 'Ajusté', 'Adjusted'];
       const day = today ? '今天' : '下一次', rest = `${how[0]}：${zh}`; // 手机上放不下，卡头已经写了哪天，省掉这两个字
@@ -195,8 +204,9 @@ export function mountCoach(ctx) {
   }
   // 矮手机上平时只露这颗圆钮（CSS 切换），不占高度
   function roundBtn() {
-    const on = resting(d) || !!(d.coach?.edited || d.coach?.changes?.length);
-    const b = btn('gy-cbtn' + (on ? ' on' : ''), null, () => open(), { ariaLabel: on ? '教练改过今天的计划，点开看' : '跟教练说一句' });
+    const now = mood(), on = now ? now !== 'busy' && now !== 'down' : !!d.coach?.edited;
+    const says = now === 'busy' ? '教练在想今天怎么改…' : now === 'ask' ? '教练在等你回一句' : !on ? '跟教练说一句' : isToday(d.day) ? '教练改过今天的计划，点开看' : '教练改过下一次的计划';
+    const b = btn('gy-cbtn' + (on ? ' on' : ''), null, () => open(), { ariaLabel: says });
     b.append(icon('whistle'));
     return b;
   }

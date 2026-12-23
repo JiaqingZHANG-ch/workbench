@@ -165,6 +165,8 @@
 .kc-foot{display:flex;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .kc-foot .ls-btn.primary{margin-top:0;background:var(--m-code)}
 .kc-foot .ls-btn.primary:hover{background:color-mix(in srgb,var(--m-code) 88%,#000)}
+[data-tr][data-tr] .ls-btn.primary{background:color-mix(in srgb,var(--primary) 76%,#000)} /* 开着译文压深一档，理由见 style.css 的 .i18n */
+[data-tr][data-tr] .ls-btn.primary:hover{background:color-mix(in srgb,var(--primary) 66%,#000)}
 .kc-foot .ls-btn:disabled{opacity:.4;cursor:default}
 .kc-foot .ls-btn[hidden]{display:none}
 .kc-foot .ls-btn>span{white-space:pre}

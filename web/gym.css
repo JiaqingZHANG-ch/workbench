@@ -691,3 +691,69 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 .scrim .toast{bottom:110px}
 @media (min-width:821px){.scrim.drawer .toast{left:auto;right:calc(12px + min(440px,92vw) / 2);transform:translateX(50%);animation:none}}
 @media (max-width:820px){#modal:has(>.gy-coach){min-height:60dvh;padding-bottom:calc(14px + env(safe-area-inset-bottom))}.modal .gy-coach>h3{font-size:19px}}
+
+/* ===== 界面带译文（每样两行字）时的收紧：只动行距、内边距和并排，译文一个不藏 ===== */
+[data-tr] .gy-go{background:var(--gy-btn)} /* 译文 14px 不算大字，#FF4D2D 上的白字只有 3.3:1 */
+[data-tr] .gy-wo.gy-noex .gy-go{background:none}
+[data-tr] .gy-go .i18n{line-height:1.15}
+[data-tr] .gy-vial-meta .gy-dark{background:#0E7590} /* 青色压深：白字译文 4.9:1 */
+@media (hover:hover){[data-tr] .gy-vial-meta .gy-dark:not(:disabled):hover{background:#0B6079}}
+[data-tr] .gy-wk .i18n{line-height:1.2}
+[data-tr] .gy-wk>.co::after{right:5px}
+@media (min-width:821px){
+ [data-tr] .gy-wo .gy-wh .i18n{flex-direction:row;align-items:baseline;gap:8px}
+ [data-tr] .gy-xt b,[data-tr] .gy-xt.co small{white-space:normal} /* 改过的动作写得长：放两行，不截 */
+ [data-tr] .gy-xt.co small .i18n{white-space:nowrap} /* 原文和它的译文不拆到两行 */
+}
+@media (min-width:821px) and (max-height:860px){
+ [data-tr] .gy-mr{gap:1px}
+ [data-tr] .gy-mr>button{padding-block:3px;row-gap:3px}
+ [data-tr] .gy-mr .i18n{line-height:1.2}
+ [data-tr] .gy-two>.gy-cap{padding-block:12px}
+ [data-tr] .gy-two .i18n{line-height:1.15}
+ [data-tr] .gy-two .gy-big{margin-top:2px}
+ [data-tr] .gy-two .gy-pods{margin-top:6px}
+ [data-tr] .gy-wo>.gy-rest{margin-top:8px;padding-block:6px}
+ [data-tr] .gy-wo>.gy-rest .i18n{line-height:1.25}
+}
+@media (max-width:820px){
+ [data-tr][data-tr] :is(body[data-m=gym] .top h1,.gy-stage .gy-body,.gy-wh,.gy-cap h2,.gy-big,.gy-wtl) .i18n{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 5px;line-height:1.2}
+ [data-tr] .gy-body .gy-gauges .i18n{flex-direction:column;align-items:flex-start}
+ /* 「下次训练 · 今天」走满整行，「开练」落到动作名那行 */
+ [data-tr] .gy-wo>.gy-wt0,[data-tr] .gy-wo>.gy-wt0>div{display:contents}
+ [data-tr] .gy-wo .gy-k{grid-column:1/-1;line-height:1.2}
+ [data-tr] .gy-wo .gy-k .i18n{line-height:1.2}
+ [data-tr] .gy-wo>.gy-lb{grid-row:2;margin-top:4px}
+ [data-tr] :is(.gy-cap:not(.big),.gy-wtl){height:124px;padding:10px}
+ [data-tr] .gy-cap .chev{display:none} /* 两种字并排后没有它的位置；整张卡本来就能点 */
+ [data-tr] .gy-big>small{margin-top:4px}
+ [data-tr=en] .gy-cap :is(.gy-big,.gy-big>small){margin-top:2px}[data-tr=en] .gy-cap .gy-pods{margin-top:4px} /* average / moyenne 要两行 */
+ [data-tr] .gy-gw{padding-right:2px}
+ [data-tr] .gy-bnote>.i18n,[data-tr] .gy-bnote>span{flex:0 1 calc(100% - 20px)} /* 长了在线段右边折行，不掉到线段下面 */
+ [data-tr] .gy-wo:has(>.acute) .gy-k .i18n{flex-direction:row;align-items:baseline;gap:5px}
+ [data-tr] .gy-wo>.gy-rest.acute{padding:8px 12px}
+ [data-tr] .gy-wo>.gy-rest.acute>p{font-size:12px;line-height:1.3}
+ [data-tr] .gy-wo>.gy-rest.acute .i18n{line-height:1.25}
+}
+@media (max-width:820px) and (max-height:760px){
+ [data-tr] :is(.gy-cap:not(.big),.gy-wtl){height:112px}
+ :is(.gy-stage:has(.gy-rest.acute),[data-tr] .gy-stage:has(.gy-rest)) .gy-body{padding:6px 10px;grid-template-rows:auto;align-content:center}
+ :is(.gy-stage:has(.gy-rest.acute),[data-tr] .gy-stage:has(.gy-rest)) .gy-body>.gy-ch{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden} /* 标题只留给读屏，三格自己有名字 */
+ :is(.gy-stage:has(.gy-rest.acute),[data-tr] .gy-stage:has(.gy-rest)) .gy-gauges{margin:0;padding-block:4px}
+}
+/* 急性伤提示占了高度，剩下的画不出看得清的人形：人形和它的图例都不画（带译文时提示更长，高一点的手机也一样） */
+@media (max-width:820px) and (max-height:760px){.gy-stage:has(.gy-rest.acute) :is(.gy-bs,.gy-bnote){display:none}}
+/* 带译文时身体卡收成三格的高度，省下来的给下面三块小卡，柱子画高；矮手机上休息、有氧那块也一样 */
+@media (max-width:820px) and (max-height:860px){
+ [data-tr] .gy-stage:has(.gy-rest.acute) :is(.gy-bs,.gy-bnote){display:none}
+ [data-tr] .gy-stage:has(.gy-rest.acute) .gy-body{flex:none;grid-template-rows:auto}
+ [data-tr] .gy-stage:has(.gy-rest.acute) .gy-r{flex:1;grid-template-rows:auto minmax(0,1fr)}
+ [data-tr] .gy-stage:has(.gy-rest.acute) :is(.gy-cap,.gy-wtl){height:auto}
+}
+@media (max-width:820px) and (max-height:760px){
+ [data-tr] .gy-stage:has(.gy-rest) :is(.gy-bs,.gy-bnote){display:none}
+ [data-tr] .gy-stage:has(.gy-rest) .gy-body{flex:none;grid-template-rows:auto}
+ [data-tr] .gy-stage:has(.gy-rest) .gy-r{flex:1;grid-template-rows:auto minmax(0,1fr)}
+ [data-tr] .gy-stage:has(.gy-rest) :is(.gy-cap,.gy-wtl){height:auto}
+}
+@media (max-width:820px) and (max-height:700px){[data-tr=en] .gy-stage:has(.gy-rest.acute) .gy-body{padding-block:2px}[data-tr=en] .gy-stage:has(.gy-rest.acute) .gy-gauges{padding-block:2px}} /* 英文提示多一行，给小卡的柱子让出高度 */

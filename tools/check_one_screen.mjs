@@ -1,4 +1,4 @@
-// 用法：node tools/check_one_screen.mjs [http://127.0.0.1:8791] [--only gym,gym/train] [--extra "#/course?c=X"]
+// 用法：node tools/check_one_screen.mjs [http://127.0.0.1:8791] [--only gym,gym/train] [--extra "#/course?c=X"] [--tr zh|en]
 // 规矩（用户 11-28 定、11-29 再强调）：工作台每一页，电脑和手机都要一屏看完，不往下滑；放不下就收成入口点开看，
 // 或者在手机上做成左右滑的卡片。这个脚本用本机 Edge（无界面）按十一种尺寸（三种电脑含 1366×768 矮笔记本、四种窄电脑、手机、三种矮手机）打开每一页，量这几件事：
 //   1. 整页能不能往下滑（scrollHeight > 窗口高）
@@ -10,7 +10,8 @@
 //      display:contents 的子项摊平算；sticky、aria-hidden 装饰不算）
 //   7. 本机可选页自己带的检查（tools/local_extra.mjs，没有就跳过）
 // 量的时候模拟「减少动效」（prefers-reduced-motion: reduce），入场动画不算。
-// 只发 GET，不点任何按钮；禁止连接 8790（真库服务），请指向独立测试服（默认 8791）。任何一页不过就以退出码 1 结束。不打开 #/map。
+// --tr：每页先在顶栏翻译菜单里选「Français + 中文 / English」再量（只点这一个，别的按钮不点）。
+// 只发 GET；禁止连接 8790（真库服务），请指向独立测试服（默认 8791）。任何一页不过就以退出码 1 结束。不打开 #/map。
 import {
   APP_READY_EXPR,
   buildSettleExpr,
@@ -36,6 +37,8 @@ const DESKTOP_ONLY = /^#\/learn(\?|$)/;
 // 前沿雷达页是资讯页，允许整页往下滑（仅免第 1 条整页不滚；第 2–6 条照查，并加首屏领域卡完整性检查）
 const ALLOW_PAGE_SCROLL = /^#\/radar(\?|$)/;
 const only = opt("--only");
+const tr = opt("--tr");
+if (args.includes("--tr") && !["zh", "en"].includes(tr)) { console.error("--tr 只能是 zh 或 en"); process.exit(2); }
 const routes = [...(only !== null ? only.split(",") : ROUTES).map(r => "#/" + r), ...(opt("--extra") ? [opt("--extra")] : [])];
 if (routes.some(r => /^#\/map/.test(r))) { console.error("不检查 #/map"); process.exit(2); }
 
@@ -359,6 +362,10 @@ async function measureSizes(sizes) {
             if (result?.value === true) { rendered = true; break; }
           } catch {}
           await sleep(150);
+        }
+        if (rendered && tr) {
+          const { result } = await cdp.send("Runtime.evaluate", { returnByValue: true, expression: `(() => { document.querySelector('.tr-menu button[lang="${tr}"]')?.click(); return document.documentElement.dataset.tr === "${tr}"; })()` });
+          if (result?.value !== true) state.pageErrors.push(`译文没打开：--tr ${tr}`);
         }
         let settled = true;
         if (rendered && SETTLE_MS > 0) {

@@ -200,6 +200,43 @@ it('手机：就医提示不省略，停着的部位在卡上点得到恢复', a
   assert.equal(await ev(`[...document.querySelectorAll('.gy-cbtn')].find(${SEEN})?.ariaLabel`), '教练改过今天的计划，点开看');
 });
 
+it('矮手机：教练等你回话时，圆钮有小圆点，读屏听得出来', async () => {
+  const seen = () => ev(`(b=>b&&[b.ariaLabel,getComputedStyle(b,'::after').content!=='none'])([...document.querySelectorAll('.gy-cbtn')].find(${SEEN}))`);
+  await page('ask', { w: 375, h: 667 });
+  assert.deepEqual(await seen(), ['教练在等你回一句', true]);
+  await page('A', { w: 375, h: 667 });
+  assert.deepEqual(await seen(), ['跟教练说一句', false]);
+});
+
+it('矮手机：回话发出后关抽屉，圆钮马上改写「教练在想」、收掉圆点', async () => {
+  await page('ask', { w: 375, h: 667 });
+  let answer;
+  s.reply = () => new Promise(ok => { answer = ok; });
+  await openRow();
+  await ev(`document.querySelector('.gyc-in').focus()`);
+  await type('练的时候疼');
+  await tap('发送', '.gy-coach');
+  await press('Escape');
+  await until(SHUT, '抽屉关上');
+  assert.deepEqual(await ev(`(b=>[b.ariaLabel,b.classList.contains('on')])([...document.querySelectorAll('.gy-cbtn')].find(${SEEN}))`), ['教练在想今天怎么改…', false]);
+  answer({ status: 'none', text: '', card: makeScene('none').talk.messages[1].card });
+});
+
+it('圆钮和那一行说同一件事：歇着或断线时教练又在等回话', async () => {
+  const both = () => ev(`[document.querySelector('.gy-wo>.gy-cr .t').textContent,document.querySelector('.gy-cbtn').ariaLabel,document.querySelector('.gy-cbtn').classList.contains('on')]`);
+  const ask = makeScene('ask').talk.messages[1], ASK = ['教练在等你回一句', '教练在等你回一句', true];
+  const real = s.use;
+  try {
+    for (const [name, more] of [['rest', {}], ['acute', {}], ['D', { state: 'offline' }]]) {
+      s.use = x => { real.call(s, x); s.talk.messages.push({ ...ask, id: 9 }); Object.assign(s.talk, more); };
+      await page(name, { w: 375, h: 667 });
+      assert.deepEqual(await both(), ASK, name);
+    }
+  } finally { s.use = real; }
+  await page('D', { w: 375, h: 667 });
+  assert.equal((await both())[1], '教练改过今天的计划，点开看');
+});
+
 it('记忆：能忘掉、能撤销；返回后焦点回到入口', async () => {
   await page('A');
   await openRow();
