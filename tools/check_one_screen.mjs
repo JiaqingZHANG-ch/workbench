@@ -259,6 +259,11 @@ function buildMeasureExpr(expectedHash, width, radar = null) {
         out.push('互相压住 ' + name(kids[i]) + ' 和 ' + name(kids[j]) + ' 重叠 ' + Math.round(ox) + '×' + Math.round(oy) + 'px');
       }
     }
+    // 健身页人体图：显示着就得看得清，下限和 gym.css 是同一个数（读不到按 64）
+    for (const s of document.querySelectorAll('#app .gy-figs>svg')) {
+      const h = s.getBoundingClientRect().height, min = parseFloat(css.get(s).getPropertyValue('--gy-fig-min')) || 64;
+      if (s.getClientRects().length && h < min) out.push('人体图只有 ' + Math.round(h) + 'px 高，看不清（至少 ' + min + 'px，放不下就整块收掉）');
+    }
     ${localExtra.CARD_CHECK ?? ""}
     return out;
   })()`;

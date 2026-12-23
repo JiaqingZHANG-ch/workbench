@@ -564,12 +564,27 @@ export async function render(root, alive) {
     if (next.size) note.append(el('i'), el('span', '黑线 = 下次要练'));
     if (most && zeros.length) { const z = el('em'); z.append(el('span', muscleShort(zeros[0][0])), ' 0 · ', el('span', '该补了')); note.append(z); }
     c.append(head, top, stage, note, weekStrip(d.week));
+    fitFig(c);
     c.onclick = e => {
       const p = e.target.closest('.fig [data-m]');
       if (p) muscle(p.dataset.m, vol, d);
       else if (!e.target.closest('button')) volume(vol, d.week);
     };
     return c;
+  }
+
+  // 手机上人形画不到看得清的高度：先收紧身体卡，还不够就整块收掉。每次都从原样量起，不会来回跳
+  function fitFig(c) {
+    const fit = () => {
+      if (!c.isConnected) return ro.disconnect();
+      const svg = c.querySelector('.gy-figs>svg'), low = () => svg.getBoundingClientRect().height < parseFloat(getComputedStyle(c).getPropertyValue('--gy-fig-min'));
+      box.classList.remove('gy-tight', 'gy-nofig');
+      if (!matchMedia('(max-width:820px)').matches) return;
+      if (low()) box.classList.add('gy-tight');
+      if (low()) box.classList.add('gy-nofig');
+    };
+    const ro = new ResizeObserver(fit);
+    [box, c].forEach(x => ro.observe(x));
   }
 
   // J1–J5：当天那个是「去训练页」的链接，别的点了就今天改练那一天；训练页已经记了组时锁住
