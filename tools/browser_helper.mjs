@@ -230,6 +230,8 @@ export async function launchHeadlessBrowser(prefix = "wb-check-") {
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--no-first-run",
+      // 全新 profile 的 Edge 会自动登录并弹同步确认框，弹出后滚轮进不了图文框（跨进程 iframe），被外层页面收走
+      "--disable-features=msImplicitSignin",
       // 按端口认，主机怎么写都算；不用 PAC：它管不到回环地址，<-loopback> 对它也不起作用（Edge、Chrome 159 实测）
       // 开着系统代理时，外部名字能绕过：域名交给代理去连，这条规则管不到，也不报告；localhost、127.0.0.1 照样拦得住。
       // 没加 --no-proxy-server：要靠代理才能加载 Google Fonts 时字体会变，量出来的尺寸就不准
