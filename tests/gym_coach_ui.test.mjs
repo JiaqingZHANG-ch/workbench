@@ -287,11 +287,12 @@ it('密钥失效或到上限：回不了话，就不写「教练在等你回一�
 const painted = async () => { await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); await ev(buildSettleExpr(800, 60)); };
 const switchTr = async lang => { await ev(`document.querySelector('.tr-menu button[lang="${lang}"]').click()`); await painted(); };
 const ENTRY = `(e=>e.getClientRects().length>0&&e.getBoundingClientRect().height>=40)(document.querySelector('.gy-vbtn'))`, FIG_GONE = `!document.querySelector('.gy-figs>svg').getClientRects().length`;
-// 三张小卡：内容超出卡底多少 px、画着的柱子最矮多高
+// 三张小卡：内容超出卡底多少 px、画着的柱子最矮多高、标题的字伸进右内边距多少 px
 const smallCards = () => ev(`(()=>{const seen=e=>e.getClientRects().length,cards=[...document.querySelectorAll('.gy-two>.gy-card')];
   const spill=Math.max(0,...cards.flatMap(c=>[...c.querySelectorAll('*')].filter(seen).map(e=>e.getBoundingClientRect().bottom-c.getBoundingClientRect().bottom)));
   const pods=cards.map(c=>c.querySelector('.gy-pods')).filter(p=>p&&seen(p)).map(p=>Math.round(p.getBoundingClientRect().height));
-  return {n:cards.length,spill:Math.round(spill),low:pods.filter(h=>h<16)}})()`);
+  const edge=Math.max(0,...cards.map(c=>{const h=c.querySelector('h2'),g=document.createRange();g.selectNodeContents(h);return Math.max(...[...g.getClientRects()].map(x=>x.right))-(c.getBoundingClientRect().right-parseFloat(getComputedStyle(c).paddingRight))}));
+  return {n:cards.length,spill:Math.round(spill),low:pods.filter(h=>h<16),edge:Math.round(edge)}})()`);
 
 // 按屏幕尺寸拆开：一条里开太多页面，电脑忙时会撞上 60 秒时限
 for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休息、有氧和训练日', ['rest', 'cardio', 'A', 'B']]]) for (const [w, h] of [[375, 667], [360, 740]]) {
@@ -301,7 +302,7 @@ for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休�
       await page(scene, { lang: 'fr', w, h });
       if (lang !== 'fr') await switchTr(lang); else await painted();
       const r = await smallCards();
-      if (r.n !== 3 || r.spill > 0 || r.low.length) bad.push(`${w}×${h} ${lang} ${scene} ${JSON.stringify(r)}`);
+      if (r.n !== 3 || r.spill > 0 || r.low.length || r.edge > 0) bad.push(`${w}×${h} ${lang} ${scene} ${JSON.stringify(r)}`);
       if (scene === 'rest' || scene === 'cardio') {
         if (lang !== 'fr' && !await ev(ENTRY)) bad.push(`${w}×${h} ${lang} ${scene} 入口按钮没了`);
       }
@@ -311,23 +312,76 @@ for (const [what, scenes] of [['急性伤', ['acute', 'acute:unclear']], ['休�
   });
 }
 
-it('矮手机没设目标、体重读不到：小卡不掉字；人形收掉时有入口（急性伤在「今天」抽屉里）', async () => {
-  const real = s.use, bad = [];
-  try {
-    for (const body of ['nogoal', 'gone']) {
+for (const [body, what] of [['nogoal', '没设目标'], ['gone', '体重读不到']]) for (const [w, h] of [[375, 667], [360, 740]]) {
+  it(`矮手机${what}（${w}×${h}）：小卡不掉字；人形收掉时有入口（急性伤在「今天」抽屉里）`, async () => {
+    const real = s.use, bad = [];
+    try {
       s.use = x => { real.call(s, x); s.body = body; };
-      for (const [w, h] of [[375, 667], [360, 740]]) for (const scene of ['A', 'rest', 'acute']) for (const lang of ['fr', 'zh', 'en']) {
-        // 放不下的一个角落：没设目标 + 急性伤 + 英文译文 + 375×667，就医提示占掉一大半，小卡还会掉约 30px（12-23 记下，没修）
-        if (body === 'nogoal' && scene === 'acute' && lang === 'en' && h === 667) continue;
+      for (const scene of ['A', 'rest', 'acute']) for (const lang of ['fr', 'zh', 'en']) {
         await page(scene, { lang: 'fr', w, h });
         if (lang !== 'fr') await switchTr(lang); else await painted();
         const r = await smallCards(), why = `${body} ${w}×${h} ${lang} ${scene}`;
-        if (r.n !== (body === 'gone' ? 1 : 3) || r.spill > 0 || r.low.length) bad.push(`${why} ${JSON.stringify(r)}`);
+        // 放不下的一个角落：没设目标 + 急性伤 + 英文译文 + 375×667，就医提示占掉一大半。改前掉 31px，不许更糟
+        const most = body === 'nogoal' && scene === 'acute' && lang === 'en' && h === 667 ? 31 : 0;
+        if (r.n !== (body === 'gone' ? 1 : 3) || r.spill > most || r.low.length) bad.push(`${why} ${JSON.stringify(r)}`);
         if (scene !== 'acute' && await ev(FIG_GONE) && !await ev(ENTRY)) bad.push(`${why} 人体图收了却没有入口`);
       }
+    } finally { s.use = real; }
+    assert.deepEqual(bad, []);
+  });
+}
+
+// 现编的数据里小卡都放得下；把体重那张的字人为撑大，走到「掉字 → 收掉人形」那一支。改宽高会让页面重新量
+const swell = async (w, h) => {
+  await ev(`document.head.append(Object.assign(document.createElement('style'),{textContent:'.gy-wtl>.note{font-size:26px!important}'}))`);
+  await br.cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h - 1, deviceScaleFactor: 1, mobile: true });
+  await painted();
+};
+it('矮手机小卡掉字收掉人形：卡头不掉到按钮下面，放回按钮后柱子不留短线', async () => {
+  const real = s.use, bad = [];
+  try {
+    s.use = x => { real.call(s, x); s.body = 'new'; };
+    for (const [w, h] of [[390, 750], [375, 667], [360, 740]]) {
+      await page('A', { w, h });
+      await swell(w, h);
+      const r = await ev(`(()=>{const g=document.querySelector('.gy'),c=document.querySelector('.gy-body>.gy-ch');
+        const under=getComputedStyle(c).position!=='absolute'&&[...document.querySelectorAll('.gy-body>.gy-vbtn,.gy-nog>.gy-dark')].some(b=>b.getClientRects().length&&c.getBoundingClientRect().top>=b.getBoundingClientRect().bottom-1);
+        return {nofig:g.classList.contains('gy-nofig'),under,low:[...g.querySelectorAll('.gy-two .gy-pods')].filter(p=>p.getClientRects().length).map(p=>Math.round(p.getBoundingClientRect().height)).filter(x=>x<16)}})()`);
+      if (!r.nofig || r.under || r.low.length) bad.push(`${w}×${h} ${JSON.stringify(r)}`);
+    }
+    // 按钮放回来以后高度又少了：这几个尺寸不重新量，柱子只剩 15px 以下
+    for (const [w, h] of [[360, 780], [360, 700], [360, 680]]) {
+      await page('rest', { lang: 'fr', w, h });
+      await switchTr('en');
+      await swell(w, h);
+      const low = await ev(`[...document.querySelectorAll('.gy-two .gy-pods')].filter(p=>p.getClientRects().length).map(p=>Math.round(p.getBoundingClientRect().height)).filter(x=>x<16)`);
+      if (low.length) bad.push(`${w}×${h} en rest 柱高 ${low}`);
     }
   } finally { s.use = real; }
   assert.deepEqual(bad, []);
+});
+
+it('没设目标的小卡「设目标」：矮手机收矮但点按区够 40px，高屏还是 42px', async () => {
+  const real = s.use;
+  try {
+    s.use = x => { real.call(s, x); s.body = 'nogoal'; };
+    await page('A', { w: 390, h: 844 });
+    assert.equal(await ev(`Math.round(document.querySelector('.gy-wtl>.gy-tool').getBoundingClientRect().height)`), 42);
+    await page('A', { w: 375, h: 667 });
+    // 中心上下各 19px 都点得到它
+    assert.deepEqual(await ev(`(b=>{const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return [-19.5,19.5].map(d=>document.elementFromPoint(x,y+d)===b)})(document.querySelector('.gy-wtl>.gy-tool'))`), [true, true]);
+  } finally { s.use = real; }
+});
+
+it('睡得少、今天聊过但计划没变：圆钮有圆点，抽屉里看得到原因', async () => {
+  const real = s.use;
+  try {
+    s.use = x => { real.call(s, x); s.talk.messages = makeScene('none').talk.messages; };
+    await page('sleep', { w: 375, h: 667 });
+    assert.equal(await ev(`[...document.querySelectorAll('.gy-cbtn')].find(${SEEN}).classList.contains('on')`), true);
+    await openRow();
+    await has('昨晚只睡了', '.gy-coach .gy-tired');
+  } finally { s.use = real; }
 });
 
 it('急性伤带译文、卡上按钮放不下：「今天」抽屉里点得到每周几组', async () => {
@@ -354,6 +408,9 @@ it('390×844 休息和有氧日：教练那行不省略，休息说明整段露�
       if (lang !== 'fr') await switchTr(lang); else await painted();
       const cut = await ev(`['.gy-cr .t','.gy-rest>p'].filter(q=>[document.querySelector('.gy-wo '+q),...document.querySelectorAll('.gy-wo '+q+' *')].some(e=>getComputedStyle(e).overflow!=='visible'&&(e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)))`);
       if (cut.length) bad.push(`${lang} ${scene} ${cut}`);
+      const out = await ev(`['.gy-cr','.gy-rest'].filter(q=>{const box=document.querySelector('.gy-wo>'+q),b=box.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(box);
+        return box.scrollHeight>box.clientHeight+1||box.scrollWidth>box.clientWidth+1||[...g.getClientRects()].some(r=>r.width&&(r.bottom>b.bottom+1||r.right>b.right+1))||b.bottom>document.querySelector('.gy-wo').getBoundingClientRect().bottom+1})`);
+      if (out.length) bad.push(`${lang} ${scene} 外层裁字 ${out}`);
     }
   } finally { s.use = real; }
   assert.deepEqual(bad, []);

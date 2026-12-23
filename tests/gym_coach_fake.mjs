@@ -72,7 +72,7 @@ export function scene(name) {
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
-// 返回 { base, posts（收到的 POST）, alts（练到一半改成休息时留下的动作带什么替代：{ 动作 id: [动作] }）, use(场景), reply（下一句教练怎么回：函数，可以返回 promise；返回 'cut' = 收到了但连接断在半路）, hold（promise：别的 POST 等它）, body（'nogoal' 没设目标 / 'gone' 体重读不到）, gone0（回到原计划时没有可撤的）, close }
+// 返回 { base, posts（收到的 POST）, alts（练到一半改成休息时留下的动作带什么替代：{ 动作 id: [动作] }）, use(场景), reply（下一句教练怎么回：函数，可以返回 promise；返回 'cut' = 收到了但连接断在半路）, hold（promise：别的 POST 等它）, body（'nogoal' 没设目标 / 'new' 没设目标、手表也没数据 / 'gone' 体重读不到）, gone0（回到原计划时没有可撤的）, close }
 export async function start(port = 0) {
   const s = { posts: [], use(name) { Object.assign(s, scene(name), { was: null, log: {}, past: {} }); s.posts.length = 0; s.reply = s.lost = s.fail = s.hold = s.gone0 = s.alts = s.body = null; }, close() { server.close(); server.closeAllConnections(); } };
   // 和 store.save_session 一样：同一天同一计划只有一份，按动作整项替换，没交的动作不动
@@ -162,7 +162,8 @@ export async function start(port = 0) {
       targets: { kcal: 2000, protein_g: 100, water_ml: 2000, tdee: 2400, basis: '', adjust_total: 0, reasons: [] },
       rings: Object.fromEntries(['training', 'activity', 'sleep', 'water'].map(k => [k, { value: 100, target: 400, done: false, state: '' }])),
       week: Array.from({ length: 7 }, (_, i) => ({ day: plus(i - 6), sleep_min: 400, steps: 5000, active_kcal: 300 })),
-      ...(s.body === 'nogoal' ? { goal: null, plan: null, status: null, targets: null, rings: null, lost: null, progress: null } : {}), // 和 body.summary 没设目标时一样
+      ...(s.body === 'new' ? { week: Array.from({ length: 7 }, (_, i) => ({ day: plus(i - 6), sleep_min: null, steps: null, active_kcal: null })) } : {}),
+      ...(s.body === 'nogoal' || s.body === 'new' ? { goal: null, plan: null, status: null, targets: null, rings: null, lost: null, progress: null } : {}), // 和 body.summary 没设目标时一样
     } }),
     '/api/week': { days: [{ date: plus(0), rows: [['14:00', '15:00', '健身', '习惯']] }] }, '/api/i18n/content': {}, '/api/version': { web: 'test' },
   });

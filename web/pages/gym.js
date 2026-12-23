@@ -595,7 +595,7 @@ export async function render(root, alive) {
       if (lowFig()) box.classList.add('gy-nofig');
       if (lowPods()) box.classList.add('gy-nopods');
       if (!box.classList.contains('gy-nofig') && spills()) { // 小卡的字掉出卡底（没设目标时）：人形让出高度
-        box.classList.add('gy-nofig');
+        box.classList.add('gy-tight', 'gy-nofig'); // tight 一起加：卡头收起来，不然会被排到两个按钮下面
         box.classList.remove('gy-nopods');
         if (lowPods()) box.classList.add('gy-nopods');
       }
@@ -603,7 +603,10 @@ export async function render(root, alive) {
         box.classList.add('gy-novbtn');
         box.classList.remove('gy-nopods'); // 按钮让出了高度，柱子重新量
         if (lowPods()) box.classList.add('gy-nopods');
-        if (spills()) box.classList.remove('gy-novbtn'); // 收了按钮还是放不下：收它没用，放回来
+        if (spills()) { // 收了按钮还是放不下：收它没用，放回来；高度又少了，柱子重新量
+          box.classList.remove('gy-novbtn', 'gy-nopods');
+          if (lowPods()) box.classList.add('gy-nopods');
+        }
       }
     };
     // 切译文时卡片外框可能一点不变（人形收着的时候），所以另外盯 data-tr
