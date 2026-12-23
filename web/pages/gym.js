@@ -476,7 +476,8 @@ export async function render(root, alive) {
     return c;
   }
   const NOTE = '这不是医疗建议。哪里刺痛或关节痛就停，连续两次同一处痛请看医生或理疗师。';
-  const volume = (vol, w) => open([shut(), bars(vol), ...(w ? [weekStrip(w)] : []), el('p', NOTE, { className: 'note' })]);
+  // 停练的肌肉在这里也能恢复：矮手机上人形收掉后，点不到那一块肌肉
+  const volume = (vol, d) => open([shut(), bars(vol), ...d.stopped_muscles.map(mu => stopRow(mu, '恢复练这块')), weekStrip(d.week), el('p', NOTE, { className: 'note' })]);
 
   // 停练的一块：「先不练：X（连续两次痛）」+ 恢复按钮（/api/gym/resume）；黑卡和肌肉抽屉共用
   function stopRow(mu, label = '已好了，恢复') {
@@ -563,12 +564,15 @@ export async function render(root, alive) {
     const note = el('p', null, { className: 'gy-bnote' });
     if (next.size) note.append(el('i'), el('span', '黑线 = 下次要练'));
     if (most && zeros.length) { const z = el('em'); z.append(el('span', muscleShort(zeros[0][0])), ' 0 · ', el('span', '该补了')); note.append(z); }
-    c.append(head, top, stage, note, weekStrip(d.week));
+    const all = el('button', null, { type: 'button', className: 'gy-vbtn' }); // 只在人形收掉时露出来（CSS）
+    all.append(el('span', '每块肌肉每周几组'), icon('next'));
+    all.onclick = () => volume(vol, d);
+    c.append(head, top, stage, note, all, weekStrip(d.week));
     fitFig(c);
     c.onclick = e => {
       const p = e.target.closest('.fig [data-m]');
       if (p) muscle(p.dataset.m, vol, d);
-      else if (!e.target.closest('button')) volume(vol, d.week);
+      else if (!e.target.closest('button')) volume(vol, d);
     };
     return c;
   }

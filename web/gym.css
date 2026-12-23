@@ -23,7 +23,7 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
 @keyframes gy-pop{0%{transform:scale(0)}60%{transform:scale(1.3)}100%{transform:scale(1)}}
 .gy-err:empty{display:none}
 #app>.gy-err:empty+.gy{margin-top:0}
-.gy-hd,.gy-bnote,.gy-strip,.gy-cbtn{display:none}
+.gy-hd,.gy-bnote,.gy-strip,.gy-cbtn,.gy-vbtn{display:none}
 
 /* 卡头：标题 14px 粗体，旁边一句灰字 */
 .gy-ch{flex:none;display:flex;align-items:center;gap:10px;min-height:24px;min-width:0}
@@ -765,6 +765,10 @@ body.settled .gy-stage :is(.reveal,.gy-gr .a,.gy-mr i>b,.fig .m,.wl,.area,.wd,.p
  .gy-stage.gy-nofig .gy-body{flex:none;grid-template-rows:auto}
  .gy-stage.gy-nofig .gy-r{flex:1;grid-template-rows:auto minmax(0,1fr)}
  .gy-stage.gy-nofig :is(.gy-cap,.gy-wtl){height:auto}
+ .gy-stage.gy-nofig .gy-vbtn{all:unset;box-sizing:border-box;position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;margin-top:6px;padding:0 10px 0 14px;border-radius:12px;background:var(--well);font:600 12.5px/1.2 var(--font);color:var(--ink);cursor:pointer}
+ .gy-stage.gy-nofig .gy-vbtn>svg{width:15px;height:15px;fill:none;stroke:var(--ink3);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+ .gy-stage.gy-nofig .gy-vbtn:focus-visible{box-shadow:var(--focus)}
+ [data-tr] .gy-stage.gy-nofig .gy-vbtn .i18n{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 5px}
  /* 练完那句问话要读得全：放不下就折行，这一行跟着长高 */
  .gy-cr.gy-fb{height:auto;min-height:44px}
  .gy-cq{height:auto;min-height:44px}

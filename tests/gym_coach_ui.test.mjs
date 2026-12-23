@@ -237,6 +237,26 @@ it('圆钮和那一行说同一件事：歇着或断线时教练又在等回话'
   assert.equal((await both())[1], '教练改过今天的计划，点开看');
 });
 
+it('矮手机带译文、人形收掉：每周几组和「恢复练这块」都点得到', async () => {
+  const real = s.use;
+  s.use = x => { real.call(s, x); s.next.stopped_muscles = ['chest']; };
+  try {
+    for (const name of ['rest', 'cardio']) for (const lang of ['zh', 'en']) {
+      await page(name, { lang: 'fr', w: 375, h: 667 });
+      await ev(`document.querySelector('.tr-menu button[lang="${lang}"]').click()`);
+      await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); // 无头浏览器偶尔不出帧，逼它画一帧，ResizeObserver 才跑
+      await ev(buildSettleExpr(1000, 60));
+      // 可点区域够大、中心点没被盖住
+      const hit = sel => ev(`(e=>{if(!e||!e.getClientRects().length)return '没有';const r=e.getBoundingClientRect();return r.width>=40&&r.height>=40&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))||Math.round(r.width)+'×'+Math.round(r.height)})(document.querySelector('${sel}'))`);
+      assert.equal(await hit('.gy-vbtn'), true, `${name} ${lang} 每周几组`);
+      await ev(`document.querySelector('.gy-vbtn').click()`);
+      await ev(buildSettleExpr(800, 60));
+      await ev(`document.querySelector('#modal .gy-stop .gy-lbtn').scrollIntoView({block:'center'})`);
+      assert.equal(await hit('#modal .gy-stop .gy-lbtn'), true, `${name} ${lang} 恢复练这块`);
+    }
+  } finally { s.use = real; }
+});
+
 it('记忆：能忘掉、能撤销；返回后焦点回到入口', async () => {
   await page('A');
   await openRow();
