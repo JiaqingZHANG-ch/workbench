@@ -51,16 +51,18 @@ const radarDomains = routes.includes("#/radar")
   : null;
 if (radarDomains?.length) routes.push(`#/radar?d=${(radarDomains.find(d => d.items.length) ?? radarDomains[0]).id}`);
 
-// 真 iPhone Safari 带工具栏时看得见的只有约 660–750 高：除了 390×844 再量三种矮手机；雷达页额外查 1912×914 与 1920×1080 大屏首屏
+// 真 iPhone Safari 带工具栏时看得见的只有约 660–750 高：除了 390×844 再量三种矮手机；雷达页额外查 1912×914 与 1920×1080 大屏首屏；量化页额外查 1181×800（刚过窄电脑断点）和 900×768
 const SIZES = [
   { name: "电脑", width: 1440, height: 900, mobile: false },
   { name: "大屏", width: 1912, height: 914, mobile: false, radarOnly: true },
   { name: "大屏", width: 1920, height: 1080, mobile: false, radarOnly: true },
   { name: "电脑", width: 1280, height: 800, mobile: false },
   { name: "电脑", width: 1366, height: 768, mobile: false },
+  { name: "电脑", width: 1181, height: 800, mobile: false, quantOnly: true },
   { name: "窄电脑", width: 1180, height: 800, mobile: false },
   { name: "窄电脑", width: 1024, height: 768, mobile: false },
   { name: "窄电脑", width: 900, height: 800, mobile: false },
+  { name: "窄电脑", width: 900, height: 768, mobile: false, quantOnly: true },
   { name: "窄电脑", width: 860, height: 800, mobile: false },
   { name: "手机", width: 390, height: 844, mobile: true },
   { name: "矮手机", width: 390, height: 750, mobile: true },
@@ -341,7 +343,7 @@ async function measureSizes(sizes) {
     });
 
     for (const s of sizes) {
-      const activeRoutes = routes.filter(r => !s.radarOnly || ALLOW_PAGE_SCROLL.test(r));
+      const activeRoutes = routes.filter(r => (!s.radarOnly || ALLOW_PAGE_SCROLL.test(r)) && (!s.quantOnly || /^#\/quant\b/.test(r)));
       if (!activeRoutes.length) continue;
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
       await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: s.mobile });
