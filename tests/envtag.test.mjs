@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { envTags } from '../web/envtag.js';
-import { tr } from '../web/i18n.js';
 
 test('平时不显示；测试模式一直显示；版本不一致提醒重启', () => {
   assert.deepEqual(envTags({ test_mode: false, stale: false, running: 'aaa1111', disk: 'aaa1111' }), []);
@@ -12,13 +11,8 @@ test('平时不显示；测试模式一直显示；版本不一致提醒重启',
 
 test('没提交、只改了后端代码：不说「已合并」', () => {
   assert.deepEqual(envTags({ test_mode: false, stale: true, running: 'aaa1111', disk: 'aaa1111' }), ['后端代码改了、还没重启', '正在跑 aaa1111']);
-  assert.ok(tr('后端代码改了、还没重启'));
   // 只合并了网页或文档：提交号不同也不提醒
   assert.deepEqual(envTags({ test_mode: false, stale: false, running: 'aaa1111', disk: 'bbb2222' }), []);
-});
-
-test('标签有法语', () => {
-  for (const t of envTags({ test_mode: true, stale: true, running: 'aaa1111', disk: 'bbb2222' })) assert.ok(tr(t), t);
 });
 
 test('测试模式下朗读只用装在本机的语音：Edge 的在线语音会把文字发给微软', async () => {

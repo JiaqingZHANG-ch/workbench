@@ -5,7 +5,7 @@ import { openBtn } from '../practice-card.js';
 
 // 学习页 #/learn（11-30 照定稿 docs/mockups/2026-11-30-claude/learn.html 落代码）：
 // 四块：路线卡（双环 + W1–W8 航线）、下一步卡（浅紫底 + 三步 + 知识球 + 今天清单）、这周卡（四类同心环 + 百分比图例）、编码能力卡（双环 + 要回头看）。
-// 中文为主、关键词标法语，整页 data-no-i18n 不走翻译层；电脑和手机（含 375×667）一屏不滚。
+// 中文为主、关键词标法语；电脑和手机（含 375×667）一屏不滚。
 const NS = 'http://www.w3.org/2000/svg';
 const KIND = {
   code: { zh: '编码', fr: 'Code', c: 'var(--k-code)', hex: '#0891B2' },
@@ -104,7 +104,6 @@ export async function render(root, alive) {
   document.getElementById('ptitle')?.append(frA);
 
   const page = el('div', null, { className: 'ln fit' });
-  page.dataset.noI18n = '';
   root.append(page);
 
   // 下一步那一课的视频/题数/实验数缓存
@@ -139,7 +138,6 @@ export async function render(root, alive) {
     try { dueData = await getJson('/api/learn/due?limit=6'); } catch { /* 沿用现有 */ }
     if (!alive()) return;
     const wrap = el('div', null, { className: 'ln-dr ln-sr' });
-    wrap.dataset.noI18n = '';
     const cards = (dueData.cards || []).slice();
     let idx = 0, doneCnt = 0;
     const stage = el('div', null, { className: 'ln-sr-stage' });
@@ -281,7 +279,6 @@ export async function render(root, alive) {
     if (!w) return;
     openWeekNo = w.n;
     const wrap = el('div', null, { className: 'ln-dr' });
-    wrap.dataset.noI18n = '';
     const list = el('div', null, { className: 'ln-mlist' });
     list.append(...w.steps.map(drawerRow));
     const headRow = el('div', null, { className: 'ln-dr-top' });
@@ -300,7 +297,6 @@ export async function render(root, alive) {
     try { cat = await getJson('/api/lessons/catalog'); } catch {
       if (alive()) {
         const w = el('div', null, { className: 'ln-dr' });
-        w.dataset.noI18n = '';
         w.append(shut(), el('h3', '全部课'), failNote('课程目录'));
         openModal([w], true);
       }
@@ -308,7 +304,6 @@ export async function render(root, alive) {
     }
     if (!alive()) return;
     const wrap = el('div', null, { className: 'ln-dr' });
-    wrap.dataset.noI18n = '';
     const box = el('div', null, { className: 'ln-cat' });
     for (const g of cat) {
       box.append(el('h4', g.name));

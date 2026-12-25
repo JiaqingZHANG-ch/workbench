@@ -4,7 +4,7 @@ import { ico } from './cards.js';
 // 练习卡（从 pages/practice.js 挪出来，课页、编码课页、#/practice 共用）
 export const say = (box, cls, ...kids) => { box.className = 'px-res ' + cls; box.replaceChildren(...kids); };
 
-export const CODE = /^(c|py|pj)\d/; // 项目实验（pj）也不整段翻译
+export const CODE = /^(c|py|pj)\d/;
 // 老师的话里 `反引号` 包起来的显示成行内代码
 const line = t => { const p = el('p'); p.append(...t.split('`').map((s, k) => (k % 2 ? el('code', s) : s))); return p; };
 
@@ -37,7 +37,6 @@ export function openBtn(id, f, res) {
 export function card(x, i, open, { tutor = false, onGreen } = {}) {
   const ok = x.done && !x.redo;  // 该重写的题先拿掉勾，重写对了再算
   const c = el('details', null, { className: 'hc hc-static px' + (ok ? ' done' : ''), open });
-  if (CODE.test(x.id)) c.dataset.noI18n = '';  // 编码课不整段翻译，关键名词括号里已写法语（用户 11-27）
   const sum = el('summary'), no = el('i', ok ? '' : String(i + 1));
   if (ok) no.append(ico('ok'));
   const lv = el('span', null, { className: 'px-lv', title: `难度 ${x.level} / 3` });

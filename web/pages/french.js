@@ -19,9 +19,8 @@ const P = {
   ear: 'M6 10a6 6 0 1 1 12 0c0 3-2.5 4-3.5 5.5S13 20 10.5 20M9.5 10a2.5 2.5 0 0 1 5 0',
 };
 const ic = (name, cls = 'fx-i') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<path d="${P[name]}"/>`; return s; };
-const fr = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'fr'; n.dataset.noI18n = ''; return n; };
-// 内容里的中文（卡片题目、AI 的解释）不交给界面翻译：题目一翻成法语，答案就露了
-const zh = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'zh'; n.dataset.noI18n = ''; return n; };
+const fr = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'fr'; return n; };
+const zh = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'zh'; return n; };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // 轻量 3D 视差纸面扫光（纯 GPU transform + --mx/--my，无需 WebGL）
 function bindCardSheen(card, maxDeg = 4.5) {
@@ -43,7 +42,7 @@ function bindCardSheen(card, maxDeg = 4.5) {
   });
 }
 const morph = f => (document.startViewTransition && !calm() ? document.startViewTransition(f).finished.catch(() => {}) : Promise.resolve(f()));
-const WD = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+const WD = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const iso = (D = new Date()) => `${D.getFullYear()}-${String(D.getMonth() + 1).padStart(2, '0')}-${String(D.getDate()).padStart(2, '0')}`;
 const ask = async (url, body) => { const r = await postJson(url, body); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || '没记上'); return r.json(); };
 
@@ -138,7 +137,6 @@ function paintBand(band, d, p) {
   big.append(el('b', String(n)), el('span', ' / 5 天'));
   wk.append(el('small', '本周'), big, el('p', '7 天里练 5 天就满，漏一天不清零'));
   const path = el('ol', null, { className: 'fx-path', ariaLabel: `本周练了 ${n} 天，目标 5 天` });
-  path.dataset.noI18n = '';
   path.append(...week.map((x, i) => {
     const now = x.date === today, past = x.date < today;
     const li = el('li', null, { className: [x.done ? 'on' : '', now ? 'now' : '', past ? 'past' : ''].join(' ').trim() });
@@ -154,7 +152,7 @@ function paintBand(band, d, p) {
       band.dataset.half = `${+leftDone}${+rightDone}`;
       dot.append(el('b', `${+leftDone + +rightDone}/2`));
     } else if (x.done) dot.append(ic('ok'));
-    li.append(dot, el('small', `${WD[i]} ${+x.date.slice(8)}${now ? ' · auj.' : ''}`));
+    li.append(dot, el('small', `${WD[i]} ${+x.date.slice(8)}${now ? ' · 今天' : ''}`));
     li.title = now ? `今天：5 秒接话${leftDone ? '已练' : '还没练'}，场景对聊/语岛${rightDone ? '已练' : '还没练'}` : x.done ? '练过了' : past ? '这天没练' : '';
     return li;
   }));
@@ -207,7 +205,6 @@ function stepReaction(d, p, go, state) {
 
     pills.replaceChildren(...p.packs.map(pk => {
       const b = el('button', `${pk.icon} ${pk.zh}`, { type: 'button', className: 'fx-pill' + (pk.id === pack.id ? ' on' : '') });
-      b.dataset.noI18n = '';
       b.onclick = () => { state.reactPack = pk.id; paint(); };
       return b;
     }));
@@ -260,7 +257,6 @@ function stepChat(d, p, go, state) {
   function paint() {
     pills.replaceChildren(...tabItems.map(tb => {
       const b = el('button', tb.label, { type: 'button', className: 'fx-pill' + (tb.id === state.chatTab ? ' on' : '') });
-      b.dataset.noI18n = '';
       b.onclick = () => { state.chatTab = tb.id; paint(); };
       return b;
     }));
@@ -273,7 +269,6 @@ function stepChat(d, p, go, state) {
       const row = el('div', null, { className: 'fx-isl-chips' });
       p.islands.forEach(item => {
         const c = el('button', `${item.icon} ${item.zh}`, { type: 'button', className: 'fx-chip fx-chip-btn' + (item.id === isl.id ? ' on' : '') });
-        c.dataset.noI18n = '';
         c.onclick = () => { state.islandId = item.id; paint(); };
         row.append(c);
       });
@@ -359,7 +354,7 @@ function stats(d, packs, first) {
   const prev = known.length > 1 ? known.at(-2) : null, empty = p.rate.length - known.length;
   const note = el('p');
   const bits = [prev && `上一周 ${fmtNum(prev.taux)}`, empty && `${empty} 周没数据（斜纹）`].filter(Boolean);
-  bits.forEach((b, k) => note.append(...(k ? [el('span', ' · ')] : []), el('span', b))); // 分开放，界面翻译才认得每一段
+  bits.forEach((b, k) => note.append(...(k ? [el('span', ' · ')] : []), el('span', b)));
   if (!bits.length) note.textContent = '最近 6 周';
   a.append(sh('每 100 词错几个', '越低越好'), nums, note);
   if (last) first ? count(v, last.taux, fmtNum) : (v.textContent = fmtNum(last.taux));
@@ -525,7 +520,6 @@ function cardsStage(d, home, synced, next) {
       topRow.append(el('span', voiceStatus || '在听……直接跟着读', { className: 'fx-chk-badge live' }));
     }
     const line = el('p', null, { className: 'fx-chk-said', lang: 'fr' });
-    line.dataset.noI18n = '';
     if (attemptDiff && attemptDiff.said.length) {
       attemptDiff.said.forEach((tok, idx) => {
         if (idx) line.append(' ');
@@ -766,7 +760,7 @@ function speakStage(d, home, synced) {
     listenSc.onclick = () => say(d.scene.fr, listenSc, 0.92);
     scRow.append(listenSc);
   }
-  left.append(scRow, zh('p', d.scene.zh, 'fx-scz'), focusRows(d.focus));
+  left.append(scRow, focusRows(d.focus));
 
   const mic = el('button', null, { type: 'button', className: 'fx-mic fx-orb big' });
   const micT = el('span', '开始说'), clock = el('span', '', { className: 'fx-clock' });
@@ -783,7 +777,6 @@ function speakStage(d, home, synced) {
   const wcEl = el('small', '0 词', { className: 'fx-wc' });
   const editor = el('textarea', null, { className: 'fx-type fx-live-ed', rows: 5, placeholder: '点左边话筒说法语，说的话会实时出现在这里（也能直接修改）…', lang: 'fr' });
   const interimBar = el('p', '', { className: 'fx-interim-bar', lang: 'fr' });
-  interimBar.dataset.noI18n = '';
   interimBar.hidden = true;
   const sendBtn = el('button', '立刻纠正', { type: 'button', className: 'fx-go fx-send' });
   const clearBtn = el('button', '清空重说', { type: 'button', className: 'fx-tl ghost fx-clr' });
@@ -805,7 +798,6 @@ function speakStage(d, home, synced) {
     if (diff) topR.append(el('span', diffBadgeText(diff, true), { className: 'fx-chk-badge ' + diff.verdict }));
     else topR.append(el('span', '在听……照着上面的地道说法大声读', { className: 'fx-chk-badge live' }));
     const line = el('p', null, { className: 'fx-chk-said', lang: 'fr' });
-    line.dataset.noI18n = '';
     if (diff && diff.said.length) {
       diff.said.forEach((tok, idx) => {
         if (idx) line.append(' ');
@@ -879,7 +871,7 @@ function speakStage(d, home, synced) {
   const SR_OK = asr.supported();
   status.textContent = SR_OK ? '点一下开始说，停顿不会断；说完点「立刻纠正」，马上出完整改法与地道示范。' : '这个浏览器不能听写，在右边打字后点「立刻纠正」。';
   if (!SR_OK) {
-    editor.placeholder = 'Écris ce que tu dirais…';
+    editor.placeholder = '用法语写你会怎么说…';
     mic.disabled = true;
   }
 

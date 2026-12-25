@@ -4,7 +4,7 @@ import { card } from '../practice-card.js';
 
 // #/code 编码课（用户 11-27）：#/code 是整张路线图（11-28），#/code?lv=2 是一级的课，#/code?lv=1&id=py02 是一课：
 // 视频 → 讲给十五岁的你 → 电脑一步步怎么跑 → 常见的错 → 法语关键词 → 先猜后看 → 三个实验（红了 AI 老师带着改）
-// 整页不做自动翻译：讲解是中文，关键名词括号里已经写了法语（用户 11-27）
+// 讲解是中文，关键名词括号里已经写了法语（用户 11-27）
 
 // 讲解里的 Markdown：### 小标题、表格、```代码块、- / 1. 列表、> 引用、`行内代码`、**加粗**。只造元素，不塞 HTML
 function inline(t) {
@@ -122,7 +122,6 @@ export async function render(root, alive, q) {
   const id = q.get('id'), lv = q.get('lv');
   // 路线图和一级：一屏（11-29），列表在自己框里滚；一课：整页往下滑，不再塞进小框（用户 11-30）
   const box = el('div', null, { className: 'ls kc' + (id ? '' : ' fit') });
-  if (id || lv) box.dataset.noI18n = '';  // 课和级的正文是学习内容，不翻；路线图那页的界面字照常翻（11-28 体检）
   root.append(box);
   return id ? one(box, alive, id, q.get('ex')) : lv ? level(box, alive, +lv) : roadmap(box, alive);
 }

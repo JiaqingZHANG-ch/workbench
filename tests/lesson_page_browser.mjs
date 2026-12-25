@@ -32,7 +32,6 @@ await new Promise(r => slow.listen(0, '127.0.0.1', r));
 try {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    try { localStorage.setItem('wb-lang', 'zh'); } catch {} // 沙箱页和 about:blank 里读不了
     window.__probe = {}; window.__listening = 0;
     addEventListener('message', e => { if (e.data?.probe) __probe[e.data.probe] = e.data.v; });
     const add = window.addEventListener, off = window.removeEventListener;

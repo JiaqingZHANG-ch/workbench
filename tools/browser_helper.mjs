@@ -310,7 +310,7 @@ export async function launchHeadlessBrowser(prefix = "wb-check-") {
 
 export async function installReadOnlyFetchGuard(
   cdp,
-  { expectedOrigin, allowedFontOrigins, onBlocked, silentBlockPaths = [] },
+  { expectedOrigin, allowedFontOrigins, onBlocked },
 ) {
   // 第二个参数 true 表示碰了 8790；别从文字里找 8790，测试服端口可能是 18790
   cdp.on("bannedConnection", host => onBlocked(`拦截非测试服请求 ${host}（禁止连接 8790；不经页面拦截的连接：Worker、预渲染、WebSocket 等）`, true));
@@ -332,9 +332,7 @@ export async function installReadOnlyFetchGuard(
     }
     const orig = reqParsed ? reqParsed.origin.toLowerCase() : "";
     if (method !== "GET" && method !== "HEAD") {
-      // 某些后台定时只上报缺词（如 POST /api/i18n/missing）：依然在网络层拦截不落库，但可按需不记为交互失败
-      const isSilent = orig === expectedOrigin && reqParsed && silentBlockPaths.includes(reqParsed.pathname);
-      if (!isSilent) onBlocked(`拦截非 GET 请求 ${method} ${reqUrl}`);
+      onBlocked(`拦截非 GET 请求 ${method} ${reqUrl}`);
       fail();
       return;
     }

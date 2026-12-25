@@ -3,7 +3,7 @@ import { muscleName } from '../muscles.js';
 import { figure } from '../figure.js';
 import { every, onLeave, retryLater } from '../app.js';
 import { ico, ringW } from '../cards.js';
-import { allSets, blank, fill, kgOk, pull, said, swapsById, sync, unsaved } from '../gym-logic.js';
+import { allSets, blank, fill, kgOk, pull, swapsById, sync, unsaved } from '../gym-logic.js';
 
 // 开始训练：一次一个超级组，A/B 两张动作卡；每组点一下记下，接着自动休息倒计时；全部做完一次保存
 // 记了一半的存在 localStorage，切页、刷新、关掉再开都还在；过了零点还没存上的挪到 OLD，存回它自己那天；保存成功才清
@@ -18,17 +18,12 @@ const EQUIP = { machine: '器械', cable: '龙门架', dumbbell: '哑铃', smith
 export const PART = { chest: '胸', back: '背', front_delts: '肩', side_delts: '肩', rear_delts: '肩', biceps: '手臂', brachialis: '手臂', forearms: '手臂', triceps: '手臂', abs: '腹', obliques: '腹', quads: '腿', hamstrings: '腿', glutes: '腿', calves: '腿' };
 const today = () => new Date().toLocaleDateString('sv');
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-const num = v => Number(v).toLocaleString(document.documentElement.lang || 'zh'); // 法语界面写 2,5；输入框里照旧用点
+const num = v => Number(v).toLocaleString('zh');
 
-// 法语界面（i18n.js 开着时 <html> 有 bi）动作名用法语、中文做小字；纯中文界面反过来
-const FR = () => document.documentElement.classList.contains('bi');
-export const nameOf = x => (FR() ? x.fr : x.zh);
-// 副名：纯中文界面附法语名；法语界面只在翻译选了中文时露中文名（.sub-n，style.css），平时不夹中文。
-// pre / post 是和旁边文字之间的「 · 」，跟着副名一起藏
+export const nameOf = x => x.zh;
+// 副名：中文动作名后面附的法语名。pre / post 是和旁边文字之间的「 · 」
 export function subName(x, pre = '', post = '') {
-  const s = el('span', pre + (FR() ? x.zh : x.fr) + post, { lang: FR() ? 'zh' : 'fr', className: 'sub-n' });
-  s.dataset.noI18n = '';
-  return s;
+  return el('span', pre + x.fr + post, { lang: 'fr', className: 'sub-n' });
 }
 
 // 样稿里的线条图标（cards.js 没有的几样）
@@ -359,7 +354,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
   if (!d.pairs.length || (d.coach && d.coach.mode !== 'train')) { // 教练把今天改成休息 / 轻松有氧 / 先别练：pairs 里可能还留着做过的动作，也不能接着记
     const box = el('section', null, { className: 'gy-off-train' }), c = el('div', null, { className: 'solid gy-done' }), t = el('div'), k = d.coach || {};
     const why = el('p');
-    why.append(...said(k.why));
+    why.append(k.why || '');
     t.append(el('h2', k.acute ? '今天先别练' : k.mode === 'cardio' ? '轻松有氧' : d.day === today() ? '今天休息' : '下一次休息'), ...(k.cardio_min ? [el('p', `${k.cardio_min} 分钟`)] : []), ...(k.why ? [why] : []));
     c.append(t);
     box.append(c);
@@ -861,7 +856,7 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
       ul.append(...up.map(([x, a, b]) => { const li = el('li'); li.append(el('span', nameOf(x)), el('b', `${num(a)} → ${num(b)} kg`)); return li; }));
       box.append(el('h3', '比上次重了'), ul);
     }
-    const hit = el('div', null, { className: 'sum-hit' }); // 部位一个一个做成胶囊，翻译才能逐个认出来
+    const hit = el('div', null, { className: 'sum-hit' }); // 部位一个一个做成胶囊
     hit.append(el('span', '今天练到：'), ...[...new Set(did.map(x => muscleName(x.primary)))].map(m => el('span', m, { className: 'sum-m' })));
     if (did.length) box.append(hit);
     const row = endRow(s.day, s, again);
@@ -902,7 +897,6 @@ export async function render(root, here, q, skip = false) { // skip：前几天�
       if (!off && done) { const f = el('b'); f.style.width = done / all * 100 + '%'; bar.append(f); }
       const lab = el('span', null, { className: 'nm' });
       lab.append(el('em', String(i + 1)), ' ', el('span', nm)); // 手机上格子窄，只露编号和小图（CSS）
-      lab.dataset.noI18n = '';
       // 格子里放动作小线稿（12-01 审核：以前只有 1–5，认不出哪格是哪项）；两张图就是超级组
       const th = el('span', null, { className: 'thumbs', ariaHidden: 'true' });
       th.append(...xs.map(x => el('img', null, { src: `/img/ex/${x.id}.svg`, alt: '', loading: 'lazy' })));

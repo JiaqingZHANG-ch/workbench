@@ -1,4 +1,3 @@
-import { bi, tr } from './i18n.js';
 
 // 「J 几排在哪天」只有日历条（/api/gym/next 的 week.days）说了算：换一天练以后会整条挪动，教练的话里存着的日期是旧的。
 // x = 教练改动里后面的一节 { kind, mode }；old = 收起来的旧改动，只讲当时改了什么。返回 { day }；这周没排到 day 是 null；整条已经不管用了返回 null
@@ -83,45 +82,4 @@ export async function sync(s, io, { end = false, skipped = () => [] } = {}) {
     if (why !== 'stale') return why;
   }
   return '没保存成功，请稍后再试';
-}
-
-// ---- 教练那边由程序写死的话（coach.py、plan.py）：认得的给译文，剩下的是私人的，原样 ----
-export const FIXED = ['你说的情况可能是急性伤：今天别练了，先休息；没缓解或者加重就去看医生。好了以后告诉我，再接着排。',
-  '这一节的动作都牵涉到疼的地方，或者是你不想做的，没有能练的了。休息，或者轻松走 20 分钟。',
-  '记下了。是浑身累，还是哪块累？', '你说有地方疼，具体是哪里？我先不给你加重量和组数。',
-  '不疼了的动作放回来了。', '之前不想做的动作放回来了。', '你不想做的动作先拿掉了。',
-  '我还在想的时候，这一节已经变了（练完了，或者换了一天），你要改的那版我没用上。', '还想改就再说一句，我照现在的来。',
-  '这周和下周都没有要练的日子，没有哪天可以歇，所以没改。', '没全照你说的改成：', '有几处跟着变了。', '别的没动，换个说法再试一次也行。', '这次没改成，计划我没动。换个说法再试一次也行。',
-  '这个 key 用不了了，换一个就行。', '这个 key 没有额度了。', '教练还没接上，先在电脑上填一个 Claude 的 key。', '教练这边出错了，要修。',
-  '等太久了，没等到教练回话。', '没连上网。', '教练那边这会儿忙不过来。', '你刚才那句还在。'];
-const ZONE = '(?:肩|脖子|手肘|手腕|腰|髋|膝盖|脚踝|胸|背|二头|前臂|三头|肚子|大腿前侧|大腿后侧|屁股|小腿|别处)'; // rules.py 的 REGIONS
-const zones = (t, lang) => t.split('、').map(z => tr(z, lang).toLowerCase()).join(', ');
-const FILL = [
-  [`牵涉到(${ZONE}(?:、${ZONE})*)的动作我先拿掉了，不疼了点「恢复」。`, z => `J'ai retiré ce qui sollicite cette zone : ${zones(z, 'fr')}. Quand ça ne fait plus mal, touche « Reprendre ».`,
-    z => `I took out the exercises that load this area: ${zones(z, 'en')}. When it no longer hurts, tap “Resume”.`],
-  [`(${ZONE})疼，先停`, z => `Douleur (${zones(z, 'fr')}) : en pause`, z => `Pain (${zones(z, 'en')}): paused`],
-  ['这个月约用了 \\$([\\d.]+)，到上限了，下个月 1 号恢复。', n => `Environ ${n} $ ce mois-ci : plafond atteint, reprise le 1er.`, n => `About $${n} this month: limit reached, back on the 1st.`],
-];
-const KNOWN = new RegExp([...FIXED.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), ...FILL.map(([re]) => re.replace(/\((?!\?)/g, '(?:'))].join('|'), 'g');
-export function pieces(text) {
-  const out = [];
-  let at = 0;
-  for (const m of (text || '').matchAll(KNOWN)) {
-    if (m.index > at) out.push({ zh: text.slice(at, m.index) });
-    const zh = m[0], f = FILL.map(([re, fr, en]) => [zh.match(`^${re}$`), fr, en]).find(([x]) => x);
-    out.push(f ? { zh, fr: f[1](f[0][1]), en: f[2](f[0][1]) } : { zh, fr: tr(zh), en: tr(zh, 'en') });
-    at = m.index + zh.length;
-  }
-  if (text && at < text.length) out.push({ zh: text.slice(at) });
-  return out;
-}
-// 教练的一段话 → 几个节点。都不进待译清单
-export function said(text) {
-  const FR = document.documentElement.classList.contains('bi');
-  return pieces(text).flatMap((p, i) => {
-    const e = document.createElement('span');
-    e.dataset.noI18n = '';
-    e.append(FR && p.fr ? bi(p.fr, p.zh, p.en) : p.zh);
-    return FR && i ? [' ', e] : [e];
-  });
 }

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
 const read = f => readFileSync(new URL('../web/' + f, import.meta.url), 'utf8');
-// 开头是 .dash / :where(.dash) / body[data-m=today]，前面最多再带外壳的语言或 body 状态
-const SCOPED = /^(?:(?:\[data-tr(?:=\w+)?\]|body[.\w-]*) )?(?::where\(\.dash\)|\.dash)(?![\w-])|^body\[data-m=today\]/;
+// 开头是 .dash / :where(.dash) / body[data-m=today]，前面最多再带 body 状态
+const SCOPED = /^(?:body[.\w-]* )?(?::where\(\.dash\)|\.dash)(?![\w-])|^body\[data-m=today\]/;
 
 // 所有选择器，连 @media / @container 里面的；@keyframes、@font-face 没有选择器，跳过
 function selectors(css) {
@@ -34,7 +34,7 @@ const loose = css => selectors(css).filter(s => !SCOPED.test(s));
 
 test('查得出漏网的：并列里漏一个、媒体查询里、容器查询里、只在 :not 里提到首页', () => {
   const css = `/* .x{} */ .dash .a,.b:is(.c,.d){content:"}{"} @media (max-width:9px){:where(.dash) .e{} .f{}}
-    @container (max-width:9px){.g::after{}} @keyframes k{from{opacity:0}} .h:not(.dash *){} .dash-x .i{} [data-tr=zh] .dash .j{} body[data-m=today] .k{}`;
+    @container (max-width:9px){.g::after{}} @keyframes k{from{opacity:0}} .h:not(.dash *){} .dash-x .i{} body.settled .dash .j{} body[data-m=today] .k{}`;
   assert.deepEqual(loose(css), ['.b:is(.c,.d)', '.f', '.g::after', '.h:not(.dash *)', '.dash-x .i']);
 });
 

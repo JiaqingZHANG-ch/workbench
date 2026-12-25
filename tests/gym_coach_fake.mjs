@@ -151,7 +151,6 @@ export async function start(port = 0) {
       Object.assign(s.talk, { state: 'ok', key: { saved: true, ok: true, here: true } });
       return { ok: true, shadowed: false, text: '已存好、能用' };
     },
-    '/api/i18n/missing': () => ({ ok: true }),
   };
   const GET = q => ({
     '/api/gym/day': { on: q.get('day'), deload: false, saved: { ...(q.get('day') === plus(0) && s.next.open ? { [s.next.kind]: s.next.open.logged } : {}), ...Object.fromEntries(Object.keys(book(q.get('day'))).map(k => [k, rows(k, book(q.get('day')))])) } },
@@ -165,7 +164,7 @@ export async function start(port = 0) {
       ...(s.body === 'new' ? { week: Array.from({ length: 7 }, (_, i) => ({ day: plus(i - 6), sleep_min: null, steps: null, active_kcal: null })) } : {}),
       ...(s.body === 'nogoal' || s.body === 'new' ? { goal: null, plan: null, status: null, targets: null, rings: null, lost: null, progress: null } : {}), // 和 body.summary 没设目标时一样
     } }),
-    '/api/week': { days: [{ date: plus(0), rows: [['14:00', '15:00', '健身', '习惯']] }] }, '/api/i18n/content': {}, '/api/version': { web: 'test' },
+    '/api/week': { days: [{ date: plus(0), rows: [['14:00', '15:00', '健身', '习惯']] }] }, '/api/version': { web: 'test' },
   });
   const server = http.createServer(async (q, r) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname, f = path.join(WEB, p === '/' ? 'index.html' : p);

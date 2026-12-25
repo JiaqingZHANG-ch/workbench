@@ -2,8 +2,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FIXED, allSets, blank, fill, kgOk, laterDay, logBody, pieces, received, swapsById, sync, unsaved, unsay } from '../web/gym-logic.js';
-import { tr } from '../web/i18n.js';
+import { allSets, blank, fill, kgOk, laterDay, logBody, received, swapsById, sync, unsaved, unsay } from '../web/gym-logic.js';
 import { plus, scene, start } from './gym_coach_fake.mjs';
 
 const week = kinds => kinds.map((kind, i) => ({ day: `2026-11-${30 + i}`.replace(/11-3([1-6])/, (_, n) => `12-0${n}`), kind, state: 'planned', coached: false }));
@@ -301,30 +300,9 @@ test('本机已经有 0 公斤的组：一组一组找出来，补上或删掉�
   });
 });
 
-// ---- 程序写死的话要有译文，私人的话不许混进去 ----
-test('教练的固定文案：每句都有法语和英语，而且后端真的这么写', () => {
+// ---- 程序写死的话 ----
+test('key 被环境变量盖住时的那句提示，不提「环境变量」', () => {
   const py = ['coach', 'plan'].map(f => fs.readFileSync(new URL(`../src/workbench/gym/${f}.py`, import.meta.url), 'utf8')).join('\n');
-  for (const t of FIXED) {
-    assert.ok(tr(t) && tr(t, 'en'), `缺译文：${t}`);
-    assert.ok(py.includes(t.replace(/。$/, '')), `后端已经不这么写了：${t}`);
-  }
-  assert.match(py, /牵涉到\{.*\}的动作我先拿掉了，不疼了点「恢复」。/);
-  assert.match(py, /疼，先停"/);
   const shadow = py.match(/"shadowed": True, "text": "([^"]+)"/)[1];
-  assert.ok(tr(shadow) && tr(shadow, 'en'));
   assert.doesNotMatch(shadow, /环境变量/);
-});
-
-test('一段话里只认程序写的那几句，其余原样、不翻', () => {
-  const p = pieces('我的私事。牵涉到肩、腰的动作我先拿掉了，不疼了点「恢复」。你说有地方疼，具体是哪里？我先不给你加重量和组数。');
-  assert.deepEqual(p.map(x => !!x.fr && !!x.en), [false, true, true]);
-  assert.equal(p[0].zh, '我的私事。');
-  assert.match(p[1].fr, /épaules, bas du dos/);
-  assert.match(p[1].en, /shoulders, lower back/);
-  assert.equal(p.map(x => x.zh).join(''), '我的私事。牵涉到肩、腰的动作我先拿掉了，不疼了点「恢复」。你说有地方疼，具体是哪里？我先不给你加重量和组数。');
-  assert.deepEqual(pieces('牵涉到我朋友的动作我先拿掉了，不疼了点「恢复」。').map(x => x.fr), [undefined]);
-  assert.match(pieces('膝盖疼，先停')[0].fr, /genou/);
-  assert.match(pieces('这个月约用了 $30，到上限了，下个月 1 号恢复。')[0].en, /\$30/);
-  assert.deepEqual(pieces(''), []);
-  for (const z of fs.readFileSync(new URL('../src/workbench/gym/rules.py', import.meta.url), 'utf8').match(/REGIONS = \{[\s\S]*?\n\}/)[0].matchAll(/: \("([^"]+)"/g)) assert.ok(pieces(z[1] + '疼，先停')[0].fr, z[1]);
 });

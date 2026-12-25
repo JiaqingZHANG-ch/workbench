@@ -116,8 +116,8 @@ export function ring(pct, color, size = 64) {
   return svg;
 }
 
-// 数字按界面语言写：法语界面（i18n.js 开着时 <html> 有 bi）用逗号「7,5」，纯中文用点；整数不带「,0」（100 → 80）
-export const fmtNum = (x, max = 1, min = 0) => Number(x).toLocaleString(document.documentElement.classList.contains('bi') ? 'fr-FR' : 'zh-CN', { minimumFractionDigits: min, maximumFractionDigits: max });
+// 数字写法：小数用点，整数不带「.0」（100 → 80）
+export const fmtNum = (x, max = 1, min = 0) => Number(x).toLocaleString('zh-CN', { minimumFractionDigits: min, maximumFractionDigits: max });
 
 export function countUp(node, to, ms = 600) {
   if (calm()) { node.textContent = to; return; }

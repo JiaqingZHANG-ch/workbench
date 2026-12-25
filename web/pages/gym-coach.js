@@ -1,50 +1,34 @@
 // 健身页的教练：训练卡里的一行话 + 点开的抽屉（对话、改动、关于教练、填 key）。改什么、数字多少全由后端给，这里只画。
-// 他说的话、教练的话、记忆、原因都带 data-no-i18n：翻译引擎会把认不得的中文报进待译清单，这些是私人的。
 import { el, getJson, postJson, openModal, closeModal, lockModal, afterModal, fmtNum } from '../ui.js';
-import { bi, tr } from '../i18n.js';
 import { icon, shut, nameOf, tired, pickedKind } from './train.js';
-import { laterDay, received, said, unsay } from '../gym-logic.js';
+import { laterDay, received, unsay } from '../gym-logic.js';
 
-const FR = () => document.documentElement.classList.contains('bi');
-const L = (zh, fr, en) => (FR() ? bi(fr, zh, en) : zh); // 带数字的句子：单复数字典换不了，三种话在这里给全
-const T = zh => (FR() ? tr(zh) || zh : zh); // 元素已经在页面上时改属性，翻译引擎看不到
 const ymd = d => d.toLocaleDateString('sv');
-const pl = (n, one, many) => `${n} ${n < 2 ? one : many}`;
-const raw = (t, cls = '', tag = 'span') => { const e = el(tag, t, { className: cls }); e.dataset.noI18n = ''; return e; };
+const raw = (t, cls = '', tag = 'span') => el(tag, t, { className: cls });
 const node = (tag, cls, ...kids) => { const e = el(tag, null, { className: cls }); e.append(...kids.filter(k => k != null)); return e; };
 const btn = (cls, text, fn, more) => { const b = el('button', null, { type: 'button', className: cls, ...more }); if (text) b.append(el('span', text)); b.onclick = fn; return b; };
-const name = (zh, fr) => raw(nameOf({ zh, fr }));
-const comma = () => (FR() ? ', ' : '、');
-const gap = () => (FR() ? ' ' : ''); // 「不排面拉」中文不空格
 const KEYED = new Set(['no_key', 'bad_key', 'no_credit']); // 换个 key 就能好的三种
 const FAIL = '没改成，稍后再试';
 
 // 只放内存里（切页还在，刷新就没了）：没发出去的字、正在等的那句、上一次没成的原因。不进 localStorage
 const S = { draft: '', about: null, pending: null, down: null, ui: null };
 
-// 「少 2 个动作、少 8 组」：三种话各一句
+// 「少 2 个动作、少 8 组」
 function delta(c) {
-  const out = [[], [], []], put = ([a, b], zh, fr, en) => {
-    const n = Math.abs(b - a), less = b < a;
-    if (!n) return;
-    out[0].push(`${less ? '少' : '多'} ${n} ${zh}`);
-    out[1].push(`${less ? '−' : '+'}${pl(n, ...fr)}`);
-    out[2].push(`${less ? '−' : '+'}${n} ${en[+(n > 1)]}`);
-  };
+  const out = [], put = ([a, b], unit) => { if (a !== b) out.push(`${b < a ? '少' : '多'} ${Math.abs(b - a)} ${unit}`); };
   if (c.totals) {
-    put(c.totals.items, '个动作', ['exercice', 'exercices'], ['exercise', 'exercises']);
-    put(c.totals.sets, '组', ['série', 'séries'], ['set', 'sets']);
+    put(c.totals.items, '个动作');
+    put(c.totals.sets, '组');
   }
-  const n = c.changes.length;
-  return out[0].length ? [out[0].join('、'), out[1].join(', '), out[2].join(', ')] : [`改了 ${n} 处`, pl(n, 'changement', 'changements'), `${n} ${n > 1 ? 'changes' : 'change'}`];
+  return out.join('、') || `改了 ${c.changes.length} 处`;
 }
 // 休息 / 轻松有氧 / 先别练 的标题
 const restTitle = (c, isToday) => (c.acute ? '今天先别练' : c.mode !== 'cardio' ? (isToday ? '今天休息' : '下一次休息')
-  : c.cardio_min ? L(`轻松有氧 ${c.cardio_min} 分钟`, `Cardio léger, ${c.cardio_min} min`, `Easy cardio, ${c.cardio_min} min`) : '轻松有氧');
+  : c.cardio_min ? `轻松有氧 ${c.cardio_min} 分钟` : '轻松有氧');
 export const resting = d => !!d.coach && d.coach.mode !== 'train';
 
 const kg = w => `${fmtNum(w)} kg`;
-const setsWord = n => L(`${n} 组`, pl(n, 'série', 'séries'), `${n} ${n > 1 ? 'sets' : 'set'}`);
+const setsWord = n => `${n} 组`;
 const reps = r => (r[0] === r[1] ? `${r[0]}` : `${r[0]}–${r[1]}`);
 // 一项改动右边的字：不练了 / 先停 / 4 → 3 组 / 30 → 25 kg …
 function what(c) {
@@ -52,9 +36,9 @@ function what(c) {
   if (c.type === 'pause') return [el('span', '先停', { className: 'warn' })];
   if (c.type === 'add') return [node('span', '', setsWord(c.sets[1]))];
   const out = [];
-  if (c.sets && c.sets[0] !== c.sets[1]) { const [a, b] = c.sets; out.push(L(`${a} → ${b} 组`, `${a} → ${pl(b, 'série', 'séries')}`, `${a} → ${b} ${b > 1 ? 'sets' : 'set'}`)); }
+  if (c.sets && c.sets[0] !== c.sets[1]) { const [a, b] = c.sets; out.push(`${a} → ${b} 组`); }
   if (c.weight) out.push(`${fmtNum(c.weight[0])} → ${kg(c.weight[1])}`);
-  if (c.reps) { const [a, b] = c.reps.map(reps); out.push(L(`${a} → ${b} 次`, `${a} → ${b} reps`, `${a} → ${b} reps`)); }
+  if (c.reps) { const [a, b] = c.reps.map(reps); out.push(`${a} → ${b} 次`); }
   if (!out.length && c.sets) out.push(setsWord(c.sets[1])); // 换了动作、组数没变
   return out.map(x => node('span', '', x));
 }
@@ -62,9 +46,9 @@ function what(c) {
 export function tileNote(d, x) {
   const c = d.coach?.changes?.find(y => y.id === x.id);
   if (!c) return null;
-  if (c.type === 'swap') return [el('span', '换掉了'), ' ', name(c.from_zh, c.from_fr)];
+  if (c.type === 'swap') return [el('span', '换掉了'), ' ', raw(c.from_zh)];
   if (c.type === 'add') return [el('span', '新加的'), ' · ', setsWord(c.sets[1])];
-  const side = i => [c.sets && setsWord(c.sets[i]), c.weight && kg(c.weight[i]), !c.sets && !c.weight && c.reps && L(`${reps(c.reps[i])} 次`, `${reps(c.reps[i])} reps`, `${reps(c.reps[i])} reps`)]
+  const side = i => [c.sets && setsWord(c.sets[i]), c.weight && kg(c.weight[i]), !c.sets && !c.weight && c.reps && `${reps(c.reps[i])} 次`]
     .filter(Boolean).flatMap((t, j) => (j ? [' ', t] : [t]));
   return [...side(1), ' · ', el('span', '原来'), ' ', ...side(0)];
 }
@@ -140,7 +124,7 @@ export function mountCoach(ctx) {
   }
   async function forget(m) {
     if (!await post('forget', { id: m.id })) return ctx.toast(FAIL);
-    ctx.toast(node('span', '', el('span', '忘掉了：'), gap(), raw(m.text)), undo('forget', { id: m.id, undo: true }));
+    ctx.toast(node('span', '', el('span', '忘掉了：'), raw(m.text)), undo('forget', { id: m.id, undo: true }));
     ctx.reload();
   }
 
@@ -165,11 +149,9 @@ export function mountCoach(ctx) {
     if (now === 'ask') return ['教练在等你回一句'];
     if (now === 'rest') return [today ? '教练改过今天的计划' : '教练改过下一次的计划', '看改动'];
     if (now === 'changed') {
-      const t = c.totals, by = t ? t.sets[1] - t.sets[0] || t.items[1] - t.items[0] : 0, [zh, fr, en] = delta(c);
-      const how = by < 0 ? ['轻一点', 'Allégé', 'Lighter'] : by > 0 ? ['多练一点', 'Un peu plus', 'A bit more'] : ['微调', 'Ajusté', 'Adjusted'];
-      const day = today ? '今天' : '下一次', rest = `${how[0]}：${zh}`; // 手机上放不下，卡头已经写了哪天，省掉这两个字
-      return [FR() ? bi(`${how[1]} : ${fr}`, day + rest, `${how[2]}: ${en}`)
-        : node('span', '', el('span', day, { className: 'lg' }), rest), '看改动'];
+      const t = c.totals, by = t ? t.sets[1] - t.sets[0] || t.items[1] - t.items[0] : 0;
+      const rest = `${by < 0 ? '轻一点' : by > 0 ? '多练一点' : '微调'}：${delta(c)}`; // 手机上放不下，卡头已经写了哪天，省掉「今天 / 下一次」
+      return [node('span', '', el('span', today ? '今天' : '下一次', { className: 'lg' }), rest), '看改动'];
     }
     if (now === 'note') return [c.note];
     if (now === 'later') return ['后面几天改过了', '看改动'];
@@ -220,7 +202,7 @@ export function mountCoach(ctx) {
   const resetBtn = cls => onceBtn(cls, '回到原计划', reset);
   const restBlock = () => {
     const c = d.coach;
-    return node('div', 'gy-rest' + (c.acute ? ' acute' : ''), node('b', '', restTitle(c, isToday(d.day))), c.why ? node('p', '', ...said(c.why)) : null,
+    return node('div', 'gy-rest' + (c.acute ? ' acute' : ''), node('b', '', restTitle(c, isToday(d.day))), c.why ? node('p', '', raw(c.why)) : null,
       c.acute ? healBtn('gy-lbtn', 'acute', '好了，恢复') : c.edited ? resetBtn('gy-lbtn') : null);
   };
   // 因为疼停着的部位（急性伤在上面那块里）：「先不练：肩」+ 恢复
@@ -308,50 +290,49 @@ export function mountCoach(ctx) {
     if (c.mode !== 'train') box.append(node('h4', '', restTitle(c, today)));
     else if (c.changes.length) {
       const tot = [], [[i0, i1], [s0, s1], [m0, m1]] = c.totals ? [c.totals.items, c.totals.sets, c.totals.minutes.map(Math.round)] : [[], [], []];
-      if (i0 !== i1) tot.push(L(`${i0} → ${i1} 个动作`, `${i0} → ${pl(i1, 'exercice', 'exercices')}`, `${i0} → ${i1} ${i1 > 1 ? 'exercises' : 'exercise'}`));
-      if (s0 !== s1) tot.push(L(`${s0} → ${s1} 组`, `${s0} → ${pl(s1, 'série', 'séries')}`, `${s0} → ${s1} ${s1 > 1 ? 'sets' : 'set'}`));
-      if (m0 !== m1) tot.push(L(`约 ${m0} → ${m1} 分钟`, `≈ ${m0} → ${m1} min`, `≈ ${m0} → ${m1} min`));
+      if (i0 !== i1) tot.push(`${i0} → ${i1} 个动作`);
+      if (s0 !== s1) tot.push(`${s0} → ${s1} 组`);
+      if (m0 !== m1) tot.push(`约 ${m0} → ${m1} 分钟`);
       box.append(el('h4', today ? '今天改成这样' : '下一次改成这样'), ...(tot.length ? [node('p', 'gyc-tot', ...tot.flatMap((x, i) => (i ? [' · ', x] : [x])))] : []));
       box.append(node('ul', 'gyc-ch', ...c.changes.map(x => node('li', x.type, el('img', null, { src: `/img/ex/${x.id}.svg`, alt: '', loading: 'lazy' }),
-        node('span', 'n', node(x.type === 'drop' ? 'del' : 'b', '', name(x.zh, x.fr)),
-          x.type === 'swap' ? node('small', '', el('span', '原来是'), ' ', name(x.from_zh, x.from_fr)) : x.type === 'add' ? el('small', '新加的') : null,
-          x.why ? node('small', '', ...said(x.why)) : null),
+        node('span', 'n', node(x.type === 'drop' ? 'del' : 'b', '', raw(x.zh)),
+          x.type === 'swap' ? node('small', '', el('span', '原来是'), ' ', raw(x.from_zh)) : x.type === 'add' ? el('small', '新加的') : null,
+          x.why ? node('small', '', raw(x.why)) : null),
         node('span', 'r', ...what(x), marks && x.fresh ? el('span', '刚改', { className: 'new' }) : null)))));
       const moved = new Set(c.changes.map(x => x.id)), kept = c.kept - c.done.filter(i => !moved.has(i)).length; // kept 把练过的也算在内，那些另写一行
-      if (kept > 0) box.append(node('p', 'gyc-note', L(`另外 ${kept} 个没变`, pl(kept, 'autre inchangé', 'autres inchangés'), `${kept} ${kept > 1 ? 'others' : 'other'} unchanged`)));
+      if (kept > 0) box.append(node('p', 'gyc-note', `另外 ${kept} 个没变`));
     }
     const done = d.pairs.flatMap(p => [p.a, p.b]).filter(x => x && c.done.includes(x.id));
-    if (done.length) box.append(node('p', 'gyc-note', raw(done.map(nameOf).join(comma()) + (FR() ? ' : ' : '：')), el('span', '已经练了，没动')));
+    if (done.length) box.append(node('p', 'gyc-note', raw(done.map(x => x.zh).join('、') + '：'), el('span', '已经练了，没动')));
     for (const x of c.later) {
       const on = laterDay(d.week.days, x, ymd(new Date()), old);
       if (!on) continue;
       const line = node('p', 'gyc-later', el('span', isToday(on.day) ? '今天' : on.day ? `周${'日一二三四五六'[new Date(on.day + 'T12:00').getDay()]}` : '下次'), ' ', el('b', `J${x.kind[1]}`), ' · ');
       if (x.mode !== 'train') line.append(el('span', x.mode === 'cardio' ? '轻松有氧' : '休息'));
       else if (!x.changes.length) line.append(el('span', '照原计划'));
-      x.changes.forEach((y, i) => line.append(...(i ? [comma()] : []), ...(y.type === 'drop' || y.type === 'pause' ? [el('span', '不排'), gap(), name(y.zh, y.fr)]
-        : y.type === 'swap' ? [name(y.from_zh, y.from_fr), ' → ', name(y.zh, y.fr)] : y.type === 'add' ? [el('span', '加上'), gap(), name(y.zh, y.fr)] : [name(y.zh, y.fr), ' ', ...what(y).flatMap(w => [w, ' '])])));
+      x.changes.forEach((y, i) => line.append(...(i ? ['、'] : []), ...(y.type === 'drop' || y.type === 'pause' ? [el('span', '不排'), raw(y.zh)]
+        : y.type === 'swap' ? [raw(y.from_zh), ' → ', raw(y.zh)] : y.type === 'add' ? [el('span', '加上'), raw(y.zh)] : [raw(y.zh), ' ', ...what(y).flatMap(w => [w, ' '])])));
       box.append(line);
     }
     if (!old) box.append(node('div', 'gyc-acts', btn('gyc-ok', '就这样', closeModal),
       c.acute ? (d.coach?.acute ? healBtn('gyc-txt', 'acute', '好了，恢复') : null) : data?.edited ? resetBtn('gyc-txt') : null));
     return box;
   }
-  const stillOff = names => [...names.flatMap((z, i) => [...(i ? [comma()] : []), el('span', z)]), gap(), el('span', '还停着，不疼了在训练卡点「恢复」')];
+  const stillOff = names => [...names.flatMap((z, i) => [...(i ? ['、'] : []), el('span', z)]), el('span', '还停着，不疼了在训练卡点「恢复」')];
   function msgNode({ m, folded, n, mem, sore }) {
     if (m.who === 'me') { const p = raw(m.text, 'gyc-me', 'p'); p.ariaLive = 'off'; return p; } // 自己刚说的不用再念一遍
     if (m.who === 'note') return node('div', 'gyc-sys', node('p', '', m.at.slice(11, 16) + ' ', el('span', m.text)),
       sore ? node('p', '', ...stillOff(sore)) : null);
-    const c = m.card, box = node('div', 'gyc-co', m.text ? node('p', 'say', c?.changed ? el('span', '改好了。', { className: 'sr' }) : null, ...said(m.text)) : null);
+    const c = m.card, box = node('div', 'gyc-co', m.text ? node('p', 'say', c?.changed ? el('span', '改好了。', { className: 'sr' }) : null, raw(m.text)) : null);
     if (!c) return box;
     if (c.changed && folded) {
-      const [zh, fr, en] = delta(c);
-      box.append(node('details', 'gyc-old', node('summary', '', L(`第 ${n} 次改：`, `Modification ${n} : `, `Change ${n}: `), c.mode !== 'train' ? restTitle(c, isToday(c.day)) : L(zh, fr, en)), changeCard(c, { old: true })));
+      box.append(node('details', 'gyc-old', node('summary', '', `第 ${n} 次改：`, c.mode !== 'train' ? restTitle(c, isToday(c.day)) : delta(c)), changeCard(c, { old: true })));
     } else if (c.changed) box.append(changeCard(c, { marks: n > 1 }));
     if (c.status === 'none') box.append(el('p', '今天的计划没变', { className: 'gyc-note' }));
-    for (const b of c.blocked || []) box.append(node('p', 'gyc-note', el('span', '这条没照做：'), gap(), raw(b)));
+    for (const b of c.blocked || []) box.append(node('p', 'gyc-note', el('span', '这条没照做：'), raw(b)));
     for (const x of c.remembered || []) {
       const on = mem.includes(x.id);
-      box.append(node('p', 'gyc-note mem', node('span', '', el('span', on ? '记住了：' : '忘掉了：'), gap(), raw(x.text)), on ? btn('gyc-txt', '别记', () => forget(x)) : null));
+      box.append(node('p', 'gyc-note mem', node('span', '', el('span', on ? '记住了：' : '忘掉了：'), raw(x.text)), on ? btn('gyc-txt', '别记', () => forget(x)) : null));
     }
     return box;
   }
@@ -399,7 +380,7 @@ export function mountCoach(ctx) {
       if (keyMsg) out.push(el('p', keyMsg, { className: 'gyc-note', role: 'status' }));
       if (dn) {
         const usd = data && fmtNum(data.spend.usd, 0);
-        out.push(node('div', 'gyc-down', dn === 'cap' ? node('p', '', L(`这个月约用了 $${usd}，到上限了，下月 1 号恢复`, `Environ ${usd} $ ce mois-ci : plafond atteint, reprise le 1er`, `About $${usd} this month: limit reached, back on the 1st`)) : el('p', DOWN_SAY[dn]),
+        out.push(node('div', 'gyc-down', dn === 'cap' ? node('p', '', `这个月约用了 $${usd}，到上限了，下月 1 号恢复`) : el('p', DOWN_SAY[dn]),
           kept ? el('p', '你刚才那句还在') : null, KEYED.has(dn) ? (here() ? null : el('p', '请在电脑上填 key')) : dn !== 'cap' ? btn('gyc-ok', '再试一次', retry) : null));
         form = KEYED.has(dn) && here();
         if (form) out.push((keyForm ||= makeKeyForm()).el);
@@ -426,8 +407,8 @@ export function mountCoach(ctx) {
     ui.more.hidden = about || !data;
     ui.root.firstChild.hidden = ui.talk.hidden = about;
     ui.about.hidden = !about;
-    if (s) ui.more.replaceChildren(node('span', '', s.cap != null && s.usd > s.cap * .8 ? L(`这个月用了 $${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)}`, `${fmtNum(s.usd, 0)} $ / ${fmtNum(s.cap)} $ ce mois-ci`, `$${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)} this month`)
-      : n ? L(`记得你 ${n} 件事`, `Il retient ${pl(n, 'chose', 'choses')} sur toi`, `Remembers ${n} ${n > 1 ? 'things' : 'thing'} about you`) : '关于教练'), icon('next'));
+    if (s) ui.more.replaceChildren(node('span', '', s.cap != null && s.usd > s.cap * .8 ? `这个月用了 $${fmtNum(s.usd, 0)} / $${fmtNum(s.cap)}`
+      : n ? `记得你 ${n} 件事` : '关于教练'), icon('next'));
     if (about) paintAbout();
     else {
       paintMsgs();
@@ -435,7 +416,7 @@ export function mountCoach(ctx) {
       paintAux();
       if (ui.input.value !== S.draft) ui.input.value = S.draft;
       ui.go.disabled = busy() || !S.draft.trim();
-      ui.input.placeholder = T(KEYED.has(down()) || down() === 'cap' ? '哪里疼可以直接说，会先停掉那块' : lastCard()?.status === 'ask' ? '回一句' : data?.messages.some(m => m.card?.changed) ? '哪里不合适？接着说' : '累、疼、赶时间，直接说');
+      ui.input.placeholder = (KEYED.has(down()) || down() === 'cap' ? '哪里疼可以直接说，会先停掉那块' : lastCard()?.status === 'ask' ? '回一句' : data?.messages.some(m => m.card?.changed) ? '哪里不合适？接着说' : '累、疼、赶时间，直接说');
       ui.grow();
     }
     if (had && !ui.root.contains(document.activeElement)) ui.root.focus(); // 点的那个按钮重画没了：焦点留在抽屉里
@@ -446,17 +427,17 @@ export function mountCoach(ctx) {
     const s = data.spend, typing = keyForm?.el.contains(document.activeElement), back = btn('gyc-back', null, () => { view = 'talk'; dropKey(); keyMsg = ''; ui.auxSig = null; paint(); ui.more.focus(); }); // auxSig：填 key 的框刚清掉，对话页要重画
     back.append(icon('back'), el('span', '返回'));
     const mem = data.memory.map(m => {
-      const t = raw(m.text, '', 'b'), [, mo, da] = m.day.split('-').map(Number), x = btn('gyc-x', null, () => forget(m)), fr = `${da}/${String(mo).padStart(2, '0')}`;
+      const t = raw(m.text, '', 'b'), [, mo, da] = m.day.split('-').map(Number), x = btn('gyc-x', null, () => forget(m));
       t.id = `gyc-m${m.id}`;
-      x.setAttribute('aria-labelledby', `gyc-forget ${t.id}`); // 名字里有私人内容，不写 aria-label（翻译引擎会收走）
+      x.setAttribute('aria-labelledby', `gyc-forget ${t.id}`);
       x.append(icon('close'));
-      return node('li', '', node('span', '', t, node('small', '', L(`${mo}月${da}日你说的`, `Dit le ${fr}`, `You said it on ${fr}`))), x);
+      return node('li', '', node('span', '', t, node('small', '', `${mo}月${da}日你说的`)), x);
     });
     const usd = fmtNum(s.usd, 2, 2), capped = s.cap != null, cap = capped && fmtNum(s.cap), bar = node('i', 'gyc-bar', el('b')), usable = data.key.saved && !KEYED.has(down());
     bar.firstChild.style.width = Math.min(100, s.usd / s.cap * 100) + '%';
     ui.about.replaceChildren(back, el('h3', '关于教练'), el('span', '忘掉：', { className: 'sr', id: 'gyc-forget' }),
       mem.length ? node('ul', 'gyc-mem', ...mem) : el('p', '还没记住什么。你说过的喜好会写在这里', { className: 'gyc-note' }),
-      node('p', 'gyc-spend', node('span', '', L(`${+s.month.slice(5)} 月约 $${usd}${capped ? `，上限 $${cap}` : ''}`, `Ce mois-ci : ≈ ${usd} $${capped ? `, plafond ${cap} $` : ''}`, `This month: ≈ $${usd}${capped ? `, limit $${cap}` : ''}`)), el('small', '估算')), ...(capped ? [bar] : []),
+      node('p', 'gyc-spend', node('span', '', `${+s.month.slice(5)} 月约 $${usd}${capped ? `，上限 $${cap}` : ''}`), el('small', '估算')), ...(capped ? [bar] : []),
       ...(usable ? [node('div', 'gyc-ks', node('p', '', el('b', 'Claude 的 key'), ' ', el('span', keyMsg || (data.key.ok ? '已存好、能用' : '已存好'), { role: 'status' })),
         here() && !keyForm ? btn('gyc-txt', '换 key', () => { keyMsg = ''; keyForm = makeKeyForm(); paint(); keyForm.focus(); }) : null)] : []),
       ...(keyForm ? [keyForm.el] : []));
@@ -490,7 +471,7 @@ export function mountCoach(ctx) {
         return;
       }
       if (!ui) return; // 试的时候抽屉被关了，框已经清空
-      err.append(el('span', typeof r.text === 'string' ? r.text : '没连上，没法试，所以还没存'), ...(old ? [FR() ? '. ' : '。', el('span', '原来那个还在用')] : []));
+      err.append(el('span', typeof r.text === 'string' ? r.text : '没连上，没法试，所以还没存'), ...(old ? ['。', el('span', '原来那个还在用')] : []));
       inp.focus();
       inp.select();
     });

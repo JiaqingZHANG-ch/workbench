@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from datetime import date
 from pathlib import Path
@@ -157,3 +158,9 @@ def test_api_auto_starts_once(tmp_path, monkeypatch):
     assert started == [1]  # 同一周只自动开始一次
     t.post("/api/weekly/refresh")
     assert started == [1, 1]
+
+
+def test_week_page_has_no_nutrition_badge():
+    # 本周页当天简报不放营养标签，从标题认数会认错
+    src = (Path(__file__).parent.parent / "web" / "pages" / "week.js").read_text(encoding="utf-8")
+    assert re.findall(r"kcal|g prot|L eau", src) == []

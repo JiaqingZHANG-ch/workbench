@@ -37,7 +37,7 @@ function fake({ n, fb, open, tired, stop }) {
       week: Array.from({ length: 7 }, (_, i) => ({ day: plus(i - 6), sleep_min: 400, steps: 5000, active_kcal: 300 })),
     },
     '/api/week': { days: [{ date: plus(0), rows: [['14:00', '15:00', '健身', '习惯']] }] },
-    '/api/i18n/content': {}, '/api/version': { web: 'test' },
+    '/api/version': { web: 'test' },
   };
 }
 
@@ -51,7 +51,7 @@ const server = http.createServer((q, r) => {
 });
 
 // 在页面里量：返回问题列表和动作单的情况
-const measure = tr => {
+const measure = () => {
   const bad = [], seen = e => e.getClientRects().length > 0, R = e => e.getBoundingClientRect();
   const wo = document.querySelector('.gy-wo'), box = R(wo), pad = parseFloat(getComputedStyle(wo).paddingRight);
   for (const b of wo.querySelectorAll('button,a')) {
@@ -59,16 +59,6 @@ const measure = tr => {
     const over = R(b).right - (box.right - pad), low = R(b).bottom - box.bottom;
     if (over > 0.5) bad.push(`按钮「${b.innerText.trim()}」超出卡片内边 ${over.toFixed(1)}px`);
     if (low > 0) bad.push(`按钮「${b.innerText.trim()}」超出卡片底边 ${low.toFixed(1)}px`);
-  }
-  // 开着译文：译文真的显示出来了才算量过；「找重量」和译文排在同一行，中间要隔开
-  if (tr && ![...wo.querySelectorAll(`.gy-lb .i18n>.${tr}`)].some(e => seen(e) && e.innerText.trim())) bad.push('译文没出现，量了不算');
-  const ink = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
-  let gaps = 0;
-  if (tr) for (const s of wo.querySelectorAll('.gy-xt small .i18n')) {
-    if (!seen(s)) continue;
-    const [a, b] = [s.querySelector('.fr'), s.querySelector(`.${tr}`)].map(ink).sort((x, y) => x.left - y.left), gap = b.left - a.right;
-    gaps++;
-    if (gap < 3) bad.push(`动作格子里「${s.innerText.trim()}」两段字只隔 ${gap.toFixed(1)}px`);
   }
   const foot = [...wo.querySelector('.gy-lb').children].filter(seen);
   foot.slice(1).forEach((b, i) => { if (R(b).left < R(foot[i]).right - 0.5) bad.push('训练卡底下一排互相压住'); });
@@ -96,21 +86,19 @@ const measure = tr => {
     const high = R(foot).top - px(foot, 'marginTop') - more1 - xb.top, rows = Math.ceil((shown + 1) / cols), row = (high + gap) / rows - gap;
     if (row >= need + 1) room = `${tiles.length} 个动作只露了 ${shown} 个，再露一个是 ${rows} 行，每行能有 ${row.toFixed(1)}px，字只要 ${need}px`;
   }
-  return { bad, total: tiles.length, shown, said, gaps, room };
+  return { bad, total: tiles.length, shown, said, room };
 };
 
 const LIMIT = 60_000; // 浏览器崩了 CDP 不会再回话：到点报红，不一直挂着
 const own = !process.env.GYM_TEST_URL;
 let base, br, ev;
 const T0 = Date.now(), secs = from => ((Date.now() - from) / 1000).toFixed(1);
+let nth = 0; // 地址每次不同：只有 # 后面一样时浏览器不重新加载
 let began = T0; // 这一条测试什么时候开始的
 // 等到训练卡画出来为止。一次次短问：一条长命令会先撞上「20 秒没回话」。从这条测试开始算 limit 毫秒，赶在单条时限前报清楚
-const go = async (lang, opts, limit = LIMIT - 10_000) => {
+const go = async (opts, limit = LIMIT - 10_000) => {
   data = opts ? fake(opts) : {};
-  // 先停在同一个网站的样式文件上把语言定好再开页面：空白页写不了 localStorage，上一条断在纯中文时会带到这一条
-  await br.cdp.send('Page.navigate', { url: `${base}/gym.css` });
-  await ev(`localStorage.setItem('wb-lang',${JSON.stringify(lang === '纯中文' ? 'zh' : 'fr')})`);
-  await br.cdp.send('Page.navigate', { url: `${base}/?${lang}#/gym` });
+  await br.cdp.send('Page.navigate', { url: `${base}/?${++nth}#/gym` });
   const t = Date.now();
   while (!await ev(`!!document.querySelector('.gy-wo .gy-lb')`)) {
     if (Date.now() - began > limit) {
@@ -180,31 +168,24 @@ const CASES = own
   : [['测试服的数据', {}]];
 for (const [name, opts] of CASES) test(`窄电脑窗口：${name}`, { timeout: LIMIT }, async () => {
   const bad = [];
-  let gaps = 0;
-  for (const lang of ['法语', '中文', '英语', '纯中文']) {
-    // 纯中文界面是另一个开关（localStorage），要在打开前定好
-    if (lang === '法语' || lang === '纯中文') await go(lang, opts);
-    // 自带的服务不收 POST：点了是「没记上，再点一次」，那一行字变长
-    if (opts.miss) await ev(`(async()=>{const t=document.querySelector('.gy-fb .t');if(t.role!=='alert')document.querySelector('.gy-fb-c').click();for(let i=0;i<200&&t.role!=='alert';i++)await new Promise(r=>setTimeout(r,25));if(t.role!=='alert')throw new Error('没等到「没记上」')})()`);
-    await ev(`(()=>{const d=document.documentElement.dataset;${lang === '中文' ? "d.tr='zh'" : lang === '英语' ? "d.tr='en'" : 'delete d.tr'}})()`);
-    for (const w of opts.fb ? [1366, ...WIDTHS] : WIDTHS) for (const h of HEIGHTS) {
-      await size(w, h);
-      await ev(buildSettleExpr(1500, 60));
-      // 等 ResizeObserver 跑完一帧；机器忙时无头浏览器偶尔不出帧，截张图逼它画
-      if (!await frame()) { await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); await frame(); }
-      const r = await ev(`(${measure})(${lang === '中文' ? "'zh'" : lang === '英语' ? "'en'" : 'null'})`);
-      gaps += r.gaps;
-      bad.push(...r.bad.map(b => `${lang} ${w}×${h}：${b}`));
-      if (r.room) bad.push(`${lang} ${w}×${h}：放得下还把动作藏了：${r.room}`);
-      if (opts.n === 4 && /法语|纯中文/.test(lang) && r.said) bad.push(`${lang} ${w}×${h}：全显示了还写「还有」`);
-    }
+  await go(opts);
+  // 自带的服务不收 POST：点了是「没记上，再点一次」，那一行字变长
+  if (opts.miss) await ev(`(async()=>{const t=document.querySelector('.gy-fb .t');if(t.role!=='alert')document.querySelector('.gy-fb-c').click();for(let i=0;i<200&&t.role!=='alert';i++)await new Promise(r=>setTimeout(r,25));if(t.role!=='alert')throw new Error('没等到「没记上」')})()`);
+  for (const w of opts.fb ? [1366, ...WIDTHS] : WIDTHS) for (const h of HEIGHTS) {
+    await size(w, h);
+    await ev(buildSettleExpr(1500, 60));
+    // 等 ResizeObserver 跑完一帧；机器忙时无头浏览器偶尔不出帧，截张图逼它画
+    if (!await frame()) { await br.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }); await frame(); }
+    const r = await ev(`(${measure})()`);
+    bad.push(...r.bad.map(b => `${w}×${h}：${b}`));
+    if (r.room) bad.push(`${w}×${h}：放得下还把动作藏了：${r.room}`);
+    if (opts.n === 4 && r.said) bad.push(`${w}×${h}：全显示了还写「还有」`);
   }
   assert.deepEqual(bad, []);
-  if (own && !opts.fb) assert.ok(gaps, '一处「找重量」的译文都没量到');
 });
 
 test('「还有 N 个动作」：键盘选得中，回车打开完整动作单', { skip: !own && '只用自带数据', timeout: LIMIT }, async () => {
-  await go('法语', { n: 9 });
+  await go({ n: 9 });
   await size(1024, 768);
   await ev(buildSettleExpr(1500, 60));
   const press = async (key, code) => { for (const type of ['keyDown', 'keyUp']) await br.cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, text: type === 'keyDown' && key === 'Enter' ? '\r' : undefined }); };
@@ -217,5 +198,5 @@ test('「还有 N 个动作」：键盘选得中，回车打开完整动作单',
 });
 
 test('页面一直不出来：报「没画出来」，带上地址', { skip: !own && '只用自带数据', timeout: LIMIT }, async () => {
-  await assert.rejects(go('法语', null, 1000), /页面 [\d.]+ 秒没画出来.*#\/gym 页面开头：/);
+  await assert.rejects(go(null, 1000), /页面 [\d.]+ 秒没画出来.*#\/gym 页面开头：/);
 });

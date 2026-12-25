@@ -63,15 +63,10 @@ body::after{
   }
   .rail .rl-btn:hover::after{opacity:1;transform:translateY(-50%) translateX(0)}
 }
-
-/* 语言切换按钮精工化 */
-.tr-btn,.tr-wrap button{
-  transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .2s ease,border-color .2s ease;
+/* 没有窄轨时按钮在顶栏最右边：提示放到按钮下面、右边对齐，往右伸会把整页撑宽 */
+@media (min-width:821px) and (max-width:1023px){
+  .rail .rl-btn::after,.rail .rl-btn:hover::after{left:auto;right:0;top:calc(100% + 8px);transform:none}
 }
-@media (hover:hover){
-  .tr-btn:hover,.tr-wrap button:hover{transform:translateY(-1px)}
-}
-.tr-btn:active,.tr-wrap button:active{transform:scale(.96)}
 
 /* 3. 全局陶瓷卡面与指针追踪光学微光（Linear / Raycast 质感） */
 .solid,.fx-card,.ls-col{

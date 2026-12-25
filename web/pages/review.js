@@ -7,7 +7,7 @@ import { ico } from '../cards.js';
 //   课名和考试倒计时 → 下一章大标题 + 开始复习 → 一章一格的进度条 → 全部章节（能勾、能打开笔记）→ 没弄懂的问题。
 // 手机：顶上一排左右滑的课程条，点哪门下面就换成哪门，不弹抽屉。
 // 12-02 起学习地图并进复习清单拿掉了：一门课只有一份章节清单（复习进度.md），一章一篇从零复习笔记，勾写回笔记。
-// 用户 11-30：课程和学习是用来学的，中文写、关键词后面标法语，整页不走翻译层（data-no-i18n）。
+// 用户 11-30：课程和学习是用来学的，中文写、关键词后面标法语。
 
 const label = t => tidy(shown(t)).replace(/`/g, ''); // 只用于显示：去掉 Markdown 行内代码的反引号
 const NS = 'http://www.w3.org/2000/svg';
@@ -68,7 +68,6 @@ export async function render(root, alive, q) {
   if (!data) { retryLater(); return root.append(failNote('复习进度')); }
 
   const hint = el('p', null, { className: 'note cv-hint' }), stage = el('div', null, { className: 'cv fit' });
-  hint.dataset.noI18n = stage.dataset.noI18n = '';
   root.append(hint, stage);
   let first = true, saving = 0, pending = false, status = '';
   let sel = q && q.get('c') || null; // 右边显示哪门：null = 按权重自动挑的那门；?c= 能直接打开某一门、刷新还停在这门

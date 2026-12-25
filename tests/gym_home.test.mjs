@@ -2,7 +2,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nextGym } from '../web/gym-home.js';
-import { tr } from '../web/i18n.js';
 
 const TODAY = '2027-01-05', LATER = '2027-01-07';
 const days = [{ date: TODAY, rows: [['09:00', '10:00', '线性代数', 'class'], ['18:30', '19:30', '健身：腿', 'must']] }, { date: LATER, rows: [['14:00', '15:00', '健身', 'must']] }];
@@ -33,8 +32,4 @@ test('这周练完了、没排、读不到：没有这一行；没给名字就�
   assert.equal(nextGym(null, days, TODAY), null);
   assert.equal(go({ days: undefined }).what, '第 1 天 · 推');
   assert.equal(nextGym(nx(), undefined, TODAY).when, '07/01');
-});
-
-test('这几句法语、英语都有', () => {
-  for (const s of ['下一次', '今天在练', '今天休息', '下一次休息', '今天先别练', '轻松有氧', '25 分钟']) for (const l of ['fr', 'en']) assert.ok(tr(s, l), `${s} ${l}`);
 });

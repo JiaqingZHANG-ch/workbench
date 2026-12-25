@@ -5,7 +5,6 @@ import { doneKey, detail } from '../calendar.js';
 import { every, live, onLeave, retryLater } from '../app.js';
 import { ymd, load, post, loadLog, kit } from '../plan.js';
 import { ico } from '../cards.js';
-import { tr, addContent } from '../i18n.js';
 import { ROUTE, SHELF, VOICE, DIAL, DIAL_M, route, spread, shelf, voice, dayPos, arcAt, arcD } from '../home-art.js';
 import { createJellyDay, fmtTime } from '../jelly-day.js';
 import { coverHtml, domainShort, domainsOk, findTop, itemCopy, metricIcon, metricTag, withoutImage } from '../radar.js';
@@ -124,9 +123,8 @@ export async function render(root, alive) {
     if (dateKey === ymd(d)) return;
     if (dateKey) refresh();
     dateKey = ymd(d);
-    // 手机上只有一行的地方，不写年份；译文也从带年份的那句去掉末尾的年份
+    // 手机上只有一行的地方，不写年份
     const short = `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`, long = `${d.getFullYear()} 年 ${short}`;
-    addContent({ [short]: ['fr', 'en'].map(l => tr(long, l).replace(/ \d+$/, '')) });
     dDate.replaceChildren();
     names(dDate, [long, short]);
   };
@@ -154,7 +152,7 @@ export async function render(root, alive) {
     for (const c of sun.dots) { c.setAttribute('cx', x); c.setAttribute('cy', y); }
     sun.past.setAttribute('d', arcD(0, p, sun.g));
     sun.drop?.setAttribute('d', `M${x} ${y} V${y + (sun.g.cy - y) * 0.45}`); // 停在大数字上面，不从字中间穿过去
-    if (sun.now !== now) sun.clock.textContent = sun.now = now; // 只在变了才换字，免得翻译每秒重来
+    if (sun.now !== now) sun.clock.textContent = sun.now = now; // 只在变了才换字
     if (sun.pct !== pct) { sun.pct = pct; sun.day.textContent = sun.g === DIAL ? `今天过了 ${pct}%` : `已过 ${pct}%`; }
   }
   function growGauge(path, to) {
@@ -198,7 +196,7 @@ export async function render(root, alive) {
       tip.textContent = `${r[0]} ${label(r[2])}`;
       p.append(tip);
     });
-    // 字都用 HTML 盖上去：弧缩小时字号不跟着缩，翻译也走得到
+    // 字都用 HTML 盖上去：弧缩小时字号不跟着缩
     const box = el('div', null, { className: 'dd-in' }), at = (node, x, y) => { node.style.left = 100 * x / g.w + '%'; node.style.top = 100 * y / g.h + '%'; return node; };
     const clock = el('span'), dayEl = el('span'), c = el('div', null, { className: 'dd-c' });
     box.append(pic);
@@ -257,7 +255,7 @@ export async function render(root, alive) {
       const ol = el('ol', null, { className: 'wk-list' }), view = el('div', null, { className: 'wkview' }), wk = el('a', '本周计划 →', { href: '#/week', className: 'btn ghost' });
       ol.append(...rows.map(r => {
         const li = el('li'), b = el('button', null, { type: 'button', className: 'wk-row' }), st = r[3] === 'life' ? kindName(r[3]) : isDone(r) ? '已完成' : late.includes(r) ? '未勾 · 已过' : r === cur ? '现在' : kindName(r[3]);
-        const when = el('small', r[0] + ' · '); when.append(el('span', st)); // 分开放，译文才对得上整句
+        const when = el('small', r[0] + ' · '); when.append(el('span', st));
         b.append(el('b', label(r[2])), when);
         b.onclick = () => openModal(detail(day, r, { ...actions(), done: isDone(r) }));
         li.append(b); return li;
@@ -405,7 +403,7 @@ export async function render(root, alive) {
     aiNext.href = n ? n.href || '#/learn' : '#/learn';
     const mins = el('em'); if (n) mins.append(n.min + ' ', el('span', '分'), ' →');
     const pw = w && el('span', null, { className: 'ai-pw' }); // 手机上没有百分比那一行，也放不下整句标题：写「S5 50% · 站名」
-    if (pw) { const s = el('b', `S${w.n} ${Math.round(100 * wk)}%`); s.dataset.noI18n = ''; pw.append(s, ...(w.short ? [' · ', el('span', w.short)] : [])); }
+    if (pw) { const s = el('b', `S${w.n} ${Math.round(100 * wk)}%`); pw.append(s, ...(w.short ? [' · ', el('span', w.short)] : [])); }
     aiNext.replaceChildren(...(n ? [el('span', '下一步', { className: 'ai-k' }), ...(pw ? [pw] : []), el('b', n.title, { className: 'ai-nt' }), mins] : [el('b', '去学习 →')]));
   });
 
@@ -469,7 +467,6 @@ export async function render(root, alive) {
     if (d.stale) radarW.meta.textContent = '过期';
     else radarW.meta.append(el('span', `${counts.filter(Boolean).length}/${counts.length} 区 · `, { className: 'rd-h-areas' }), `${total} 条`);
     const bars = el('span', null, { className: 'rd-h-bars', role: 'img' });
-    bars.dataset.noI18n = '';
     bars.setAttribute('aria-label', '各领域条数：' + d.domains.map((x, i) => `${domainShort(x)} ${counts[i]}`).join('，'));
     bars.append(...d.domains.map((x, i) => {
       const b = el('span', null, { className: 'rd-h-bar' });
@@ -484,7 +481,6 @@ export async function render(root, alive) {
     }
     const { item, domain } = top, m = metricTag(item);
     const row = el('span', null, { className: 'rd-h-top' }), txt = el('span', null, { className: 'rd-h-txt' }), line = el('span', null, { className: 'rd-h-row' });
-    row.dataset.noI18n = '';
     row.dataset.top = item.id;
     row.innerHTML = coverHtml(item, { size: 'th' }); // 里面已转义
     const img = row.querySelector('img');
@@ -532,7 +528,6 @@ export async function render(root, alive) {
     const list = el('span', null, { className: 'fr-top3' });
     list.append(...top3.map((r, i) => {
       const row = el('span', null, { className: 'fr-r' }), tr = el('span', null, { className: 'fr-tr' }), f = el('i', null, { className: 'grow-x' });
-      row.dataset.noI18n = '';
       f.style.width = (100 * r.total / mx) + '%';
       f.style.setProperty('--j', i + 3);
       tr.append(f);
@@ -572,7 +567,7 @@ export async function render(root, alive) {
     const poly = (f, cls) => `<polygon points="${PARTS.map((_, i) => pt(i, f(i)).join(',')).join(' ')}" class="${cls}"/>`;
     let s = [0.34, 0.67, 1].map(k => poly(() => k, 'hg-grid')).join('') + PARTS.map((_, i) => `<line x1="112" y1="61" x2="${pt(i, 1)[0]}" y2="${pt(i, 1)[1]}" class="hg-grid"/>`).join('');
     if (mx) s += poly(i => v[i] / mx, 'hg-area') + v.map((x, i) => `<circle cx="${pt(i, x / mx)[0]}" cy="${pt(i, x / mx)[1]}" r="2.8" class="hg-pt"/>`).join('');
-    // 部位名用 HTML 放在雷达外圈，翻译才走得到（SVG 里的字不翻）
+    // 部位名用 HTML 放在雷达外圈
     const rad = el('span', null, { className: 'hg-rad', role: 'img', ariaLabel: known ? PARTS.map(([l], i) => `${l} ${v[i]}`).join(' · ') : '读不到近 4 周训练量' }), inn = el('span', null, { className: 'hg-in' });
     const net = svg(224, 122, s);
     net.setAttribute('preserveAspectRatio', 'xMidYMid slice'); // 窄框里裁掉两边留给部位名的空
@@ -693,14 +688,13 @@ export async function render(root, alive) {
   }
   let fitQ = 0;
   const fitSoon = () => { cancelAnimationFrame(fitQ); fitQ = requestAnimationFrame(fit); };
-  // 卡片重画、译文换上去、窗口或字体变了都重新量；每秒跳的「还剩」、钟、日弧和「还有 N 件」不算（它们高度固定，算进来会自己触发自己）
+  // 卡片重画、窗口或字体变了都重新量；每秒跳的「还剩」、钟、日弧和「还有 N 件」不算（它们高度固定，算进来会自己触发自己）
   const seen = new MutationObserver(ms => { if (ms.some(m => m.target.isConnected && !m.target.closest?.('.hd,.dd,.dl-more,[data-tick]'))) fitSoon(); });
   seen.observe(home, { childList: true, subtree: true });
-  const lang = new MutationObserver(fitSoon), size = new ResizeObserver(fitSoon);
-  lang.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tr'] });
+  const size = new ResizeObserver(fitSoon);
   size.observe(home);
   document.fonts?.addEventListener('loadingdone', fitSoon); // 宋体按字分片下载，一页会到好几次
-  onLeave(() => { seen.disconnect(); lang.disconnect(); size.disconnect(); document.fonts?.removeEventListener('loadingdone', fitSoon); cancelAnimationFrame(fitQ); });
+  onLeave(() => { seen.disconnect(); size.disconnect(); document.fonts?.removeEventListener('loadingdone', fitSoon); cancelAnimationFrame(fitQ); });
   fitSoon();
 
   // 0ms 秒开缓存：先用上次的路线快照把左侧 AI 拓扑立刻画出来，最新 /api/route 回来后再静默刷新

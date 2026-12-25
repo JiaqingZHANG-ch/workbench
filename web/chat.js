@@ -76,7 +76,6 @@ async function undo(m, btn) {
 function bubble(m, i, undoAt) {
   const b = el('div', null, { className: 'msg ' + m.role + (m.error ? ' err' : '') });
   const p = el('p', m.content);
-  if (!m.error) p.dataset.noI18n = '';
   b.append(p);
   for (const a of m.actions || []) b.append(el('small', '✓ ' + (ACT[a.tool]?.(a) ?? a.tool), { className: a.result?.error ? 'bad' : '' }));
   if (i === undoAt) {
@@ -162,8 +161,7 @@ function empty() {
   box.append(el('p', '说说今天做了什么、哪里没懂，或者要挪哪件事。', { className: 'note' }));
   for (const t of EXAMPLES) {
     const b = el('button', t, { type: 'button', className: 'chat-ex' });
-    // 填看到的那句：翻译后按钮里三种语言都在，只取显示着的那个
-    b.onclick = () => { input.value = [...b.querySelectorAll('.i18n>span')].find(x => x.offsetParent)?.textContent ?? b.textContent; grow(); input.focus(); };
+    b.onclick = () => { input.value = b.textContent; grow(); input.focus(); };
     box.append(b);
   }
   return box;

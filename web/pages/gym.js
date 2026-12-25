@@ -1,6 +1,5 @@
 import { el, getJson, postJson, openModal, closeModal, lockModal, guardModal, afterModal, failNote, ytFrame, fmtNum } from '../ui.js';
 import { muscleName, muscleShort, bodyMap } from '../muscles.js';
-import { bi } from '../i18n.js';
 import { figure } from '../figure.js';
 import { mountWaterVial } from '../water-vial.js';
 import { every, live, onLeave } from '../app.js';
@@ -13,9 +12,7 @@ const tgt = g => g.target_lo === g.target_hi ? `${g.target_lo}` : `${g.target_lo
 const ST = { on: '在计划线上', ahead: '比计划快', behind: '比计划慢', nodata: '数据还不够' };
 const ymd = d => d.toLocaleDateString('sv');
 const dm = s => `${s.slice(8, 10)}/${s.slice(5, 7)}`; // 2026-12-06 → 06/12
-const md = s => `${+s.slice(5, 7)} 月 ${+s.slice(8, 10)} 日`; // → 法语「6 déc.」（i18n 的日期规则）
-// 「组」：法语 2 以下用单数（1,5 série），i18n 只按字面换，单复数在这里给；纯中文界面就是「组」
-const sets = v => (document.documentElement.classList.contains('bi') ? bi(v < 2 ? 'série' : 'séries', '组', v === 1 ? 'set' : 'sets') : '组');
+const md = s => `${+s.slice(5, 7)} 月 ${+s.slice(8, 10)} 日`;
 const ymdLong = s => `${s.slice(0, 4)} 年 ${+s.slice(5, 7)} 月 ${+s.slice(8, 10)} 日`; // → 「6 juin 2027」
 const kg1 = x => fmtNum(x); // 80 / 79,5（法语逗号，整数不带 ,0）
 const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; // 分钟 → 7:30
@@ -221,7 +218,7 @@ export async function render(root, alive) {
       toast(`喝了一瓶 · ${Lt(b.goal.bottle_ml)} L`, ['撤销', async () => { if (await send('/api/body/water/undo')) load(); }]);
       load();
     };
-    // 人形收掉时（急性伤带译文的矮手机，卡上的按钮也放不下）：每周几组的入口放这里
+    // 人形收掉时（急性伤的矮手机，卡上的按钮也放不下）：每周几组的入口放这里
     const all = el('button', '每块肌肉每周几组', { type: 'button', className: 'btn' });
     all.onclick = () => volume(vol, d);
     open([shut(), el('h3', '今天'), vialBox, ul, ...(box.classList.contains('gy-nofig') ? [all] : []), el('h4', '吃多少、喝多少', { className: 'gy-h4' }), facts, rs]);
@@ -490,7 +487,7 @@ export async function render(root, alive) {
       if (await send('/api/gym/resume', { muscle: mu })) { closeModal(); load(); }
       else ok.disabled = false;
     };
-    t.append(el('span', '先不练：'), el('span', muscleName(mu)), el('span', '（连续两次痛）')); // 三段各自翻译
+    t.append(el('span', '先不练：'), el('span', muscleName(mu)), el('span', '（连续两次痛）'));
     row.append(t, ok);
     return row;
   }
@@ -499,7 +496,7 @@ export async function render(root, alive) {
   function muscle(m, vol, d) {
     const v = wk(vol[m] || 0), h = el('h3', muscleName(m)), say = el('p', null, { className: 'gy-mu' });
     const u = el('span');
-    u.append(sets(v));
+    u.append('组');
     if (v) say.append(el('b', fmtNum(v)), ' ', u, ' · ', el('span', '近 4 周平均'));
     else say.append(el('span', '该补了', { className: 'gy-zero' }), ' · ', el('span', '近 4 周没练到'));
     const stop = d.stopped_muscles.includes(m) ? [stopRow(m, '恢复练这块')] : [];
@@ -513,7 +510,7 @@ export async function render(root, alive) {
       const D = new Date(x.day + 'T12:00'), li = el('li', null, { className: 's-' + x.state + (x.day === now ? ' now' : '') });
       // 老记录的 kind 不是 d1–d5 时只写日子
       const j = x.kind && /^d\d$/.test(x.kind) ? ` J${x.kind[1]}` : '';
-      li.append(...(x.day === now ? [el('span', '今天', { className: 'lg' }), el('span', '今', { className: 'sh' })] : [el('span', `周${'日一二三四五六'[D.getDay()]}`)]), ...(j ? [el('b', j)] : []));
+      li.append(...(x.day === now ? [el('span', '今天')] : [el('span', `周${'日一二三四五六'[D.getDay()]}`)]), ...(j ? [el('b', j)] : []));
       if (x.state !== 'rest') li.title = x.state === 'done' ? '练完了' : '还没练';
       if (x.coached) { li.classList.add('co'); li.append(el('span', '教练改过', { className: 'sr' })); }
       ol.append(li);
@@ -583,7 +580,7 @@ export async function render(root, alive) {
   // 身体卡的按钮把小卡内容挤出卡底时不露（点卡片空白照样打开）。每次都从原样量起，不会来回跳
   function fitPhone(body, cards) {
     const fit = () => {
-      if (!body.isConnected) { ro.disconnect(); mo.disconnect(); return; }
+      if (!body.isConnected) { ro.disconnect(); return; }
       const css = getComputedStyle(body), min = k => parseFloat(css.getPropertyValue(k));
       const h = e => e.getBoundingClientRect().height;
       const lowFig = () => h(body.querySelector('.gy-figs>svg')) < min('--gy-fig-min');
@@ -609,10 +606,8 @@ export async function render(root, alive) {
         }
       }
     };
-    // 切译文时卡片外框可能一点不变（人形收着的时候），所以另外盯 data-tr
-    const ro = new ResizeObserver(fit), mo = new MutationObserver(fit);
+    const ro = new ResizeObserver(fit);
     [box, body, ...cards].forEach(x => ro.observe(x));
-    mo.observe(document.documentElement, { attributeFilter: ['data-tr'] });
   }
 
   // J1–J5：当天那个是「去训练页」的链接，别的点了就今天改练那一天；训练页已经记了组时锁住
@@ -770,7 +765,6 @@ export async function render(root, alive) {
       return l;
     };
     const num = (k, lab, unit, min, max, step) => field(k, lab, 'number', unit, { min, max, step, inputMode: 'decimal' });
-    // 性别用两个单选，不用下拉：下拉的选项翻译走不到
     const sexL = el('fieldset', null, { className: 'gy-sex' });
     sexL.append(el('legend', '性别')); // 不预选；required 让浏览器拦住没选就存
     for (const [k, t] of [['male', '男'], ['female', '女']]) {
@@ -817,9 +811,8 @@ export async function render(root, alive) {
 
   // 体重图（spec「右上体重」）：真实称重点直线连（不平滑、不插值）+ 下面淡橙面积，计划起点到目标的灰虚线，
   // 目标是一个数画绿虚线、是区间画淡绿带，「今天」竖线，月份刻度，没有格网。悬停 / 方向键看每次称重；回车开历次称重（点击由卡片接）。
-  // SVG 里的字翻译走不到：月份用浏览器的法语 / 中文缩写，「目标」「今天」两个字按界面语言写
   function chart(b) {
-    const g = b.goal, ws = b.weights, now = ymd(new Date()), anim = first, fr = document.documentElement.classList.contains('bi');
+    const g = b.goal, ws = b.weights, now = ymd(new Date()), anim = first;
     const wrap = el('div', null, { className: 'gy-chart', tabIndex: 0, role: 'button' });
     wrap.setAttribute('aria-label', ws.length ? `体重：称了 ${ws.length} 次，最近 ${kg1(ws.at(-1).kg)} kg` : '体重：还没称过');
     const svg = document.createElementNS(NS, 'svg'), tip = el('div', null, { className: 'gy-tip', hidden: true });
@@ -828,7 +821,7 @@ export async function render(root, alive) {
     const T = s => Date.parse(s), t0 = T(g.start_day), t1 = T(g.end_day), tn = T(now), one = g.target_lo === g.target_hi;
     const ts = [t0, t1, ...ws.map(w => T(w.day))], x0 = Math.min(...ts), x1 = Math.max(...ts);
     const ks = [g.start_kg, g.target_lo, g.target_hi, ...ws.map(w => w.kg)], y0 = Math.min(...ks) - 1.5, y1 = Math.max(...ks) + 1.5;
-    const mon = new Intl.DateTimeFormat(fr ? 'fr' : 'zh', { month: 'short', timeZone: 'UTC' });
+    const mon = new Intl.DateTimeFormat('zh', { month: 'short', timeZone: 'UTC' });
     // 能看的点：每次称重；一次都没称就只有计划起点
     const pts = ws.length ? ws : [{ day: g.start_day, kg: g.start_kg, start: true }];
     let H = 0, P = null, sx = null, sy = null, at = -1, drawn = false;
@@ -844,7 +837,7 @@ export async function render(root, alive) {
       let s = '<defs><linearGradient id="gy-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF4D2D" stop-opacity=".22"/><stop offset="1" stop-color="#FF4D2D" stop-opacity="0"/></linearGradient></defs>';
       s += one ? `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(g.target_lo)}" y2="${Y(g.target_lo)}" class="goal"/>`
         : `<rect x="${P.l}" width="${W - P.l - P.r}" y="${Y(g.target_hi)}" height="${f(sy(g.target_lo) - sy(g.target_hi))}" rx="6" class="band"/>`;
-      if (!small) s += `<text x="${W - P.r}" y="${f(sy(g.target_hi) - 7)}" text-anchor="end" class="gl">${tgt(g)} kg · ${fr ? 'objectif' : '目标'}</text>`;
+      if (!small) s += `<text x="${W - P.r}" y="${f(sy(g.target_hi) - 7)}" text-anchor="end" class="gl">${tgt(g)} kg · 目标</text>`;
       s += `<line x1="${X(t0)}" y1="${Y(g.start_kg)}" x2="${X(t1)}" y2="${Y(b.plan.mid)}" class="plan"/>`;
       const inNow = tn >= x0 && tn <= x1, nx = sx(tn);
       if (inNow) s += `<line x1="${f(nx)}" x2="${f(nx)}" y1="${P.t}" y2="${base}" class="now"/>`;
@@ -857,7 +850,7 @@ export async function render(root, alive) {
           if (i % step || x < P.l + 14 || x > W - P.r - 14 || (inNow && Math.abs(x - nx) < 34)) continue;
           s += `<text x="${f(x)}" y="${H - 6}" text-anchor="middle" class="ax">${mon.format(d)}</text>`;
         }
-        if (inNow) s += `<text x="${f(nx)}" y="${H - 6}" text-anchor="middle" class="ax tn">${fr ? 'auj.' : '今天'}</text>`;
+        if (inNow) s += `<text x="${f(nx)}" y="${H - 6}" text-anchor="middle" class="ax tn">今天</text>`;
       }
       if (ws.length > 1) {
         const xy = ws.map(w => X(T(w.day)) + ',' + Y(w.kg));

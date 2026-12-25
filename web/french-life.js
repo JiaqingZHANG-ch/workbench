@@ -19,8 +19,8 @@ const ic = (name, cls = 'fx-i') => {
   s.innerHTML = `<path d="${P[name]}"/>`;
   return s;
 };
-const fr = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'fr'; n.dataset.noI18n = ''; return n; };
-const zh = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'zh'; n.dataset.noI18n = ''; return n; };
+const fr = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'fr'; return n; };
+const zh = (tag, text, cls = '') => { const n = el(tag, text, { className: cls }); n.lang = 'zh'; return n; };
 const ask = async (url, body) => {
   const r = await postJson(url, body);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || '请求失败');
@@ -139,7 +139,6 @@ export function reactionStage(packsData, initialPack, home, sync) {
   function renderPills() {
     packBar.replaceChildren(...packsData.packs.map(p => {
       const b = el('button', `${p.icon} ${p.zh}`, { type: 'button', className: 'fx-pill' + (p.id === packId ? ' on' : '') });
-      b.dataset.noI18n = '';
       b.onclick = () => { if (p.id !== packId) loadPack(p.id); };
       return b;
     }));
@@ -736,7 +735,6 @@ export function chatStage(packsData, initialScenarioId, home, sync) {
     const sw = el('div', null, { className: 'fx-sc-list' });
     packsData.scenarios.forEach(item => {
       const b = el('button', (item.custom ? '✨ ' : '') + item.title_zh, { type: 'button', className: 'fx-sc-opt' + (item.id === sc.id ? ' on' : '') });
-      b.dataset.noI18n = '';
       b.onclick = () => { if (item.id !== sc.id) startScenario(item); };
       sw.append(b);
     });
@@ -1034,7 +1032,6 @@ export function islandStage(packsData, initialIslandId, home, sync) {
   function renderPills() {
     pills.replaceChildren(...packsData.islands.map(isl => {
       const b = el('button', `${isl.icon} ${isl.zh}`, { type: 'button', className: 'fx-pill' + (isl.id === island.id ? ' on' : '') });
-      b.dataset.noI18n = '';
       b.onclick = () => { island = isl; resetStory(); };
       return b;
     }));

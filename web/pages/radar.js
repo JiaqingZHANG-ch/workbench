@@ -257,7 +257,6 @@ export async function render(root, alive, q) {
 
   const host = document.createElement('div');
   host.className = 'rx';
-  host.dataset.noI18n = '';
   host.innerHTML = `<header class="r-mast">
       <div class="r-mast-l">
         <a class="r-home" id="rHome" href="#/radar" hidden>${CHEV(-1)}<span>总览</span></a>

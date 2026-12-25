@@ -231,8 +231,6 @@ async function runHomeChecks(cdp) {
     record("首页入口 9：左侧窄轨「问 Claude」对话入口（可开合）", ok, detail);
   }
 
-  await checkVisible("首页入口 10：顶栏语言切换入口", ".tr-wrap .tr-btn");
-
   // C. 首页顶栏状态条
   {
     const hd = await evalJs(
@@ -485,7 +483,6 @@ async function runHomeFaults(cdp) {
     const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
         if (location.protocol === 'about:') return;
-        localStorage.setItem('wb-lang', 'zh');
         window.__fakes = ${JSON.stringify(fakes)}; window.__errs = 0; window.__busy = 0; window.__last = 0;
         const real = window.fetch.bind(window), err = console.error;
         console.error = (...xs) => { window.__errs++; err(...xs); };
@@ -499,7 +496,6 @@ async function runHomeFaults(cdp) {
       return await fn();
     } finally {
       await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-      await evalJs(cdp, "localStorage.removeItem('wb-lang')");
     }
   };
   const cards = () => evalJs(cdp, `({ page: (document.querySelector('#app')?.textContent || '').slice(0, 60), errs: window.__errs, text: Object.fromEntries(Object.entries(${JSON.stringify(HOME_CARDS)}).map(([k, s]) => [k, document.querySelector('.dash ' + s)?.textContent ?? null])) })`);
@@ -1114,7 +1110,6 @@ try {
     expectedOrigin,
     allowedFontOrigins: ALLOWED_FONT_ORIGINS,
     onBlocked: msg => blocked.push(msg),
-    silentBlockPaths: ["/api/i18n/missing"],
   });
 
   cdp.on("Network.responseReceived", p => {

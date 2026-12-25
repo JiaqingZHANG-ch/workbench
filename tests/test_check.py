@@ -493,20 +493,20 @@ def test_browser_fail_note_and_wrong_hash_fail():
         srv_fn.shutdown()
         srv_fn.server_close()
 
-    # 2) 多元素页面中嵌入法语 failNote 也判 ✗
-    html_fr_fn = (
+    # 2) 多元素页面中嵌入 failNote 也判 ✗
+    html_mix_fn = (
         f'<!doctype html><html><head>{WB_HEAD}</head><body><main id="app"></main>'
-        "<script>document.getElementById('app').innerHTML = '<div>card</div><p class=\"note\">Impossible de lire cette page, nouvel essai bientôt</p>';</script>"
+        "<script>document.getElementById('app').innerHTML = '<div>card</div><p class=\"note\">读不到这一页，稍后会自动再试</p>';</script>"
         "</body></html>"
     ).encode("utf-8")
-    srv_fr, url_fr = _serve_once(200, html_fr_fn)
+    srv_mix, url_mix = _serve_once(200, html_mix_fn)
     try:
-        r = _run_one_screen(url_fr, render_wait_ms=1500, settle_ms=50)
+        r = _run_one_screen(url_mix, render_wait_ms=1500, settle_ms=50)
         assert r.returncode == 1, r.stdout + r.stderr
         assert "failNote" in r.stdout
     finally:
-        srv_fr.shutdown()
-        srv_fr.server_close()
+        srv_mix.shutdown()
+        srv_mix.server_close()
 
     # 3) location.hash 偏离目标路由判 ✗
     html_wrong_hash = (

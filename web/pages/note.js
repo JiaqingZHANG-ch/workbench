@@ -45,7 +45,6 @@ export async function render(root, alive, q) {
   }
 
   const box = el('div', null, { className: 'nt' });
-  box.dataset.noI18n = ''; // 笔记是学习内容，不走翻译层
   const art = el('article', null, { className: 'nt-body' });
   const toc = el('nav', null, { className: 'nt-toc', ariaLabel: '这篇的几节' });
   secs.forEach((s, i) => {

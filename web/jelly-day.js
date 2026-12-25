@@ -720,7 +720,6 @@ function createGLRenderer(canvas) {
 export function createJellyDay({ onScrub } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'jd-wrap';
-  wrap.setAttribute('data-no-i18n', '');
   wrap.setAttribute('role', 'slider');
   wrap.setAttribute('tabindex', '0');
   wrap.setAttribute('aria-label', '双世界果冻时间胶囊（拖拽、滚轮或方向键探索全天，双击回现在）');

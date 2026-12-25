@@ -27,7 +27,7 @@ const server = http.createServer((q, r) => {
   if (p === '/api/body') return json(body());
   if (p === '/api/body/goal') { let t = ''; q.on('data', c => { t += c; }).on('end', () => { puts.push(JSON.parse(t)); json({ ok: true }); }); return; }
   if (p === '/api/gym/next') return json({ day: null, pairs: [], days: [], week: { n: 7, done: 0, days: [] }, warmup: [], stopped_muscles: [], rotation: {} });
-  if (p === '/api/gym/volume' || p === '/api/i18n/content') return json({});
+  if (p === '/api/gym/volume') return json({});
   if (p.startsWith('/api/') || !fs.existsSync(f)) return r.writeHead(404).end();
   r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }).end(fs.readFileSync(f));
 });

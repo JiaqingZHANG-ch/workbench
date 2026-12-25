@@ -55,10 +55,6 @@ describe('法语页对聊按钮读屏名与可见文字一致', { skip }, () => 
           res.writeHead(200, { 'content-type': 'application/json' });
           return res.end(JSON.stringify(packsData(chatTurns)));
         }
-        if (u.pathname === '/api/i18n/content') {
-          res.writeHead(200, { 'content-type': 'application/json' });
-          return res.end('{}');
-        }
         if (u.pathname === '/api/events') {
           res.writeHead(200, { 'content-type': 'text/event-stream' });
           return res.end(': ok\n\n');

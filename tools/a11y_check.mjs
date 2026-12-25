@@ -80,15 +80,14 @@ const radarMark = r => !/^#\/radar\b/.test(r) ? null : /[?&]d=/.test(r) ? [".r-s
 const pageState = r => `(() => {
   const app = document.querySelector('#app'), want = ${JSON.stringify(r)}, mark = ${JSON.stringify(radarMark(r))};
   const seen = el => !!el && el.checkVisibility({ visibilityProperty: true });
-  const text = el => (el.querySelector('.zh') || el).textContent.trim().slice(0, 60);
+  const text = el => el.textContent.trim().slice(0, 60);
   if (location.origin.toLowerCase() !== ${JSON.stringify(expectedOrigin)} || location.hash !== want) return '地址不对，实际是 ' + location.href;
   if (!app || !app.children.length || !seen(app)) return '页面没渲染';
   if (want !== '#/' && document.body.dataset.m === 'today') return '没有这一页，显示的是主页';
   const box = [...app.querySelectorAll('${[".r-err-box", localExtra.EMPTY_BOX].filter(Boolean)}')].find(seen);
   if (box) return '页面写着「' + text(box) + '」';
-  // 错误提示带三种语言的译文，藏着的中文也在里面：按中文认，看得见看不见以整块译文为准
   const own = el => [...el.childNodes].some(n => n.nodeType === 3 && /^\\s*读不到|还没读到过|稍后会自动再试|连不上工作台|第一次读取(中|还没完成)/.test(n.data));
-  const err = [...app.querySelectorAll('*')].filter(own).map(el => el.closest('.i18n') || el).find(el => seen(el) || el.matches('${localExtra.FOLDED_NOTE ?? ":not(*)"}')); // 放不下收起来的提示也算（可选页自己说是哪些）
+  const err = [...app.querySelectorAll('*')].filter(own).find(el => seen(el) || el.matches('${localExtra.FOLDED_NOTE ?? ":not(*)"}')); // 放不下收起来的提示也算（可选页自己说是哪些）
   if (err) return '页面写着「' + text(err) + '」';
   if ([...app.children].every(c => c.matches('p.note'))) return '页面只有一句提示「' + text(app) + '」';
   if (mark && !app.querySelector(mark[0] + '[data-state="ready"]')) return mark[1] + '没画出来';

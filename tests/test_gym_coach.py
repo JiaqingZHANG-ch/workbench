@@ -94,7 +94,7 @@ def test_rest_after_two_bad_days_but_sleep_reason_unchanged(tmp_path):
     daily(db, d(7), "sleep_min", 300)
     t = plan.next_session(cfg, db, d(7))["tired"]
     assert t["why"] == ["sleep"] and t["sleep_min"] == 300 and t["rest"] is False
-    assert t["reason"] == "昨晚只睡了 5 小时 0 分，今天每项少做一组，重量不加"  # 原来的句子不变（i18n 靠它）
+    assert t["reason"] == "昨晚只睡了 5 小时 0 分，今天每项少做一组，重量不加"
     daily(db, d(6), "sleep_min", 320)
     t = plan.next_session(cfg, db, d(7))["tired"]
     assert t["rest"] is True and "连续两天状态差" in t["reason"]

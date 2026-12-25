@@ -620,7 +620,7 @@ body[data-m=radar].r-reader-open{overflow:hidden}
 
 /* ===== 手机（≤820px）：单列往下滑，底部留足底栏高度 ===== */
 @media (max-width:820px){
-  body[data-m=radar] .top,body[data-m=radar] .tr-wrap{display:none}
+  body[data-m=radar] .top{display:none}
   body[data-m=radar] .main{
     max-width:none;
     padding:max(10px,env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom));

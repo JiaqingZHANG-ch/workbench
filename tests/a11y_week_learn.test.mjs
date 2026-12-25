@@ -2,7 +2,7 @@
 // 1. 本周页交互样式（不依赖 axe）：过去/做完日程保留选中环与拖动阴影、三餐不加环、详情按钮高度 <= 48px 且图标与字同行（未做完/已做完/改过未保存，1440 与 390）、不使用整块 opacity。
 // 2. 本周页对比度（依赖 axe，缺 axe 时显式跳过）：固定页面时间为白天 15:00 确保测到 .wks-nowpill / .mnowt / .mnx，覆盖 6 分类、超长标题、15 分钟、全天、空日及全 past / 全 done。
 // 3. 学习页读屏名与悬停（不依赖 axe）：第 1 周、最后一周、0 步、全做完 ✓、无当前周；390 宽读屏含周标题与已过课数，1440 宽不重复念标题，可见字连续排在最前；.ln-btn.go 悬停为更深紫而非 #E8432A。
-// 4. 390 宽下法语、英文、中文界面及学习页全边界 axe 无障碍检查（依赖 axe，缺 axe 时显式跳过）。
+// 4. 390 宽下本周页、学习页全边界 axe 无障碍检查（依赖 axe，缺 axe 时显式跳过）。
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -149,7 +149,6 @@ describe('本周页与学习页无障碍与数据边界', { skip }, () => {
         if (u.pathname === '/api/route') return json(makeRouteData(noCurrentWeek));
         if (u.pathname === '/api/learn/due') return json({ due_total: 2, cards: [] });
         if (u.pathname.startsWith('/api/code/') || u.pathname.startsWith('/api/lesson/')) return json({ quiz: [1, 2], exps: [1] });
-        if (u.pathname === '/api/i18n/content') return json({});
         if (u.pathname === '/api/version') return json({ web: 'test', test_mode: true });
         if (u.pathname === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream' }); return res.end(': ok\n\n'); }
         const rel = u.pathname === '/' ? 'index.html' : u.pathname.replace(/^\/+/, '');
@@ -198,7 +197,7 @@ describe('本周页与学习页无障碍与数据边界', { skip }, () => {
     return result?.value;
   };
 
-  async function openRoute(hash, { width, height, mobile }, readyExpr, langMode = 'fr') {
+  async function openRoute(hash, { width, height, mobile }, readyExpr) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: mobile });
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -211,15 +210,6 @@ describe('本周页与学习页无障碍与数据边界', { skip }, () => {
       await sleep(100);
     }
     assert.ok(await evalJs(readyExpr), `${hash} 在 ${width}×${height} 下未就绪`);
-    await evalJs("localStorage.removeItem('wb-lang')");
-    if (langMode === 'en' || langMode === 'zh') {
-      await evalJs(`(() => {
-        const menu = document.querySelector('.tr-menu');
-        const want = ${JSON.stringify(langMode === 'en' ? 'Français + English' : 'Français + 中文')};
-        const opt = [...(menu?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === want);
-        if (opt) opt.click();
-      })()`);
-    }
     await sleep(200);
   }
 
@@ -438,7 +428,7 @@ describe('本周页与学习页无障碍与数据边界', { skip }, () => {
     noCurrentWeek = false;
   });
 
-  test('学习页全边界与 390 宽法/英/中界面 axe 无障碍检查（需 axe）', { skip: skipNoAxe }, async () => {
+  test('学习页全边界与 390 宽 axe 无障碍检查（需 axe）', { skip: skipNoAxe }, async () => {
     for (const noCur of [false, true]) {
       noCurrentWeek = noCur;
       for (const vp of [{ width: 1440, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }]) {
@@ -448,12 +438,10 @@ describe('本周页与学习页无障碍与数据边界', { skip }, () => {
       }
     }
     noCurrentWeek = false;
-    for (const lang of ['fr', 'en', 'zh']) {
-      for (const hash of ['#/week', '#/learn']) {
-        await openRoute(hash, { width: 390, height: 844, mobile: true }, "document.body.classList.contains('settled') && document.querySelector('#app').children.length > 0", lang);
-        const violations = await runAxe();
-        assert.deepEqual(violations, [], `${hash} (${lang}, 390) 违规：${JSON.stringify(violations)}`);
-      }
+    for (const hash of ['#/week', '#/learn']) {
+      await openRoute(hash, { width: 390, height: 844, mobile: true }, "document.body.classList.contains('settled') && document.querySelector('#app').children.length > 0");
+      const violations = await runAxe();
+      assert.deepEqual(violations, [], `${hash} (390) 违规：${JSON.stringify(violations)}`);
     }
   });
 });

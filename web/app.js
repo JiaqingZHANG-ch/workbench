@@ -1,4 +1,3 @@
-import { pageTitle } from './i18n.js'; // 先装上，后面画出来的界面文字都会变成「法语 / 中文」
 import { closeModal, holdModal, failNote, onLive, liveState, showVersion } from './ui.js';
 import { extra } from './extra.js';
 import './chat.js';
@@ -11,7 +10,7 @@ function railIc(sel) { const i = document.createElement('span'); i.className = '
 export const TITLES = { today: '今天', week: '本周计划', review: '课程', gym: '健身记录', train: '今天的训练', learn: '学习', lesson: '上课', code: '编码课', project: '项目', note: '复习笔记', french: '法语', radar: '前沿', ...extra.titles };
 const root = document.getElementById('app'), nav = document.getElementById('nav'), side = document.getElementById('side');
 // 导航里当前项下面的深色胶囊：量出当前项的位置和大小，用 transform 滑过去。
-// 只有切页（slide）才滑；第一次放、字体到了、翻成法语、电脑和手机切换时直接放好，不从左边滑进来
+// 只有切页（slide）才滑；第一次放、字体到了、电脑和手机切换时直接放好，不从左边滑进来
 const ind = side.querySelector('.nav-ind');
 let routed = false;
 function placeInd(slide = false) {
@@ -111,9 +110,9 @@ async function route() {
   if (ic) ic.style.setProperty('--c', name === 'code' ? 'var(--m-code)' : name === 'french' ? 'var(--m-fr)' : name === 'radar' ? 'var(--m-ai)' : a ? a.style.getPropertyValue('--c') : `var(--m-${name})`);
   // 手机标题只有一行：导航里有短名字（本周计划 → 周计划）的一级页，标题两个都放，CSS 按宽度挑一个
   const short = !up && a && a.querySelector('.lb-s');
-  const t = short ? [Object.assign(document.createElement('span'), { className: 'lb', textContent: title }), short.cloneNode(true)] : [title]; // 克隆：导航里的短名字已经翻译过了
+  const t = short ? [Object.assign(document.createElement('span'), { className: 'lb', textContent: title }), short.cloneNode(true)] : [title];
   document.getElementById('ptitle').replaceChildren(...(ic ? [ic] : []), ...t);
-  document.title = (title ? pageTitle(title) + ' · ' : '') + pageTitle('工作台');
+  document.title = (title ? title + ' · ' : '') + '工作台';
   root.replaceChildren();
   try {
     const page = await import('./pages/' + name + '.js');

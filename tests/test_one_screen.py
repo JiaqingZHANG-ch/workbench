@@ -18,14 +18,6 @@ def _check(page, *extra):
 
 @pytest.mark.browser
 @requires_browser
-def test_i18n_missing_post_is_not_a_failure():
-    """页面定时上报缺词的 POST 照样被拦（浏览器里失败），但不算页面不过。"""
-    r = _check(PAGE % "fetch('/api/i18n/missing', {method: 'POST'}).then(() => document.body.style.height = '9000px', () => {})")
-    assert r.returncode == 0, r.stdout + r.stderr
-
-
-@pytest.mark.browser
-@requires_browser
 def test_other_posts_still_fail():
     paths = ["/api/plan", "/api/i18n/missing/x"]
     r = _check(PAGE % "".join(f"fetch('{p}', {{method: 'POST'}}).catch(() => {{}});" for p in paths))

@@ -10,13 +10,14 @@ import { ymd, load, loadLog, kit } from '../plan.js';
 // - 零常驻 filter:blur 动画、零每帧 @property 重绘；抽屉使用非对称丝滑曲线（开 280ms / 关 200ms）
 
 const H0 = 6, H1 = 19.5, SPAN = (H1 - H0) * 60;
-const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-const J1 = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
-const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const wd = dd => '周' + '日一二三四五六'[dd.getDay()];
+const dNum = dd => `${wd(dd)} ${dd.getDate()} 日`;
+const dFull = dd => `${dd.getMonth() + 1} 月 ${dd.getDate()} 日 ${wd(dd)}`;
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
-const hh = m => (m / 60).toFixed(1).replace('.0', '').replace('.', ',');
+const hh = m => (m / 60).toFixed(1).replace('.0', '');
+const durText = m => (m >= 60 ? hh(m) + ' h' : m + ' 分');
 const dtOf = s => new Date(s + 'T12:00');
 const mnOf = t => (t ? minutes(t) : null);
 
@@ -38,12 +39,12 @@ const ICON = {
 };
 
 const CATS = [
-  { id: 'ai',    label: 'Parcours IA', short: 'IA',      kind: 'proj' },
-  { id: 'class', label: 'Cours',       short: 'Cours',   kind: 'class' },
-  { id: 'sport', label: 'Sport',       short: 'Sport',   kind: 'must' },
-  { id: 'meal',  label: 'Repas',       short: 'Repas',   kind: 'life' },
-  { id: 'habit', label: 'Routines',    short: 'Routine', kind: 'must' },
-  { id: 'perso', label: 'Perso',       short: 'Perso',   kind: 'flex' },
+  { id: 'ai',    label: 'AI 学习', short: 'AI',   kind: 'proj' },
+  { id: 'class', label: '上课',    short: '上课', kind: 'class' },
+  { id: 'sport', label: '健身',    short: '健身', kind: 'must' },
+  { id: 'meal',  label: '吃饭',    short: '吃饭', kind: 'life' },
+  { id: 'habit', label: '日常习惯', short: '习惯', kind: 'must' },
+  { id: 'perso', label: '私事',    short: '私事', kind: 'flex' },
 ];
 const EDIT_CATS = CATS.filter(c => c.id !== 'class');
 
@@ -60,37 +61,37 @@ function classify(raw, origK) {
 
 function shortLabel(raw) {
   const s = shown(raw || '').trim();
-  if (s.startsWith('早饭')) return 'Petit-déj';
-  if (s.startsWith('午饭')) return 'Déjeuner';
-  if (s.startsWith('晚饭')) return 'Dîner';
+  if (s.startsWith('早饭')) return '早饭';
+  if (s.startsWith('午饭')) return '午饭';
+  if (s.startsWith('晚饭')) return '晚饭';
   if (/^\(TP\d|^CM |^Présentation/.test(s)) return s.replace(/ · .*$/, '');
   if (/^TP /.test(s)) return s.replace(/ \(.*$| · .*$/, '');
-  if (s.startsWith('法语')) return 'Français';
-  if (s.includes('练腿') || s.includes('第 3 天 · 腿')) return 'Jambes';
-  if (s.includes('少胸 + 肩 + 三头')) return 'Pecs léger & Épaules';
-  if (s.includes('肩 + 三头')) return 'Épaules & Triceps';
-  if (s.includes('背 + 二头 + 肩强化')) return 'Dos, Biceps & Épaules';
-  if (s.includes('上肢泵感')) return 'Haut du corps';
-  if (s.includes('胸 + 腹')) return 'Pecs & Abdos';
-  if (s.includes('背 + 二头')) return 'Dos & Biceps';
-  if (s.startsWith('健身')) return 'Séance sport';
-  if (s.includes('pj01-1')) return 'Parcours IA · pj01-1';
-  if (s.includes('第一段')) return 'Parcours IA · Bloc 1';
-  if (s.includes('第二段')) return 'Parcours IA · Bloc 2';
-  if (s.startsWith('学习路线')) return 'Parcours IA';
-  if (s.startsWith('预习')) return 'Préparer cours';
+  if (s.startsWith('法语')) return '法语';
+  if (s.includes('练腿') || s.includes('第 3 天 · 腿')) return '练腿';
+  if (s.includes('少胸 + 肩 + 三头')) return '少胸 + 肩';
+  if (s.includes('肩 + 三头')) return '肩 + 三头';
+  if (s.includes('背 + 二头 + 肩强化')) return '背 + 二头 + 肩';
+  if (s.includes('上肢泵感')) return '上肢';
+  if (s.includes('胸 + 腹')) return '胸 + 腹';
+  if (s.includes('背 + 二头')) return '背 + 二头';
+  if (s.startsWith('健身')) return '健身';
+  if (s.includes('pj01-1')) return 'AI 学习 · pj01-1';
+  if (s.includes('第一段')) return 'AI 学习 · 第一段';
+  if (s.includes('第二段')) return 'AI 学习 · 第二段';
+  if (s.startsWith('学习路线')) return 'AI 学习';
+  if (s.startsWith('预习')) return '预习';
   if (s.startsWith('课程复习')) {
     const m = s.match(/课程复习[：:]\s*([^\s（(]+)/);
-    return m ? `Révision · ${m[1]}` : 'Révision cours';
+    return m ? `复习 · ${m[1]}` : '课程复习';
   }
-  if (s.startsWith('复习')) return 'Révision du jour';
-  if (s.startsWith('手写代码')) return 'Code à la main';
-  if (s.includes('投递')) return 'Candidatures';
-  if (/^CC\d/.test(s)) return 'Annales ' + s.slice(0, 3);
-  if (s.startsWith('练字')) return 'Calligraphie';
-  if (s.startsWith('看书')) return 'Lecture';
-  if (s.includes('打电话')) return 'Appel';
-  if (s.startsWith('称体重')) return 'Pesée';
+  if (s.startsWith('复习')) return '今日复习';
+  if (s.startsWith('手写代码')) return '手写代码';
+  if (s.includes('投递')) return '投递';
+  if (/^CC\d/.test(s)) return '真题 ' + s.slice(0, 3);
+  if (s.startsWith('练字')) return '练字';
+  if (s.startsWith('看书')) return '看书';
+  if (s.includes('打电话')) return '打电话';
+  if (s.startsWith('称体重')) return '称体重';
   return tidy(s) || s;
 }
 
@@ -183,23 +184,21 @@ export async function render(root, alive) {
   const drawer = document.createElement('aside');
   drawer.className = 'wks-drawer';
   drawer.setAttribute('aria-hidden', 'true');
-  drawer.setAttribute('data-no-i18n', '');
   drawer.innerHTML = `
     <div class="wks-drtop">
       <div class="wks-drseg">
-        <button type="button" data-dt="energy">Énergie</button>
-        <button type="button" data-dt="brief">Brief</button>
-        <button type="button" data-dt="inspect">Détail</button>
-        <button type="button" data-dt="create">+ Planifier</button>
+        <button type="button" data-dt="energy">用时</button>
+        <button type="button" data-dt="brief">简报</button>
+        <button type="button" data-dt="inspect">详情</button>
+        <button type="button" data-dt="create">+ 安排</button>
       </div>
-      <button type="button" class="wks-drclose" aria-label="Fermer">${ICON.close}</button>
+      <button type="button" class="wks-drclose" aria-label="关闭">${ICON.close}</button>
     </div>
     <div class="wks-drbody" data-scroll-ok></div>`;
   const drBody = drawer.querySelector('.wks-drbody');
 
   const mMask = document.createElement('div');
   mMask.className = 'wks-mmask';
-  mMask.setAttribute('data-no-i18n', '');
   const mSheet = document.createElement('div');
   mSheet.className = 'wks-msheet';
   mSheet.setAttribute('data-scroll-ok', '');
@@ -209,7 +208,6 @@ export async function render(root, alive) {
 
   const wrap = document.createElement('div');
   wrap.className = 'wks-root';
-  wrap.setAttribute('data-no-i18n', '');
   wrap.innerHTML = `
     <section class="wks-sheet ${state.playIntro ? 'wks-intro' : ''}" data-filter="all">
       <div class="wks-cmd"></div>
@@ -219,11 +217,11 @@ export async function render(root, alive) {
     </section>
     <div class="wks-monly wks-mbar">
       <div class="wks-mseg">
-        <button type="button" class="on" data-m="day">Jour</button>
-        <button type="button" data-m="energy">Énergie</button>
-        <button type="button" data-m="week">Semaine</button>
+        <button type="button" class="on" data-m="day">日</button>
+        <button type="button" data-m="energy">用时</button>
+        <button type="button" data-m="week">周</button>
       </div>
-      <button type="button" class="wks-mplus" aria-label="Planifier">${ICON.plus}</button>
+      <button type="button" class="wks-mplus" aria-label="安排">${ICON.plus}</button>
     </div>
     <div class="wks-monly wks-mstrip"></div>
     <section class="wks-monly wks-mcard"></section>`;
@@ -250,7 +248,7 @@ export async function render(root, alive) {
     syncTimer = setTimeout(() => {
       pill.classList.remove('flash', 'err');
       const sp = pill.querySelector('span');
-      if (sp) sp.textContent = 'Synchronisé · IA à jour';
+      if (sp) sp.textContent = '已同步 · AI 已更新';
     }, isErr ? 3600 : 2400);
   }
 
@@ -278,13 +276,13 @@ export async function render(root, alive) {
     const used = mins.sleep + mins.ai + mins.class + mins.sport + mins.habit + mins.meal + mins.perso;
     const freeOnly = Math.max(0, totalWeek - used) + mins.perso;
     const bars = [
-      { id: 'sleep', label: 'Sommeil',     m: mins.sleep, color: 'var(--wks-c-sleep)' },
-      { id: 'free',  label: 'Temps libre', m: freeOnly,   color: 'var(--wks-c-free)' },
-      { id: 'ai',    label: 'Parcours IA', m: mins.ai,    color: 'var(--wks-c-ai)' },
-      { id: 'class', label: 'Cours',       m: mins.class, color: 'var(--wks-c-class)' },
-      { id: 'meal',  label: 'Repas',       m: mins.meal,  color: 'var(--wks-c-meal)' },
-      { id: 'habit', label: 'Routines',    m: mins.habit, color: 'var(--wks-c-habit)' },
-      { id: 'sport', label: 'Sport',       m: mins.sport, color: 'var(--wks-c-sport)' },
+      { id: 'sleep', label: '睡眠',     m: mins.sleep, color: 'var(--wks-c-sleep)' },
+      { id: 'free',  label: '空闲',     m: freeOnly,   color: 'var(--wks-c-free)' },
+      { id: 'ai',    label: 'AI 学习',  m: mins.ai,    color: 'var(--wks-c-ai)' },
+      { id: 'class', label: '上课',     m: mins.class, color: 'var(--wks-c-class)' },
+      { id: 'meal',  label: '吃饭',     m: mins.meal,  color: 'var(--wks-c-meal)' },
+      { id: 'habit', label: '日常习惯', m: mins.habit, color: 'var(--wks-c-habit)' },
+      { id: 'sport', label: '健身',     m: mins.sport, color: 'var(--wks-c-sport)' },
     ];
     const sportSessions = state.days.reduce((s, d) => s + d.ev.filter(e => e.cat === 'sport').length, 0);
     state.energy = { bars, perDay, totalWeek, activeTotal: mins.ai + mins.class + mins.sport + mins.habit + mins.perso, mins, sportSessions };
@@ -362,7 +360,7 @@ export async function render(root, alive) {
     }
   }
 
-  function parseQuickFr(text) {
+  function parseQuick(text) {
     let dayIdx = state.draft.dayIdx, time = state.draft.time, dur = state.draft.dur, cat = state.draft.cat;
     let clean = text || '';
     const dayMap = { lun: 0, mar: 1, mer: 2, jeu: 3, ven: 4, sam: 5, dim: 6 };
@@ -373,11 +371,24 @@ export async function render(root, alive) {
       if (found >= 0) dayIdx = found;
       clean = clean.replace(dm[0], '');
     }
+    const zd = clean.match(/(?<!下)(?:周|星期|礼拜)([日一二三四五六天])/);
+    if (zd) {
+      const found = state.days.findIndex(d => d.dd.getDay() === '日一二三四五六'.indexOf(zd[1].replace('天', '日')));
+      if (found >= 0) dayIdx = found;
+      clean = clean.replace(zd[0], '');
+    }
     let hasTime = false;
     const tmColon = clean.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     if (tmColon) {
       time = String(Math.min(22, +tmColon[1])).padStart(2, '0') + ':' + tmColon[2];
       clean = clean.replace(tmColon[0], '');
+      hasTime = true;
+    }
+    const zt = !hasTime && clean.match(/(上午|早上|中午|下午|晚上)?\s*(\d{1,2})\s*点(?:(半)|\s*([0-5]\d)(?:分(?!钟)|(?!\s*(?:\d|分|个|小时|h|m))))?/i);
+    if (zt) {
+      const h = +zt[2] + (/[中下晚]/.test(zt[1] || '') && +zt[2] < 11 ? 12 : 0);
+      time = String(Math.min(22, h)).padStart(2, '0') + ':' + (zt[3] ? '30' : zt[4] || '00');
+      clean = clean.replace(zt[0], '');
       hasTime = true;
     }
     if (!hasTime) {
@@ -391,6 +402,11 @@ export async function render(root, alive) {
     if (durM) {
       dur = durM[1] ? (+durM[1] * 60 + +(durM[2] || 0)) : Math.max(15, +durM[3]);
       clean = clean.replace(durM[0], '');
+    }
+    const zm = clean.match(/(?:(\d+(?:\.\d+)?)\s*个?(半)?|半个?)\s*小时(半)?|(\d{2,3})\s*分钟?/);
+    if (zm) {
+      dur = zm[4] ? Math.max(15, +zm[4]) : Math.min(300, (+(zm[1] || 0)) * 60 + (!zm[1] || zm[2] || zm[3] ? 30 : 0));
+      clean = clean.replace(zm[0], '');
     }
     if (/sport|gym|jambes|pect|dos|健身/i.test(clean)) cat = 'sport';
     else if (/ia|python|code|agent|parcours|学习|编码/i.test(clean)) cat = 'ai';
@@ -433,7 +449,7 @@ export async function render(root, alive) {
         { bg: 'linear-gradient(180deg,#E86F4B,#D95632)', m: x.dm.sport },
         { bg: 'linear-gradient(180deg,#5BA89C,#3D8A7E)', m: x.dm.habit + x.dm.perso },
       ].filter(s => s.m > 0);
-      return `<div class="wks-bccol" data-brief="${i}" title="${J1[x.d.dd.getDay()]} · ${hh(v)} h">
+      return `<div class="wks-bccol" data-brief="${i}" title="${wd(x.d.dd)} · ${hh(v)} h">
         <div class="wks-bctrack"><div class="wks-bcstack" style="--bi:${i};height:${Math.max(v ? 3 : 0, hPct)}%">
           ${segs.map(s => `<i style="flex:${s.m};background:${s.bg}"></i>`).join('')}
         </div></div>
@@ -441,7 +457,7 @@ export async function render(root, alive) {
     }).join('');
 
     const valsRow = en.perDay.map((x, i) => `<span class="${x.d.date === today ? 'today' : ''}">${hh(vals[i])}</span>`).join('');
-    const daysRow = en.perDay.map(x => `<span class="${x.d.date === today ? 'today' : ''}">${J1[x.d.dd.getDay()]}</span>`).join('');
+    const daysRow = en.perDay.map(x => `<span class="${x.d.date === today ? 'today' : ''}">${wd(x.d.dd)}</span>`).join('');
     const maxBarM = Math.max(1, ...en.bars.map(b => b.m));
     const heroMin = foc ? focObj.m : (is24 ? en.totalWeek : en.activeTotal);
 
@@ -449,12 +465,12 @@ export async function render(root, alive) {
       <div class="wks-enhero">
         <div class="wks-ennum">
           <b>${hh(heroMin)} h</b>
-          <span>${foc ? focObj.label + ' · ' + Math.round(focObj.m / en.totalWeek * 100) + '%' : (is24 ? 'semaine complète' : 'actives')}</span>
+          <span>${foc ? focObj.label + ' · ' + Math.round(focObj.m / en.totalWeek * 100) + '%' : (is24 ? '整周' : '有安排')}</span>
         </div>
         ${!foc ? `<div class="wks-enmode">
-          <button type="button" class="${state.energyMode === 'active' ? 'on' : ''}" data-em="active">Actif</button>
+          <button type="button" class="${state.energyMode === 'active' ? 'on' : ''}" data-em="active">有安排</button>
           <button type="button" class="${state.energyMode === 'full24' ? 'on' : ''}" data-em="full24">24 h</button>
-        </div>` : `<button type="button" class="wks-enbtn" data-ef="${foc}" style="height:26px;font-size:11px">Tout afficher</button>`}
+        </div>` : `<button type="button" class="wks-enbtn" data-ef="${foc}" style="height:26px;font-size:11px">全部显示</button>`}
       </div>
       <div class="wks-bchart">
         ${!is24 ? `<div class="wks-bcvalrow"><div></div><div class="wks-bcvals">${valsRow}</div></div>` : ''}
@@ -462,14 +478,14 @@ export async function render(root, alive) {
           <div class="wks-bcyaxis">${yAxis}</div>
           <div class="wks-bcplot">
             ${gLines}
-            ${!is24 ? `<div class="wks-bcavg" style="top:${avgTop.toFixed(1)}%"><span>moy. ${hh(avgV)} h</span></div>` : ''}
+            ${!is24 ? `<div class="wks-bcavg" style="top:${avgTop.toFixed(1)}%"><span>平均 ${hh(avgV)} h</span></div>` : ''}
             ${barsHTML}
           </div>
         </div>
         <div class="wks-bcxrow"><div></div><div class="wks-bcdays">${daysRow}</div></div>
       </div>
       <div>
-        <div class="wks-seclbl"><b>Répartition · 168 h</b><span>cliquer pour filtrer</span></div>
+        <div class="wks-seclbl"><b>时间分布 · 168 h</b><span>点一类只看它</span></div>
         <div class="wks-ribbon">
           ${en.bars.map(b => `<i class="wks-cat-${b.id} ${foc && foc !== b.id ? 'dim' : ''}" data-ef="${b.id}" style="flex:${Math.max(1, b.m)}"></i>`).join('')}
         </div>
@@ -484,9 +500,9 @@ export async function render(root, alive) {
         </div>
       </div>
       <div class="wks-kpis">
-        <div class="wks-kpi"><b>${hh(en.mins.sleep / Math.max(1, state.days.length))} h</b><small>Sommeil / nuit</small></div>
-        <div class="wks-kpi"><b>${en.sportSessions}×</b><small>Séances sport</small></div>
-        <div class="wks-kpi"><b>${Math.round(en.bars.find(b => b.id === 'free').m / en.totalWeek * 100)}%</b><small>Temps libre</small></div>
+        <div class="wks-kpi"><b>${hh(en.mins.sleep / Math.max(1, state.days.length))} h</b><small>每晚睡眠</small></div>
+        <div class="wks-kpi"><b>${en.sportSessions}×</b><small>健身次数</small></div>
+        <div class="wks-kpi"><b>${Math.round(en.bars.find(b => b.id === 'free').m / en.totalWeek * 100)}%</b><small>空闲</small></div>
       </div>`;
   }
 
@@ -511,15 +527,15 @@ export async function render(root, alive) {
     const bus = d.ev.filter(e => /\b\d{1,2}[AB]\b|\d+ ?路|公交|大巴|\bctre\b|\bcentre\b|出门|回家/i.test(e.rawTitle));
     return `
       <div class="wks-ihead">
-        <b style="font-size:18px;letter-spacing:-.02em">${JOURS[d.dd.getDay()]} ${d.dd.getDate()} ${MOIS[d.dd.getMonth()]}</b>
-        <span class="wks-itime">${hh(dayEn.active)} h actives</span>
+        <b style="font-size:18px;letter-spacing:-.02em">${dFull(d.dd)}</b>
+        <span class="wks-itime">${hh(dayEn.active)} h 有安排</span>
       </div>
       <div class="wks-bbadges">
-        <span class="wks-bbadge ${heavy ? 'warn' : ''}">${heavy ? 'Journée chargée · ménager le soir' : 'Charge équilibrée'}</span>
+        <span class="wks-bbadge ${heavy ? 'warn' : ''}">${heavy ? '这天排得满 · 晚上留点余地' : '这天松紧合适'}</span>
       </div>
-      ${d.head ? `<div class="wks-idetail"><b>Résumé du jour</b>${esc(shown(d.head))}</div>` : ''}
-      ${d.note ? `<div class="wks-idetail"><b>Notes &amp; contexte IA</b>${esc(shown(d.note))}</div>` : ''}
-      ${bus.length ? `<div class="wks-idetail"><b>Trajets &amp; lieux</b>${bus.map(b => `<div>• ${b.a} — ${esc(b.detail)}</div>`).join('')}</div>` : ''}`;
+      ${d.head ? `<div class="wks-idetail"><b>当天概要</b>${esc(shown(d.head))}</div>` : ''}
+      ${d.note ? `<div class="wks-idetail"><b>备注与 AI 说明</b>${esc(shown(d.note))}</div>` : ''}
+      ${bus.length ? `<div class="wks-idetail"><b>路程与地点</b>${bus.map(b => `<div>• ${b.a} — ${esc(b.detail)}</div>`).join('')}</div>` : ''}`;
   }
 
   function renderDrawerBody(en) {
@@ -533,8 +549,8 @@ export async function render(root, alive) {
     if (state.drawerTab === 'brief') {
       drBody.innerHTML = renderBriefHTML(state.briefDay, en) + `
         <div class="wks-iacts">
-          <button type="button" class="wks-bsec" id="wksBrPrev">‹ Jour préc.</button>
-          <button type="button" class="wks-bsec" id="wksBrNext">Jour suiv. ›</button>
+          <button type="button" class="wks-bsec" id="wksBrPrev">‹ 前一天</button>
+          <button type="button" class="wks-bsec" id="wksBrNext">后一天 ›</button>
         </div>`;
       drBody.querySelector('#wksBrPrev').onclick = () => { state.briefDay = (state.briefDay + state.days.length - 1) % state.days.length; renderDrawerBody(en); };
       drBody.querySelector('#wksBrNext').onclick = () => { state.briefDay = (state.briefDay + 1) % state.days.length; renderDrawerBody(en); };
@@ -545,25 +561,25 @@ export async function render(root, alive) {
       const dr = state.draft;
       const dObj = state.days[dr.dayIdx] || state.days[0];
       drBody.innerHTML = `
-        <div class="wks-ihead"><b style="font-size:17px">Planifier un créneau</b><span class="wks-itime" id="wksNDayBadge">${JOURS[dObj.dd.getDay()]} ${dObj.dd.getDate()}</span></div>
+        <div class="wks-ihead"><b style="font-size:17px">安排一段时间</b><span class="wks-itime" id="wksNDayBadge">${dNum(dObj.dd)}</span></div>
         <div class="wks-nlp">
-          <input class="wks-nlpin" id="wksNlpIn" placeholder="Ex. Jeu 15:30 Réviser Algo 1h…">
+          <input class="wks-nlpin" id="wksNlpIn" placeholder="例：周四 15:30 复习算法 1 小时">
           <div class="wks-nlpchips" id="wksNlpChips">
-            <span class="wks-nlpchip hi">${JOURS[dObj.dd.getDay()]} ${dObj.dd.getDate()}</span>
-            <span class="wks-nlpchip">${dr.time} · ${dr.dur >= 60 ? hh(dr.dur) + ' h' : dr.dur + ' min'}</span>
+            <span class="wks-nlpchip hi">${dNum(dObj.dd)}</span>
+            <span class="wks-nlpchip">${dr.time} · ${durText(dr.dur)}</span>
             <span class="wks-nlpchip">${(CATS.find(c => c.id === dr.cat) || CATS[0]).label}</span>
           </div>
         </div>
         <div class="wks-egrid">
-          <select class="wks-sel" id="wksNDay">${state.days.map((d, i) => `<option value="${i}" ${i === dr.dayIdx ? 'selected' : ''}>${JOURS[d.dd.getDay()]} ${d.dd.getDate()}</option>`).join('')}</select>
+          <select class="wks-sel" id="wksNDay">${state.days.map((d, i) => `<option value="${i}" ${i === dr.dayIdx ? 'selected' : ''}>${dNum(d.dd)}</option>`).join('')}</select>
           <input class="wks-sel" id="wksNTime" type="time" value="${dr.time}" step="900">
-          <select class="wks-sel" id="wksNDur">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === dr.dur ? 'selected' : ''}>${m >= 60 ? hh(m) + ' h' : m + ' m'}</option>`).join('')}</select>
+          <select class="wks-sel" id="wksNDur">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === dr.dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
         </div>
         <div class="wks-catrow">${EDIT_CATS.map(c => `<button type="button" class="wks-cchip wks-cat-${c.id} ${dr.cat === c.id ? 'on' : ''}" data-ncat="${c.id}"><i></i>${c.short}</button>`).join('')}</div>
         <p class="wks-err" id="wksNErr" role="alert"></p>
         <div class="wks-iacts">
-          <button type="button" class="wks-bsec" id="wksNCancel">Annuler</button>
-          <button type="button" class="wks-bpri" id="wksNSave">Ajouter au planning</button>
+          <button type="button" class="wks-bsec" id="wksNCancel">取消</button>
+          <button type="button" class="wks-bpri" id="wksNSave">加进计划</button>
         </div>`;
 
       const nlpIn = drBody.querySelector('#wksNlpIn');
@@ -581,20 +597,20 @@ export async function render(root, alive) {
         nTime.value = dr.time;
         if (![...nDur.options].some(o => +o.value === dr.dur)) {
           const opt = document.createElement('option');
-          opt.value = dr.dur; opt.textContent = dr.dur >= 60 ? hh(dr.dur) + ' h' : dr.dur + ' m';
+          opt.value = dr.dur; opt.textContent = durText(dr.dur);
           nDur.append(opt);
         }
         nDur.value = dr.dur;
-        nBadge.textContent = `${JOURS[cd.dd.getDay()]} ${cd.dd.getDate()}`;
+        nBadge.textContent = `${dNum(cd.dd)}`;
         drBody.querySelectorAll('[data-ncat]').forEach(b => b.classList.toggle('on', b.dataset.ncat === dr.cat));
         nChips.innerHTML = `
-          <span class="wks-nlpchip hi">${JOURS[cd.dd.getDay()]} ${cd.dd.getDate()}</span>
-          <span class="wks-nlpchip">${dr.time} · ${dr.dur >= 60 ? hh(dr.dur) + ' h' : dr.dur + ' min'}</span>
+          <span class="wks-nlpchip hi">${dNum(cd.dd)}</span>
+          <span class="wks-nlpchip">${dr.time} · ${durText(dr.dur)}</span>
           <span class="wks-nlpchip">${(CATS.find(c => c.id === dr.cat) || CATS[0]).label}</span>`;
       };
 
       nlpIn.oninput = () => {
-        const p = parseQuickFr(nlpIn.value);
+        const p = parseQuick(nlpIn.value);
         dr.dayIdx = p.dayIdx; dr.time = p.time; dr.dur = p.dur; dr.cat = p.cat === 'class' ? 'ai' : p.cat;
         syncCreateUI();
       };
@@ -605,23 +621,23 @@ export async function render(root, alive) {
       drBody.querySelector('#wksNCancel').onclick = closeDrawer;
 
       const commitNew = async () => {
-        const p = parseQuickFr(nlpIn.value);
+        const p = parseQuick(nlpIn.value);
         const title = p.title || nlpIn.value.trim();
-        if (!title) { nErr.textContent = 'Indique un titre avant d\'ajouter.'; nlpIn.focus(); return; }
+        if (!title) { nErr.textContent = '先写个标题再加。'; nlpIn.focus(); return; }
         const d = state.days[dr.dayIdx] || state.days[0];
         const s = mnOf(dr.time) ?? 14 * 60;
         const end = fmtM(Math.min(23 * 60 + 45, s + dr.dur));
         nSave.disabled = true; nErr.textContent = '';
-        flashSync('Enregistrement…');
+        flashSync('正在保存…');
         try {
           await onEdit({ op: 'add', day: d.date, start: dr.time, end, title, kind: catToBackendKind(dr.cat, null) });
           state.selectedKey = `${d.date}|${dr.time}|${title.split(/\s+/).filter(Boolean).join(' ')}`;
           state.drawerTab = 'inspect';
           syncDrawer();
-          flashSync('Ajouté · synchronisé avec l\'IA');
+          flashSync('已加上 · AI 已知道');
         } catch (err) {
-          nErr.textContent = err.message || 'Impossible d\'ajouter.';
-          flashSync(err.message || 'Échec de synchronisation', true);
+          nErr.textContent = err.message || '没加上';
+          flashSync(err.message || '没同步上', true);
           nSave.disabled = false;
         }
       };
@@ -630,10 +646,10 @@ export async function render(root, alive) {
       return;
     }
 
-    // Détail & Ajuster
+    // 详情与调整
     const hit = findByKey(state.selectedKey);
     if (!hit) {
-      drBody.innerHTML = `<p style="color:var(--ink3);font-size:13px">Clique un événement du calendrier pour voir ses détails, le marquer fait ou l'ajuster.</p>`;
+      drBody.innerHTML = `<p style="color:var(--ink3);font-size:13px">点日历里的一件事，看详情、标记完成或改时间。</p>`;
       return;
     }
     const { d, di, e } = hit;
@@ -648,13 +664,13 @@ export async function render(root, alive) {
     drBody.innerHTML = `
       <div class="wks-ihead">
         <span class="wks-itag wks-cat-${e.cat}">${ICON[e.cat] || ICON.habit}${catObj.label}</span>
-        <span class="wks-itime">${JOURS[d.dd.getDay()]} ${d.dd.getDate()} ${MOIS[d.dd.getMonth()]} · ${e.a}${e.row[1] ? '–' + e.b : ''}</span>
+        <span class="wks-itime">${dFull(d.dd)} · ${e.a}${e.row[1] ? '–' + e.b : ''}</span>
       </div>
       ${isClass
         ? `<div class="wks-ititle" style="padding:0;margin:0">${esc(e.t)}</div>`
-        : `<input class="wks-ititle" id="wksEdTitle" value="${esc(e.rawTitle)}" aria-label="Titre">`}
+        : `<input class="wks-ititle" id="wksEdTitle" value="${esc(e.rawTitle)}" aria-label="标题">`}
       <div class="wks-idetail">
-        <b>Détails &amp; notes du plan</b>
+        <b>安排详情</b>
         ${parts.length > 1
           ? `<div>${esc(parts[0])}</div><ol>${parts.slice(1).map(p => `<li>${esc(p)}</li>`).join('')}</ol>`
           : esc(e.detail)}
@@ -662,19 +678,19 @@ export async function render(root, alive) {
       <div id="wksMoreSlot"></div>
       ${go.length ? `<div class="wks-golinks">${go.map(g => `<a class="wks-golink" href="${esc(g.href)}">${esc(g.text)}</a>`).join('')}</div>` : ''}
       ${isClass
-        ? `<div class="wks-locknote">Cours fixé par l'emploi du temps officiel — l'horaire ne se déplace pas.</div>`
+        ? `<div class="wks-locknote">课表上的课，时间改不了。</div>`
         : `<div class="wks-egrid">
-            <select class="wks-sel" id="wksEdDay">${state.days.map((x, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>${JOURS[x.dd.getDay()]} ${x.dd.getDate()}</option>`).join('')}</select>
+            <select class="wks-sel" id="wksEdDay">${state.days.map((x, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>${dNum(x.dd)}</option>`).join('')}</select>
             <input class="wks-sel" id="wksEdTime" type="time" value="${e.a}" step="900">
-            <select class="wks-sel" id="wksEdDur">${durOpts.map(m => `<option value="${m}" ${m === dur ? 'selected' : ''}>${m >= 60 ? hh(m) + ' h' : m + ' m'}</option>`).join('')}</select>
+            <select class="wks-sel" id="wksEdDur">${durOpts.map(m => `<option value="${m}" ${m === dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
           </div>
           <div class="wks-catrow">${EDIT_CATS.map(c => `<button type="button" class="wks-cchip wks-cat-${c.id} ${e.cat === c.id ? 'on' : ''}" data-ecat="${c.id}"><i></i>${c.short}</button>`).join('')}</div>
-          ${di < state.days.length - 1 ? `<button type="button" class="wks-bsec" id="wksTomorrow" style="flex:none">Pas fait → reporter à demain (${e.a})</button>` : ''}`}
-      ${e.origK !== 'life' && !e.done ? `<input class="wks-txt" id="wksDoneNote" placeholder="Note de fin (optionnel)…" maxlength="200">` : ''}
+          ${di < state.days.length - 1 ? `<button type="button" class="wks-bsec" id="wksTomorrow" style="flex:none">没做 → 挪到明天（${e.a}）</button>` : ''}`}
+      ${e.origK !== 'life' && !e.done ? `<input class="wks-txt" id="wksDoneNote" placeholder="做完记一句（可不填）" maxlength="200">` : ''}
       <p class="wks-err" id="wksEdErr" role="alert"></p>
       <div class="wks-iacts">
-        ${e.origK !== 'life' ? `<button type="button" class="${e.done ? 'wks-bsec done-on' : 'wks-bpri'}" id="wksEdDone">${ICON.check}${e.done ? 'Terminé · annuler' : 'Marquer fait'}</button>` : ''}
-        ${!isClass ? `<button type="button" class="wks-bsec" id="wksEdSave">Enregistrer</button><button type="button" class="wks-bsec wks-bdel" id="wksEdDel" title="Supprimer">${ICON.trash}</button>` : ''}
+        ${e.origK !== 'life' ? `<button type="button" class="${e.done ? 'wks-bsec done-on' : 'wks-bpri'}" id="wksEdDone">${ICON.check}${e.done ? '已完成 · 点一下撤回' : '标记完成'}</button>` : ''}
+        ${!isClass ? `<button type="button" class="wks-bsec" id="wksEdSave">保存</button><button type="button" class="wks-bsec wks-bdel" id="wksEdDel" title="删除" aria-label="删除">${ICON.trash}</button>` : ''}
       </div>`;
 
     const extra = act.more && act.more(d.raw, e.row);
@@ -698,20 +714,20 @@ export async function render(root, alive) {
     const runOp = async (btn, fn, okMsg) => {
       if (btn) btn.disabled = true;
       edErr.textContent = '';
-      flashSync('Enregistrement…');
+      flashSync('正在保存…');
       try {
         await fn();
         flashSync(okMsg);
       } catch (err) {
-        edErr.textContent = err.message || 'Échec de mise à jour';
-        flashSync(err.message || 'Erreur API', true);
+        edErr.textContent = err.message || '没存上';
+        flashSync(err.message || '没存上', true);
         if (btn) btn.disabled = false;
       }
     };
 
     const doneBtn = drBody.querySelector('#wksEdDone');
     if (doneBtn) {
-      doneBtn.onclick = () => runOp(doneBtn, () => setDone(d.raw, e.row, !e.done, drBody.querySelector('#wksDoneNote')?.value || ''), e.done ? 'Remis à faire' : 'Marqué fait · IA informée');
+      doneBtn.onclick = () => runOp(doneBtn, () => setDone(d.raw, e.row, !e.done, drBody.querySelector('#wksDoneNote')?.value || ''), e.done ? '已改回没做' : '已标完成 · AI 已知道');
     }
 
     if (!isClass) {
@@ -722,7 +738,7 @@ export async function render(root, alive) {
       });
       const tomBtn = drBody.querySelector('#wksTomorrow');
       if (tomBtn) {
-        tomBtn.onclick = () => runOp(tomBtn, () => onMove(d.raw, e.row, state.days[di + 1].date, e.a, e.row[1] ? e.b : ''), 'Reporté à demain · synchronisé');
+        tomBtn.onclick = () => runOp(tomBtn, () => onMove(d.raw, e.row, state.days[di + 1].date, e.a, e.row[1] ? e.b : ''), '已挪到明天 · 已同步');
       }
       const saveBtn = drBody.querySelector('#wksEdSave');
       saveBtn.onclick = () => runOp(saveBtn, async () => {
@@ -742,16 +758,16 @@ export async function render(root, alive) {
           await onEdit({ op: 'move', day: d.date, start: e.a, title: renamed ? newTitle : e.rawTitle, to_day: state.days[newDi].date, to_start: newStart, to_end: newEnd });
         }
         state.selectedKey = `${state.days[newDi].date}|${newStart}|${newTitle.split(/\s+/).filter(Boolean).join(' ')}`;
-      }, 'Mis à jour · synchronisé');
+      }, '已保存 · 已同步');
 
       const delBtn = drBody.querySelector('#wksEdDel');
       delBtn.onclick = () => {
-        if (!confirm(`Supprimer « ${e.t} » ?`)) return;
+        if (!confirm(`删掉「${e.t}」？`)) return;
         runOp(delBtn, async () => {
           await onEdit({ op: 'delete', day: d.date, start: e.a, title: e.rawTitle });
           state.selectedKey = null;
           closeDrawer();
-        }, 'Supprimé · synchronisé');
+        }, '已删除 · 已同步');
       };
     }
   }
@@ -796,15 +812,15 @@ export async function render(root, alive) {
     // 1. 命令栏
     cmdEl.innerHTML = `
       <div class="wks-chips">
-        <button type="button" class="wks-fchip ${state.filter === 'all' ? 'on' : ''}" data-fk="all">Tout</button>
+        <button type="button" class="wks-fchip ${state.filter === 'all' ? 'on' : ''}" data-fk="all">全部</button>
         ${visibleCats.map(c => `<button type="button" class="wks-fchip wks-cat-${c.id} ${state.filter === c.id ? 'on' : ''}" data-fk="${c.id}"><i class="sw"></i>${c.label}<span class="hr">${hh(c.m)} h</span></button>`).join('')}
       </div>
       <div class="wks-cmd-r">
-        <button type="button" class="wks-focus ${state.focusMode ? 'on' : ''}">${ICON.focus}Focus</button>
-        <span class="wks-sync"><i></i><span>Synchronisé · IA à jour</span></span>
-        <button type="button" class="wks-icbtn" id="wksReplay" title="Rejouer l'entrée (R)">${ICON.replay}</button>
-        <button type="button" class="wks-enbtn ${state.drawerOpen && state.drawerTab === 'energy' ? 'on' : ''}">${ICON.bars}Énergie · ${hh(en.activeTotal)} h</button>
-        <button type="button" class="wks-planbtn">${ICON.plus}Planifier</button>
+        <button type="button" class="wks-focus ${state.focusMode ? 'on' : ''}">${ICON.focus}专注</button>
+        <span class="wks-sync"><i></i><span>已同步 · AI 已更新</span></span>
+        <button type="button" class="wks-icbtn" id="wksReplay" title="重放入场动画（R）">${ICON.replay}</button>
+        <button type="button" class="wks-enbtn ${state.drawerOpen && state.drawerTab === 'energy' ? 'on' : ''}">${ICON.bars}用时 · ${hh(en.activeTotal)} h</button>
+        <button type="button" class="wks-planbtn">${ICON.plus}安排</button>
       </div>`;
     // 筛选 / Focus 走纯轻量 CSS 切换，0 DOM 重建
     cmdEl.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { state.filter = b.dataset.fk; syncVisualState(); });
@@ -814,17 +830,17 @@ export async function render(root, alive) {
     cmdEl.querySelector('.wks-planbtn').onclick = () => openDrawer('create');
 
     // 2. 周表头
-    headsEl.innerHTML = `<div class="wks-hcorner">06h00</div>` + state.days.map((d, i) => {
+    headsEl.innerHTML = `<div class="wks-hcorner">06:00</div>` + state.days.map((d, i) => {
       const wks = d.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal');
       const dm = wks.reduce((s, e) => s + (e.e - e.s), 0);
       const heavy = dm >= 8.5 * 60;
       const segs = ['ai', 'class', 'sport', 'habit', 'perso'].map(id => ({ id, m: wks.filter(e => e.cat === id).reduce((s, e) => s + (e.e - e.s), 0) })).filter(x => x.m > 0);
       const we = d.dd.getDay() === 0 || d.dd.getDay() === 6;
-      return `<div class="wks-dh ${withIntro ? 'wks-intro' : ''} ${d.date === today ? 'today' : ''} ${we ? 'we' : ''}" style="--di:${i}" data-brief="${i}" title="Cliquer pour ouvrir le brief du jour">
+      return `<div class="wks-dh ${withIntro ? 'wks-intro' : ''} ${d.date === today ? 'today' : ''} ${we ? 'we' : ''}" style="--di:${i}" data-brief="${i}" title="点开看当天简报">
         <div class="wks-dh-row">
-          <span class="wks-dh-wd">${JOURS[d.dd.getDay()]}</span>
+          <span class="wks-dh-wd">${wd(d.dd)}</span>
           <span class="wks-dh-num">${d.dd.getDate()}</span>
-          <span class="wks-dh-meta">${heavy ? '<i class="wks-loaddot" title="Journée chargée (≥ 8,5 h)"></i>' : ''}<span class="wks-dh-h">${hh(dm)} h</span></span>
+          <span class="wks-dh-meta">${heavy ? '<i class="wks-loaddot" title="这天排得满（≥ 8.5 h）"></i>' : ''}<span class="wks-dh-h">${hh(dm)} h</span></span>
         </div>
         <div class="wks-dhmix ${withIntro ? 'wks-intro' : ''}" style="--di:${i}">${segs.map(s => `<i class="wks-cat-${s.id}" style="flex:${s.m}"></i>`).join('')}</div>
       </div>`;
@@ -864,8 +880,8 @@ export async function render(root, alive) {
       </div>`;
     }).join('') + lines + (showNow ? `<span class="wks-nowpill" style="top:${pct(nowM)}%">${fmtM(nowM)}</span>` : '');
 
-    // 4. 晚间 Ce soir 轨道
-    soirEl.innerHTML = `<div class="wks-soirlbl">${ICON.moon}<span>Ce soir</span><small>19h–22h</small></div>` + state.days.map(d => {
+    // 4. 晚间「今晚」轨道
+    soirEl.innerHTML = `<div class="wks-soirlbl">${ICON.moon}<span>今晚</span><small>19–22 点</small></div>` + state.days.map(d => {
       const evs = d.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal' && e.s >= 18 * 60 + 45);
       return `<div class="wks-soircol ${d.date === today ? 'today' : ''}">
         ${evs.map(e => `<div class="wks-spill wks-cat-${e.cat} ${e.done ? 'done' : ''}" data-ekey="${esc(e.key)}">
@@ -958,13 +974,13 @@ export async function render(root, alive) {
           if (moved && (curDi !== hit.di || newS !== origS || newE !== origE)) {
             const toDay = state.days[curDi].date;
             const nsStr = fmtM(newS), neStr = hit.e.row[1] ? fmtM(newE) : '';
-            flashSync('Enregistrement…');
+            flashSync('正在保存…');
             try {
               await onMove(hit.d.raw, hit.e.row, toDay, nsStr, neStr);
               state.selectedKey = `${toDay}|${nsStr}|${hit.e.rawTitle.split(/\s+/).filter(Boolean).join(' ')}`;
-              flashSync(isRz ? `Durée ajustée (${nsStr}–${neStr}) · synchronisé` : `Déplacé (${JOURS[state.days[curDi].dd.getDay()]} ${nsStr}) · synchronisé`);
+              flashSync(isRz ? `时长改成 ${nsStr}–${neStr} · 已同步` : `挪到 ${wd(state.days[curDi].dd)} ${nsStr} · 已同步`);
             } catch (err) {
-              flashSync(err.message || 'Impossible de déplacer', true);
+              flashSync(err.message || '没挪成', true);
               renderData(false);
             }
           } else {
@@ -992,7 +1008,7 @@ export async function render(root, alive) {
           ghost.style.top = ((s0 - H0 * 60) / SPAN * 100) + '%';
           ghost.style.height = ((s1 - s0) / SPAN * 100) + '%';
           const d = s1 - s0;
-          ghost.innerHTML = `${fmtM(s0)}–${fmtM(s1)}<span>${d >= 60 ? hh(d) + ' h' : d + ' min'}</span>`;
+          ghost.innerHTML = `${fmtM(s0)}–${fmtM(s1)}<span>${durText(d)}</span>`;
         };
         const onUpPtr = () => {
           removeEventListener('pointermove', onMovePtr);
@@ -1025,7 +1041,7 @@ export async function render(root, alive) {
       const wks = d.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal');
       const segs = ['ai', 'class', 'sport', 'habit', 'perso'].map(id => ({ id, m: wks.filter(e => e.cat === id).reduce((s, e) => s + (e.e - e.s), 0) })).filter(x => x.m > 0);
       return `<button type="button" class="wks-msd ${i === state.selDay ? 'on' : ''} ${d.date === today ? 'today' : ''}" data-mdi="${i}">
-        <span>${JOURS[d.dd.getDay()].replace('.', '')}</span><b>${d.dd.getDate()}</b>
+        <span>${wd(d.dd)}</span><b>${d.dd.getDate()}</b>
         <span class="mbar">${segs.map(s => `<i class="wks-cat-${s.id}" style="flex:${s.m}"></i>`).join('')}</span>
       </button>`;
     }).join('');
@@ -1044,13 +1060,13 @@ export async function render(root, alive) {
       let mGut = '', mLines = '';
       for (let h = 6; h <= 18; h += 2) {
         const top = pct(h * 60);
-        mGut += `<span class="${h === 6 ? 'first' : ''}" style="top:${top}%">${String(h).padStart(2, '0')}h</span>`;
+        mGut += `<span class="${h === 6 ? 'first' : ''}" style="top:${top}%">${String(h).padStart(2, '0')}:00</span>`;
         mLines += `<i class="wks-mhl" style="top:${top}%"></i>`;
       }
       if (showNow) mGut += `<span class="mnowt" style="top:${pct(nowM)}%">${fmtM(nowM)}</span>`;
       mCardEl.innerHTML = `
-        <div class="wks-mch" title="Toucher pour ouvrir le brief du jour">
-          <b>${md.date === today ? `Aujourd'hui · ${JOURS[md.dd.getDay()]} ${md.dd.getDate()}` : `${JOURS[md.dd.getDay()]} ${md.dd.getDate()} ${MOIS[md.dd.getMonth()]}`}</b>
+        <div class="wks-mch" title="点开看当天简报">
+          <b>${md.date === today ? `今天 · ${dNum(md.dd)}` : `${dFull(md.dd)}`}</b>
           ${mNx ? `<span class="mnx">${mNx.a} · ${esc(mNx.t)}</span>` : ''}
         </div>
         <div class="wks-mtl">
@@ -1072,25 +1088,25 @@ export async function render(root, alive) {
           </div>
         </div>
         <div class="wks-msoir">
-          <div class="wks-msoirh">${ICON.moon}Ce soir · 19h–22h<span>${mEve.length} routines</span></div>
-          <div class="wks-msoirrow">${mEve.length ? mEve.map(e => `<span class="wks-mschip wks-cat-${e.cat} ${e.done ? 'done' : ''}" data-mekey="${esc(e.key)}"><i></i>${esc(e.t)} <small>${e.a}</small></span>`).join('') : '<span style="font-size:10.5px;color:var(--ink3)">Soirée libre</span>'}</div>
+          <div class="wks-msoirh">${ICON.moon}今晚 · 19–22 点<span>${mEve.length} 件</span></div>
+          <div class="wks-msoirrow">${mEve.length ? mEve.map(e => `<span class="wks-mschip wks-cat-${e.cat} ${e.done ? 'done' : ''}" data-mekey="${esc(e.key)}"><i></i>${esc(e.t)} <small>${e.a}</small></span>`).join('') : '<span style="font-size:10.5px;color:var(--ink3)">晚上没安排</span>'}</div>
         </div>`;
       mCardEl.querySelector('.wks-mch').onclick = () => openMBrief(state.selDay);
       mCardEl.querySelectorAll('[data-mekey]').forEach(el => el.onclick = () => openMDetail(el.dataset.mekey));
     } else if (state.mMode === 'energy') {
-      mCardEl.innerHTML = `<div class="wks-mch"><b>Énergie · 7 jours</b><span class="mnx">168 h</span></div><div class="wks-mpad" data-scroll-ok>${renderEnergyHTML(en)}</div>`;
+      mCardEl.innerHTML = `<div class="wks-mch"><b>用时 · 7 天</b><span class="mnx">168 h</span></div><div class="wks-mpad" data-scroll-ok>${renderEnergyHTML(en)}</div>`;
       bindEnergyEvents(mCardEl, true);
     } else {
       mCardEl.innerHTML = `
-        <div class="wks-mch"><b>Vue d'ensemble</b><span class="mnx">${hh(en.activeTotal)} h</span></div>
+        <div class="wks-mch"><b>整周一览</b><span class="mnx">${hh(en.activeTotal)} h</span></div>
         <div class="wks-mpad" data-scroll-ok style="gap:6px">
           ${en.perDay.map((x, i) => {
             const segs = ['class', 'ai', 'sport', 'habit', 'perso'].map(id => ({ id, m: x.dm[id] })).filter(s => s.m > 0);
             const labels = x.d.ev.filter(e => e.cat !== 'life' && e.cat !== 'meal' && e.s < H1 * 60).slice(0, 2).map(e => e.t).join(' · ');
             const cnt = x.d.ev.filter(e => e.cat !== 'life').length;
             return `<div class="wks-mwrow ${x.d.date === today ? 'today' : ''}" data-jump="${i}">
-              <div class="wks-mwd">${JOURS[x.d.dd.getDay()]} ${x.d.dd.getDate()}<small>${cnt} créneaux</small></div>
-              <div class="wks-mwmid"><div class="wks-mwbar">${segs.map(s => `<i class="wks-cat-${s.id}" style="flex:${s.m}"></i>`).join('')}</div><div class="wks-mwt">${esc(labels || 'Journée libre')}</div></div>
+              <div class="wks-mwd">${dNum(x.d.dd)}<small>${cnt} 段</small></div>
+              <div class="wks-mwmid"><div class="wks-mwbar">${segs.map(s => `<i class="wks-cat-${s.id}" style="flex:${s.m}"></i>`).join('')}</div><div class="wks-mwt">${esc(labels || '这天没安排')}</div></div>
               <div class="wks-mwh">${hh(x.active)} h</div>
             </div>`;
           }).join('')}
@@ -1103,7 +1119,7 @@ export async function render(root, alive) {
 
   function openMBrief(dayIdx) {
     mSheet.innerHTML = renderBriefHTML(dayIdx, state.energy) + `
-      <div class="wks-iacts"><button type="button" class="wks-bsec" id="wksMClose">Fermer</button></div>`;
+      <div class="wks-iacts"><button type="button" class="wks-bsec" id="wksMClose">关闭</button></div>`;
     mSheet.querySelector('#wksMClose').onclick = () => mMask.classList.remove('open');
     mMask.classList.add('open');
   }
@@ -1119,20 +1135,20 @@ export async function render(root, alive) {
     const durOpts = [...new Set([20, 30, 45, 60, 90, 120, dur])].sort((a, b) => a - b);
 
     mSheet.innerHTML = `
-      <div class="wks-ihead"><span class="wks-itag wks-cat-${e.cat}">${ICON[e.cat] || ICON.habit}${catObj.label}</span><span class="wks-itime">${JOURS[d.dd.getDay()]} ${d.dd.getDate()} · ${e.a}${e.row[1] ? '–' + e.b : ''}</span></div>
+      <div class="wks-ihead"><span class="wks-itag wks-cat-${e.cat}">${ICON[e.cat] || ICON.habit}${catObj.label}</span><span class="wks-itime">${dNum(d.dd)} · ${e.a}${e.row[1] ? '–' + e.b : ''}</span></div>
       <b style="font-size:16.5px">${esc(e.t)}</b>
       <div class="wks-idetail">${esc(e.detail)}</div>
       ${go.length ? `<div class="wks-golinks">${go.map(g => `<a class="wks-golink" href="${esc(g.href)}">${esc(g.text)}</a>`).join('')}</div>` : ''}
-      ${isClass ? `<div class="wks-locknote">Cours fixé par l'emploi du temps officiel.</div>` : `
+      ${isClass ? `<div class="wks-locknote">课表上的课，时间改不了。</div>` : `
       <div class="wks-egrid">
-        <select class="wks-sel" id="wksMsDay">${state.days.map((x, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>${JOURS[x.dd.getDay()]} ${x.dd.getDate()}</option>`).join('')}</select>
+        <select class="wks-sel" id="wksMsDay">${state.days.map((x, i) => `<option value="${i}" ${i === di ? 'selected' : ''}>${dNum(x.dd)}</option>`).join('')}</select>
         <input class="wks-sel" id="wksMsTime" type="time" value="${e.a}" step="900">
-        <select class="wks-sel" id="wksMsDur">${durOpts.map(m => `<option value="${m}" ${m === dur ? 'selected' : ''}>${m >= 60 ? hh(m) + ' h' : m + ' m'}</option>`).join('')}</select>
+        <select class="wks-sel" id="wksMsDur">${durOpts.map(m => `<option value="${m}" ${m === dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
       </div>`}
       <p class="wks-err" id="wksMsErr" role="alert"></p>
       <div class="wks-iacts">
-        ${e.origK !== 'life' ? `<button type="button" class="${e.done ? 'wks-bsec done-on' : 'wks-bpri'}" id="wksMsDone">${ICON.check}${e.done ? 'Terminé' : 'Marquer fait'}</button>` : ''}
-        ${!isClass ? `<button type="button" class="${e.origK === 'life' ? 'wks-bpri' : 'wks-bsec'}" id="wksMsSave">Enregistrer</button>` : `<button type="button" class="wks-bsec" id="wksMsClose">Fermer</button>`}
+        ${e.origK !== 'life' ? `<button type="button" class="${e.done ? 'wks-bsec done-on' : 'wks-bpri'}" id="wksMsDone">${ICON.check}${e.done ? '已完成' : '标记完成'}</button>` : ''}
+        ${!isClass ? `<button type="button" class="${e.origK === 'life' ? 'wks-bpri' : 'wks-bsec'}" id="wksMsSave">保存</button>` : `<button type="button" class="wks-bsec" id="wksMsClose">关闭</button>`}
       </div>`;
     mSheet.querySelectorAll('.wks-golink').forEach(a => { if (a.getAttribute('href')?.startsWith('#')) a.onclick = () => mMask.classList.remove('open'); });
     const errEl = mSheet.querySelector('#wksMsErr');
@@ -1140,7 +1156,7 @@ export async function render(root, alive) {
     if (doneBtn) doneBtn.onclick = async () => {
       doneBtn.disabled = true;
       try { await setDone(d.raw, e.row, !e.done, ''); mMask.classList.remove('open'); }
-      catch (err) { errEl.textContent = err.message || 'Erreur'; doneBtn.disabled = false; }
+      catch (err) { errEl.textContent = err.message || '没存上'; doneBtn.disabled = false; }
     };
     const closeB = mSheet.querySelector('#wksMsClose');
     if (closeB) closeB.onclick = () => mMask.classList.remove('open');
@@ -1155,7 +1171,7 @@ export async function render(root, alive) {
         await onMove(d.raw, e.row, state.days[ndi].date, ns, ne);
         state.selDay = ndi;
         mMask.classList.remove('open');
-      } catch (err) { errEl.textContent = err.message || 'Erreur'; saveB.disabled = false; }
+      } catch (err) { errEl.textContent = err.message || '没存上'; saveB.disabled = false; }
     };
     saveOnEdit(mSheet, doneBtn, saveB);
     mMask.classList.add('open');
@@ -1184,24 +1200,24 @@ export async function render(root, alive) {
     const d = state.days[state.selDay] || state.days[0];
     state.draft.dayIdx = state.selDay;
     mSheet.innerHTML = `
-      <div class="wks-ihead"><b style="font-size:15.5px">Planifier · ${JOURS[d.dd.getDay()]} ${d.dd.getDate()}</b></div>
-      <input class="wks-txt" id="wksMaIn" placeholder="Ex. Réviser Algo">
+      <div class="wks-ihead"><b style="font-size:15.5px">安排 · ${dNum(d.dd)}</b></div>
+      <input class="wks-txt" id="wksMaIn" placeholder="例：复习算法">
       <div class="wks-egrid">
-        <select class="wks-sel" id="wksMaDay" aria-label="Jour">${state.days.map((x, i) => `<option value="${i}" ${i === state.selDay ? 'selected' : ''}>${JOURS[x.dd.getDay()]} ${x.dd.getDate()}</option>`).join('')}</select>
-        <input class="wks-sel" id="wksMaTime" type="time" value="${state.draft.time}" step="900" aria-label="Heure">
-        <select class="wks-sel" id="wksMaDur" aria-label="Durée">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === state.draft.dur ? 'selected' : ''}>${m >= 60 ? hh(m) + ' h' : m + ' m'}</option>`).join('')}</select>
+        <select class="wks-sel" id="wksMaDay" aria-label="哪天">${state.days.map((x, i) => `<option value="${i}" ${i === state.selDay ? 'selected' : ''}>${dNum(x.dd)}</option>`).join('')}</select>
+        <input class="wks-sel" id="wksMaTime" type="time" value="${state.draft.time}" step="900" aria-label="几点">
+        <select class="wks-sel" id="wksMaDur" aria-label="多久">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === state.draft.dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
       </div>
       <p class="wks-err" id="wksMaErr" role="alert"></p>
-      <div class="wks-iacts"><button type="button" class="wks-bpri" id="wksMaSave">Ajouter au planning</button></div>`;
+      <div class="wks-iacts"><button type="button" class="wks-bpri" id="wksMaSave">加进计划</button></div>`;
     const btn = mSheet.querySelector('#wksMaSave');
     const inp = mSheet.querySelector('#wksMaIn');
     const errEl = mSheet.querySelector('#wksMaErr');
-    // 哪天 / 几点 / 多久点选就行（12-01 审核 #19：用户说过不想打字）；标题里顺手写了「jeu 15:30 1h」也会认出来填进框里
+    // 哪天 / 几点 / 多久点选就行（12-01 审核 #19：用户说过不想打字）；标题里顺手写了「周四 15:30 1 小时」也会认出来填进框里
     const mDay = mSheet.querySelector('#wksMaDay'), mTime = mSheet.querySelector('#wksMaTime'), mDur = mSheet.querySelector('#wksMaDur');
     inp.oninput = () => {
-      const p = parseQuickFr(inp.value);
+      const p = parseQuick(inp.value);
       mDay.value = p.dayIdx; mTime.value = p.time;
-      if (![...mDur.options].some(o => +o.value === p.dur)) mDur.append(new Option(p.dur >= 60 ? hh(p.dur) + ' h' : p.dur + ' m', p.dur));
+      if (![...mDur.options].some(o => +o.value === p.dur)) mDur.append(new Option(durText(p.dur), p.dur));
       mDur.value = p.dur;
     };
     // 点选的值也记进草稿：再往标题里打字时，没写日期时间就沿用点过的
@@ -1209,9 +1225,9 @@ export async function render(root, alive) {
     mTime.onchange = () => { state.draft.time = mTime.value; };
     mDur.onchange = () => { state.draft.dur = +mDur.value; };
     const goAdd = async () => {
-      const p = parseQuickFr(inp.value);
+      const p = parseQuick(inp.value);
       const title = p.title || inp.value.trim();
-      if (!title) { errEl.textContent = 'Indique un titre.'; inp.focus(); return; }
+      if (!title) { errEl.textContent = '先写个标题。'; inp.focus(); return; }
       const di = +mDay.value, td = state.days[di] || d, start = mTime.value || p.time;
       const s = mnOf(start) ?? 14 * 60;
       btn.disabled = true;
@@ -1219,7 +1235,7 @@ export async function render(root, alive) {
         await onEdit({ op: 'add', day: td.date, start, end: fmtM(Math.min(23 * 60 + 45, s + +mDur.value)), title, kind: catToBackendKind(p.cat, null) });
         state.selDay = di;
         mMask.classList.remove('open');
-      } catch (err) { errEl.textContent = err.message || 'Erreur'; btn.disabled = false; }
+      } catch (err) { errEl.textContent = err.message || '没存上'; btn.disabled = false; }
     };
     btn.onclick = goAdd;
     inp.onkeydown = e => { if (e.key === 'Enter') goAdd(); };
