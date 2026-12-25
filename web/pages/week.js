@@ -360,6 +360,7 @@ export async function render(root, alive) {
     }
   }
 
+  const OVER = '晚上 12 点以后算第二天 0 点起，已经超出这 7 天，先换一天。';
   function parseQuick(text) {
     let dayIdx = state.draft.dayIdx, time = state.draft.time, dur = state.draft.dur, cat = state.draft.cat;
     let clean = text || '';
@@ -377,18 +378,19 @@ export async function render(root, alive) {
       if (found >= 0) dayIdx = found;
       clean = clean.replace(zd[0], '');
     }
-    let hasTime = false;
-    const tmColon = clean.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-    if (tmColon) {
-      time = String(Math.min(22, +tmColon[1])).padStart(2, '0') + ':' + tmColon[2];
-      clean = clean.replace(tmColon[0], '');
-      hasTime = true;
-    }
-    const zt = !hasTime && clean.match(/(上午|早上|中午|下午|晚上)?\s*(\d{1,2})\s*点(?:(半)|\s*([0-5]\d)(?:分(?!钟)|(?!\s*(?:\d|分|个|小时|h|m))))?/i);
+    // 「晚上8点」「今晚 8:30」：先说哪一段再说几点。晚上 12 点到 4 点算第二天的凌晨；第二天排不进这 7 天就 over，不让存
+    let hasTime = false, over = false;
+    const PART = '(今天晚上|今晚|凌晨|早上|上午|中午|下午|傍晚|晚上)?\\s*';
+    const zt = clean.match(new RegExp(PART + '(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)')) || clean.match(new RegExp(PART + '(?<!\\d)(1?\\d|2[0-4])\\s*点(?:(半)|\\s*([0-5]\\d)(?:分(?!钟)|(?!\\s*(?:\\d|分|个|小时|h|m))))?', 'i'));
     if (zt) {
-      const h = +zt[2] + (/[中下晚]/.test(zt[1] || '') && +zt[2] < 11 ? 12 : 0);
-      time = String(Math.min(22, h)).padStart(2, '0') + ':' + (zt[3] ? '30' : zt[4] || '00');
-      clean = clean.replace(zt[0], '');
+      const part = zt[1] || '', night = part.endsWith('晚') || part.endsWith('晚上');
+      let h = +zt[2];
+      if (part.startsWith('今')) dayIdx = todayIdx;
+      if (/下午|傍晚/.test(part) && h < 12 || part === '中午' && h < 3 || night && h > 4 && h < 12) h += 12;
+      else if (h === 24 || night && (h < 5 || h === 12)) { h %= 12; if (dayIdx + 1 < state.days.length) dayIdx++; else over = true; }
+      else if (part === '凌晨') h %= 12;
+      time = String(h).padStart(2, '0') + ':' + (zt[3] === '半' ? '30' : zt[4] || (/^\d/.test(zt[3] || '') ? zt[3] : '00'));
+      clean = clean.replace(zt[0], ' ');
       hasTime = true;
     }
     if (!hasTime) {
@@ -413,7 +415,7 @@ export async function render(root, alive) {
     else if (/dîner|déj|repas|早饭|午饭|晚饭/i.test(clean)) cat = 'meal';
     else if (/appel|电话/i.test(clean)) cat = 'perso';
     else if (/français|lecture|calligraphie|法语|看书|练字|复习/i.test(clean)) cat = 'habit';
-    return { dayIdx, time, dur, cat, title: clean.replace(/\s+/g, ' ').trim() };
+    return { dayIdx, time, dur, cat, over, title: clean.replace(/\s+/g, ' ').trim() };
   }
 
   function renderEnergyHTML(en) {
@@ -558,7 +560,7 @@ export async function render(root, alive) {
     }
 
     if (state.drawerTab === 'create') {
-      const dr = state.draft;
+      const dr = { ...state.draft }; // 打的字认出来的只放这里；点选的才记进草稿，再往后打字时没写的就沿用点过的
       const dObj = state.days[dr.dayIdx] || state.days[0];
       drBody.innerHTML = `
         <div class="wks-ihead"><b style="font-size:17px">安排一段时间</b><span class="wks-itime" id="wksNDayBadge">${dNum(dObj.dd)}</span></div>
@@ -612,18 +614,20 @@ export async function render(root, alive) {
       nlpIn.oninput = () => {
         const p = parseQuick(nlpIn.value);
         dr.dayIdx = p.dayIdx; dr.time = p.time; dr.dur = p.dur; dr.cat = p.cat === 'class' ? 'ai' : p.cat;
+        nErr.textContent = p.over ? OVER : '';
         syncCreateUI();
       };
-      drBody.querySelectorAll('[data-ncat]').forEach(b => b.onclick = () => { dr.cat = b.dataset.ncat; syncCreateUI(); });
-      nDay.onchange = e => { dr.dayIdx = +e.target.value; syncCreateUI(); };
-      nTime.onchange = e => { dr.time = e.target.value; syncCreateUI(); };
-      nDur.onchange = e => { dr.dur = +e.target.value; syncCreateUI(); };
+      drBody.querySelectorAll('[data-ncat]').forEach(b => b.onclick = () => { dr.cat = state.draft.cat = b.dataset.ncat; syncCreateUI(); });
+      nDay.onchange = e => { dr.dayIdx = state.draft.dayIdx = +e.target.value; syncCreateUI(); };
+      nTime.onchange = e => { dr.time = state.draft.time = e.target.value; syncCreateUI(); };
+      nDur.onchange = e => { dr.dur = state.draft.dur = +e.target.value; syncCreateUI(); };
       drBody.querySelector('#wksNCancel').onclick = closeDrawer;
 
       const commitNew = async () => {
         const p = parseQuick(nlpIn.value);
         const title = p.title || nlpIn.value.trim();
         if (!title) { nErr.textContent = '先写个标题再加。'; nlpIn.focus(); return; }
+        if (p.over) { nErr.textContent = OVER; nlpIn.focus(); return; }
         const d = state.days[dr.dayIdx] || state.days[0];
         const s = mnOf(dr.time) ?? 14 * 60;
         const end = fmtM(Math.min(23 * 60 + 45, s + dr.dur));
@@ -1219,6 +1223,7 @@ export async function render(root, alive) {
       mDay.value = p.dayIdx; mTime.value = p.time;
       if (![...mDur.options].some(o => +o.value === p.dur)) mDur.append(new Option(durText(p.dur), p.dur));
       mDur.value = p.dur;
+      errEl.textContent = p.over ? OVER : '';
     };
     // 点选的值也记进草稿：再往标题里打字时，没写日期时间就沿用点过的
     mDay.onchange = () => { state.draft.dayIdx = +mDay.value; };
@@ -1228,6 +1233,7 @@ export async function render(root, alive) {
       const p = parseQuick(inp.value);
       const title = p.title || inp.value.trim();
       if (!title) { errEl.textContent = '先写个标题。'; inp.focus(); return; }
+      if (p.over) { errEl.textContent = OVER; inp.focus(); return; }
       const di = +mDay.value, td = state.days[di] || d, start = mTime.value || p.time;
       const s = mnOf(start) ?? 14 * 60;
       btn.disabled = true;

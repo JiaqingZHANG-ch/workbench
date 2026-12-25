@@ -17,8 +17,13 @@ body[data-m=today] .top{display:none}
  body[data-m=today] .shell{margin-bottom:4px}
  body[data-m=today] #app{flex:1;min-height:0}
 }
-/* 数据齐了两边一起露（today.js 最后几行） */
-.dash.wait :is(.col-l,.col-r){visibility:hidden}
+/* 打开的过程（today.js 最后几段）：轮廓先出来，内容一起露。.wait = 整页内容还没露，.sk = 这张卡还没有内容；占位高 --sk 照真内容量的（矮屏、手机另写） */
+.dash.wait .dw-b,.dash .sk>.dw-b{flex:1 0 var(--sk,auto);min-height:0;overflow:hidden;border-radius:13px;background:color-mix(in srgb,var(--c) 8%,#fff)}
+.dash.wait .dw-b>*,.dash .sk>.dw-b>*,.dash.wait :is(.dw-m,.hg-water){visibility:hidden}
+.dash:not(.wait) :not(.sk)>.dw-b{animation:dash-show .2s ease-out}
+@keyframes dash-show{from{opacity:.35}}
+body[data-m=today] #app>.dash{animation:none} /* 整页那层入场从全透明开始，会推迟第一眼 */
+:where(.dash) .dp-ai{--sk:260px}:where(.dash) .dw-news{--sk:48px}:where(.dash) .dw-gym{--sk:124px}:where(.dash) .dw-fr{--sk:104px}:where(.dash) .dw-course{--sk:138px}:where(.dash) .dw-radar{--sk:70px}
 .dash .off{display:none!important}
 .dash [hidden]{display:none!important}
 .dash svg{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -43,7 +48,7 @@ body[data-m=today] .top{display:none}
 :where(.dash) .hd-pill{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px 14px;border-radius:18px;background:var(--card);border:1px solid color-mix(in srgb,var(--d-blue) 26%,#fff);font:500 12.5px/1.3 var(--font);color:var(--d-ink3)}
 :where(.dash) .hd-pill b{min-width:0;color:var(--d-ink);font-weight:600;overflow-wrap:anywhere}
 :where(.dash) .hd-pill>span{flex:none;font-variant-numeric:tabular-nums}
-:where(.dash) .hd-now{justify-self:end}
+:where(.dash) .hd-now{justify-self:end}.dash .hd-now:empty{visibility:hidden}
 :where(.dash) .hd-now>i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--d-blue)}
 :where(.dash) .hd-now.scrub{cursor:pointer;border-color:rgba(255,77,45,.34);background:#FFF8F6}
 :where(.dash) .hd-now.scrub>i{background:#FF4D2D}
@@ -61,8 +66,8 @@ body[data-m=today] .top{display:none}
 /* ===== 卡：白底、圆点 + 宋体标题；--c 是这条线的颜色，--ci 是写字用的深一档（够 4.5:1），.stage 是放图的浅底 ===== */
 :where(.dash) .dp,:where(.dash) .dw{--ci:color-mix(in srgb,var(--c) 76%,#000);position:relative;display:flex;flex-direction:column;gap:6px;min-width:0;padding:9px 13px 11px;border-radius:20px;background:#FCFDFF;border:1px solid var(--d-line);
  box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -18px rgba(15,23,42,.2);color:var(--d-ink);text-align:left;font:500 12px/1.4 var(--font);
- animation:dash-in .6s var(--d-ease) both;animation-delay:calc(var(--i,0) * 50ms)}
-@keyframes dash-in{from{opacity:0;transform:translateY(8px)}}
+ animation:dash-in .24s var(--d-ease)}
+@keyframes dash-in{from{opacity:.35;transform:translateY(8px)}}
 :where(.dash) .dw{cursor:pointer;transition:border-color .2s ease,box-shadow .2s ease}
 @media (hover:hover){:where(.dash) .dw:hover{border-color:color-mix(in srgb,var(--c) 40%,#fff);box-shadow:0 1px 2px rgba(15,23,42,.04),0 14px 28px -18px color-mix(in srgb,var(--c) 50%,transparent)}}
 :where(.dash) .dw:active{background:#F6F8FC}
@@ -74,6 +79,7 @@ body[data-m=today] .top{display:none}
 @media (hover:hover){:where(.dash) a.dp-t:hover{color:var(--ci)}}
 :where(.dash) .two>.sm{display:none}
 :where(.dash) .dw-m{margin-left:auto;flex:none;display:flex;align-items:center;gap:7px;font:500 12px/1.2 var(--font);color:var(--d-ink3);font-variant-numeric:tabular-nums}
+:where(.dash) .dw-old{flex:none;font:500 11px/1.2 var(--font);color:var(--d-ink3);white-space:nowrap} /* 「没更新到」：下面还是上次的 */
 :where(.dash) .dw-b{display:flex;flex-direction:column;gap:6px;flex:1}
 :where(.dash) .dw-dim{font:500 12px/1.45 var(--font);color:var(--d-ink3)}
 :where(.dash) .ai-net,:where(.dash) .hg-rad,:where(.dash) .fr-days,:where(.dash) .cr-art{border-radius:13px;background:color-mix(in srgb,var(--c) 6%,#fff);border:1px solid color-mix(in srgb,var(--c) 20%,#fff)}
@@ -231,17 +237,18 @@ body[data-m=today] .top{display:none}
 :where(.dash) .hg-next{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px;padding:3px 10px;border-radius:9px;background:color-mix(in srgb,var(--c) 7%,#fff);color:var(--d-ink2)}
 :where(.dash) .hg-next b{flex:1;min-width:0;font-weight:650;color:color-mix(in srgb,var(--c) 70%,#000);overflow-wrap:anywhere}
 :where(.dash) .hg-next em{font-family:var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
-:where(.dash) .hg-water{position:absolute;right:10px;top:6px;z-index:1;display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 3px 0 10px;border:1px solid #9FD6F2;border-radius:99px;background:#E0F2FE;color:var(--d-water-ink);font:650 12px/1 var(--num);font-variant-numeric:tabular-nums;cursor:pointer;animation:dash-in .6s var(--d-ease) .1s both}
+:where(.dash) .hg-water{position:absolute;right:10px;top:6px;z-index:1;display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 3px 0 10px;border:1px solid #9FD6F2;border-radius:99px;background:#E0F2FE;color:var(--d-water-ink);font:650 12px/1 var(--num);font-variant-numeric:tabular-nums;cursor:pointer;animation:dash-in .24s var(--d-ease)}
 :where(.dash) .hg-water::after{content:"";position:absolute;inset:-8px -8px}
 :where(.dash) .hg-water small{font-size:12px;font-weight:500}
 :where(.dash) .hg-water>b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--d-water-ink);color:#fff;font:700 14px/1 var(--font)}
-:where(.dash) .hg-water:disabled{opacity:.6;cursor:default}
+:where(.dash) .hg-water[aria-busy=true]{opacity:.6}
 @media (hover:hover){:where(.dash) .hg-water:hover{background:#CDEAFC}}
 
 /* ===== 右：法语 ===== */
 :where(.dash) .fr-row{display:flex;gap:11px;flex:1 0 62px}
 :where(.dash) .fr-l{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1px;align-items:flex-start;color:var(--d-ink2)}
 :where(.dash) .fr-k{font-weight:650;color:var(--d-ink)}:where(.dash) .fr-k b{font:750 19px/1.1 var(--num);color:var(--ci)}
+:where(.dash) .fr-spoke:empty::before{content:"\200b"} /* 今天的卡片没读到：空一行，读到了不撑高 */
 :where(.dash) .fr-rate b{font-weight:700;color:var(--d-ink)}
 :where(.dash) .fr-dl{padding:1px 7px;margin-left:-2px;border-radius:99px;background:#F1F4F9;font-size:11px;font-weight:600}
 :where(.dash) .fr-dl.down{background:#E3F6EB;color:#136F48}:where(.dash) .fr-dl.up{background:#FDF0DC;color:#8A4B00}
@@ -297,6 +304,7 @@ body[data-m=today] .top{display:none}
  :where(.dash) .dp,:where(.dash) .dw{padding:7px 12px 9px;gap:5px}:where(.dash) .dw-b{gap:5px}
  :where(.dash) .dp-day{padding:9px 15px 11px;gap:7px}:where(.dash) .dp-day .dw-b{gap:6px}
  :where(.dash) .dd{flex-basis:160px}
+ :where(.dash) .dw-gym{--sk:120px}:where(.dash) .dw-fr{--sk:75px}:where(.dash) .dw-course{--sk:111px}
  :where(.dash) .df{gap:6px}:where(.dash) .df-now{min-height:50px}.dash .df-a{padding-block:5px}
 }
 /* 左栏放不下长标题就换短的，免得多折一行 */
@@ -330,17 +338,20 @@ body[data-m=today] .top{display:none}
  :where(.dash) .hd-l{display:grid;gap:2px}:where(.dash) .hd-date{font-size:14.5px;white-space:nowrap}:where(.dash) .hd-clock{font-size:15px}:where(.dash) .hd-clock small,:where(.dash) .hd-now{display:none}
  :where(.dash) .jd-wrap{width:128px;justify-self:end}
  :where(.dash) .dp,:where(.dash) .dw{padding:6px 10px 7px;gap:4px;border-radius:17px;line-height:1.32}:where(.dash) .dw-b{gap:4px}:where(.dash) .dw-h{gap:4px 6px}:where(.dash) .dw-t{padding-left:13px} /* 「Parcours IA 100%」在 375 上也排一行 */
- :where(.dash) .col-m .dp-day,:where(.dash) .dp-day .dw-b{min-height:auto}
+ :where(.dash) .col-m .dp-day{min-height:auto}
  :where(.dash) .dp-day{padding:8px;border-radius:20px}
  :where(.dash) .dp-day .dw-h,:where(.dash) .dd-leg,:where(.dash) .dl-more{display:none}
- :where(.dash) .dp-day .dw-b{gap:5px}
- :where(.dash) .dd{flex:none;height:92px;border-radius:14px}
+ .dash :is(.dp,.dw) .dw-old:not([hidden])+.dw-m{display:none} /* 半宽放不下两样，先说这句 */
+ :where(.dash) .dp-day:has(.dw-old:not([hidden])) .dw-h{display:block;position:absolute;left:16px;top:12px;z-index:1;min-height:0}:where(.dash) .dp-day .dw-h h2{display:none}
+ :where(.dash) .dp-day .dw-b{gap:5px}:where(.dash) .dp-day{--sk:208px} /* 连「过期没勾」那行；没有那行时两件事自己长高补上 */
+ :where(.dash) :is(.dp-ai,.dw-gym,.dw-fr,.dw-course){--sk:40px}:where(.dash) .dw-news{--sk:45px}:where(.dash) .dw-radar{--sk:33px}
+ :where(.dash) .dd{flex:0 1 92px;min-height:56px;border-radius:14px}.dash .dd.off{display:grid!important;flex-basis:56px} /* 多出一行字时日弧先让；.off 是压矮，不藏 */
  :where(.dash) .dd-all{position:absolute;right:0;top:0;display:flex;align-items:center;gap:4px;min-width:44px;min-height:44px;padding:0 12px;border:0;background:none;cursor:pointer;font:650 12.5px/1 var(--font);color:var(--d-blue-ink);text-decoration:none}
  .dash .df-late{position:relative;display:block;padding:3px 11px;border-radius:9px;background:#FDE3E3;font:500 12px/1.45 var(--font);color:#A61B1B}
  :where(.dash) .df-late::after{content:"";position:absolute;inset:-19px 0 -2.5px}
  :where(.dash) .df-late b{margin-left:6px;font-weight:650}
  /* 看着 39，点着 44：每行上下各多吃半个行距 */
- :where(.dash) .dl{overflow:visible}:where(.dash) .dl-r{min-height:39px;border-radius:12px}
+ :where(.dash) .dl{flex:1 0 auto;overflow:visible}:where(.dash) .dl-r{flex:1 0 auto;min-height:39px;border-radius:12px}
  .dash .dl-l,:where(.dash) .dl-ck{position:relative}:where(.dash) .dl-l::after,:where(.dash) .dl-ck::after{content:"";position:absolute;inset:-3.5px 0}
  :where(.dash) .dl-r.now{border-color:color-mix(in srgb,var(--d-blue) 42%,#fff);background:#EFF5FF}
  :where(.dash) .dl-r.now .dl-t{color:var(--d-blue-ink);font-weight:700}
@@ -362,9 +373,10 @@ body[data-m=today] .top{display:none}
  :where(.dash) .hg-next{padding:0;background:none}:where(.dash) .hg-next em{display:none}
  :where(.dash) .hg-water{right:8px;top:4px;min-height:26px;padding-left:9px}:where(.dash) .hg-water small{display:none}
  :where(.dash) .hg-water::after{inset:-10px -8px}
+ .dash .gy:has(.dw-old:not([hidden])) .hg-water:has(small){gap:0;padding-left:3px;font-size:0} /* 没更新到：喝水的数也是旧的，只留「+」，给那句让地方 */
  :where(.dash) .fr-row{flex-direction:column;gap:4px;flex-basis:auto}
  :where(.dash) .fr-days{flex:1 0 38px;order:-1;padding-block:3px}.dash .fr-v{min-height:18px}
- :where(.dash) .fr-l{flex:none;flex-flow:row wrap;justify-content:flex-start;gap:0;font-size:11.5px}:where(.dash) .fr-k{flex:0 0 100%;font-size:12px}:where(.dash) .fr-spoke+.fr-rate::before{content:" · ";white-space:pre}:where(.dash) .fr-dl,:where(.dash) .fr-top3{display:none}:where(.dash) .fr-k b{font-size:16px}
+ :where(.dash) .fr-l{flex:none;flex-flow:row wrap;justify-content:flex-start;gap:0;font-size:11.5px}:where(.dash) .fr-k{flex:0 0 100%;font-size:12px}:where(.dash) .fr-spoke:not(:empty)+.fr-rate::before{content:" · ";white-space:pre}:where(.dash) .fr-dl,:where(.dash) .fr-top3{display:none}:where(.dash) .fr-k b{font-size:16px}
  :where(.dash) .cr-art{flex-basis:36px}:where(.dash) .cr{grid-template-columns:minmax(0,1fr) auto;gap:4px;font-size:11px;line-height:1.3}:where(.dash) .cr em{font-size:11px}:where(.dash) .cr-top .cr-n{font-weight:600}:where(.dash) .cr>i{display:none}
  :where(.dash) .cr:nth-child(n+3),:where(.dash) .cr-foot{display:none}
  :where(.dash) .rd-h-top{grid-template-columns:28px minmax(0,1fr)}:where(.dash) .dw-radar .r-cov{width:28px;height:28px}:where(.dash) .dw-radar .r-cov img{height:28px}:where(.dash) .rd-h-bar{gap:1px}:where(.dash) .rd-h-bar i{line-height:12px}
@@ -373,7 +385,9 @@ body[data-m=today] .top{display:none}
 /* 头条收起来时留「大事 · N 条新闻」一行字，不留空卡 */
 .dash .nw-strip.off:has(~.nw-top.off){display:flex!important;padding:0;border:0;background:none;line-height:1.32}
 /* 矮手机：日弧再压一截 */
-@media (max-width:820px) and (max-height:780px){.dash{gap:6px}:where(.dash) .dd{height:88px}:where(.dash) .hd{min-height:36px}}
-@media (max-width:820px) and (max-height:690px){.dash{gap:5px 8px}:where(.dash) .dw-radar .dw-h{min-height:28px}:where(.dash) .hg-main{flex-basis:42px}:where(.dash) .dd{height:82px}:where(.dash) .dd-c b{font-size:19px}}
+@media (max-width:820px) and (max-height:780px){.dash{gap:6px}:where(.dash) .dd{flex-basis:88px}:where(.dash) .hd{min-height:36px}}
+/* 日弧压到最矮：只留弧、太阳和几分之几；钟在上面一行，字挤在一起反而都看不清 */
+@container (max-height:70px){:where(.dash) .dd :is(.dd-cs,.dd-fm){display:none}.dash .dd .dd-c{bottom:16%}.dash .dd .dd-c b{font-size:17px}}
+@media (max-width:820px) and (max-height:690px){:where(.dash) .dp-day{--sk:170px}:where(.dash) .dw-news{--sk:16px}.dash{gap:5px 8px}:where(.dash) .dw-radar .dw-h{min-height:28px}:where(.dash) .hg-main{flex-basis:42px}:where(.dash) .dd{flex-basis:82px}:where(.dash) .dd-c b{font-size:19px}}
 
 body.settled .dash :is(.dp,.dw,.hg-water){animation:none}

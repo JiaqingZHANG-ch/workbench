@@ -68,9 +68,9 @@ export function onLive(kinds, fn) {
   return () => removeEventListener('live', h);
 }
 
-export async function getJson(url) {
+export async function getJson(url, opt) {
   try {
-    const r = await fetch(url);
+    const r = await fetch(url, opt);
     if (!r.ok) throw new Error(url + ' ' + r.status);
     const j = await r.json();
     synced(url, true);

@@ -19,11 +19,27 @@
 <link rel="stylesheet" href="/review.css">
 <link rel="stylesheet" href="/atelier.css">
 <link rel="stylesheet" href="/radar.css">
+<!-- 首页一层层 import 的脚本一次问完，免得手机上一来一回等好几趟；清单由 tests/home_open.test.mjs 对着看 -->
+<link rel="modulepreload" href="/ui.js">
+<link rel="modulepreload" href="/envtag.js">
+<link rel="modulepreload" href="/extra.js">
+<link rel="modulepreload" href="/chat.js">
+<link rel="modulepreload" href="/french-voice.js">
+<link rel="modulepreload" href="/pages/today.js">
+<link rel="modulepreload" href="/gym-home.js">
+<link rel="modulepreload" href="/home-data.js">
+<link rel="modulepreload" href="/calendar.js">
+<link rel="modulepreload" href="/plan.js">
+<link rel="modulepreload" href="/golinks.js">
+<link rel="modulepreload" href="/cards.js">
+<link rel="modulepreload" href="/home-art.js">
+<link rel="modulepreload" href="/jelly-day.js">
+<link rel="modulepreload" href="/radar.js">
 <link rel="icon" href="data:,">
 </head>
 <body>
 <div class="main">
-  <!-- 外壳：电脑上是顶上一行（左当前页标题和日期、中间胶囊导航、右边语言），≥1024 左边再有一条玻璃窄轨放次要入口；手机上导航是底部标签栏 -->
+  <!-- 外壳：电脑上是顶上一行（左当前页标题和日期、中间胶囊导航），≥1024 左边再有一条玻璃窄轨放次要入口；手机上导航是底部标签栏 -->
   <header class="shell" aria-label="功能">
     <div class="page-head"><b id="ph-title"></b><small id="today-date"></small></div>
     <nav class="side-nav glass-nav" id="side"><i class="nav-ind" aria-hidden="true"></i>

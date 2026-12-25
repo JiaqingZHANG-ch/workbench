@@ -200,11 +200,7 @@ body.map .map-stale{left:50%}
 @keyframes up{from{opacity:0;transform:translateY(10px)}}
 /* 动效只放一次（11-30 整理）：入场 450–700ms、反馈 150–250ms，只动 transform / opacity / stroke-dashoffset，曲线统一 var(--ease)。
    第一屏数据画完、入场放完后 body 加 settled（app.js），之后实时刷新重画的卡直接是终态，不重播；无限循环只留给真正实时的信号（主页日弧上「现在」的小太阳） */
-@keyframes grow-x{from{transform:scaleX(0)}}
-@keyframes grow-y{from{transform:scaleY(0)}}
-.grow-x{transform-origin:left;animation:grow-x .6s var(--ease) calc(var(--j,0) * 50ms + 200ms) backwards}
-.grow-y{transform-origin:bottom;animation:grow-y .55s var(--ease) calc(var(--j,0) * 50ms + 200ms) backwards}
-body.settled #app :is(.reveal,.ring circle.p,.hc-ring .arc,.grow-x,.grow-y){animation:none}
+body.settled #app :is(.reveal,.ring circle.p,.hc-ring .arc){animation:none}
 .li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:baseline;gap:10px;padding:10px 2px;border-top:1px solid var(--line-soft);font-size:13.5px}
 .li>:first-child{font:500 14px/1.4 var(--num);color:var(--ink2);font-variant-numeric:tabular-nums}
 .li small{display:block;color:var(--ink3);font-size:12px}

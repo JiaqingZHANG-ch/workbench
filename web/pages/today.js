@@ -1,9 +1,10 @@
 import { extra } from '../extra.js';
 import { nextGym } from '../gym-home.js';
-import { el, shown, tidy, minutes, endMin as end, failNote, kindName, openModal, closeModal, postJson, fmtNum } from '../ui.js';
+import { el, shown, tidy, minutes, endMin as end, kindName, openModal, closeModal, postJson, fmtNum } from '../ui.js';
 import { doneKey, detail } from '../calendar.js';
-import { every, live, onLeave, retryLater } from '../app.js';
-import { ymd, load, post, loadLog, kit } from '../plan.js';
+import { every, live, onLeave } from '../app.js';
+import { ymd, load, post, keep, last, drop, doneSet, kit } from '../plan.js';
+import { BAD, PARTS, slim, valid } from '../home-data.js';
 import { ico } from '../cards.js';
 import { ROUTE, SHELF, VOICE, DIAL, DIAL_M, route, spread, shelf, voice, dayPos, arcAt, arcD } from '../home-art.js';
 import { createJellyDay, fmtTime } from '../jelly-day.js';
@@ -22,9 +23,7 @@ const fmt = s => {
 };
 // 「18 分钟后」「1 小时 10 分钟后」：下一件的倒计时按分钟说，不跳秒
 const dur = s => { const m = Math.max(1, Math.ceil(s / 60)); return m < 60 ? `${m} 分钟后` : `${Math.floor(m / 60)} 小时 ${m % 60} 分钟后`; };
-const num = (x, dp = 0) => fmtNum(x, dp, dp); // 8 214、7,5（纯中文界面写点）
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const settled = () => document.body.classList.contains('settled'); // 进页的入场放完了（app.js）：之后重画直接到终态
 const NS = 'http://www.w3.org/2000/svg';
 const KINDS = ['class', 'must', 'proj', 'flex', 'life'];
 const kindVar = r => `var(--d-k-${KINDS.includes(r[3]) ? r[3] : 'flex'})`;
@@ -36,45 +35,25 @@ const svg = (w, h, inner, cls) => {
   s.innerHTML = inner;
   return s;
 };
-// 没有 rows 的回答当成没读到
-const loadToday = async () => {
-  const t = await load('/api/today');
-  if (t && !Array.isArray(t.rows)) console.error('/api/today 的回答里没有 rows');
-  return Array.isArray(t?.rows) ? t : null;
-};
+const WAIT = 15000; // 手机刚醒网络卡住时，请求不能一直挂着
 export async function render(root, alive) {
-  // 2026-12-05：立刻与日程并行拉取 /api/route，消除「等 today+week → 等 log → 才发 route」的串行瀑布
-  const routeReq = load('/api/route');
-  let [today, week, weights] = await Promise.all([loadToday(), load('/api/week'), load('/api/review/weights')]);
-  if (!alive()) return;
-  if (!week?.days) { root.append(failNote('日程')); retryLater(); return; }
-  let done = new Set();
-  const loadDone = async () => { const l = await loadLog(week).catch(err => console.error(err)); if (l) ({ done } = l); };
-  await loadDone();
-  if (!alive()) return;
-
-  const refresh = async () => {
-    const [t, w] = await Promise.all([loadToday(), load('/api/week')]);
-    if (!alive()) return;
-    if (t) today = t;
-    if (w?.days) week = w;
-    await loadDone();
-    if (alive()) drawPlan();
-  };
-  const { setDone, actions } = kit({ getWeek: () => week, weights: weights || [], after: refresh });
+  let today, week = null, done = new Set(); // today：undefined = 还没读到，null = 读不到
+  const weights = []; // 课程权重；kit 拿着同一个数组
+  const { setDone, actions } = kit({ getWeek: () => week || { days: [{ date: ymd(new Date()) }] }, weights, write: job => dayP.write(job),
+    marked: (day, row, on) => { done[on ? 'add' : 'delete'](doneKey(day.date, row)); drawPlan(); } });
   const shut = () => { const x = el('button', '×', { type: 'button', className: 'x', ariaLabel: '关闭' }); x.onclick = closeModal; return x; };
   // 取不到就当没有，不挂全站「同步失败」
-  const qGet = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  const qGet = url => fetch(url, { signal: AbortSignal.timeout(WAIT) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   // 出错和没数据的那句；手机半宽的卡只放得下短句（完整的原因点开看）
   const dim = (text, short = /^读不到.+，/.test(text) && '读不到') => names(el('span', null, { className: 'dw-dim' }), [text, short]);
 
   // 面板（大块，里面有自己的按钮）和小格（整块是一个按钮）。--c 是这块的颜色：标题前的圆点和图都用它
   const box = (tag, cls, color, title) => {
-    const b = el(tag, null, { className: cls }), h = el('span', null, { className: 'dw-h' }), meta = el('span', null, { className: 'dw-m' }), body = el('span', null, { className: 'dw-b' });
+    const b = el(tag, null, { className: cls + ' sk' }), h = el('span', null, { className: 'dw-h' }), stale = el('span', '没更新到', { className: 'dw-old', hidden: true }), meta = el('span', null, { className: 'dw-m' }), body = el('span', null, { className: 'dw-b' });
     b.style.setProperty('--c', color);
-    h.append(title, meta);
+    h.append(title, stale, meta);
     b.append(h, body);
-    return { box: b, meta, body, head: h };
+    return { box: b, meta, body, head: h, stale };
   };
   const names = (t, [long, short]) => { // 短名给手机上半宽的小卡
     t.append(el('span', long, { className: 'lg' }));
@@ -83,14 +62,60 @@ export async function render(root, alive) {
   };
   const panel = (cls, title, color, href) => { const h = el('h2'); h.append(names(el('a', null, { href, className: 'dw-t dp-t' }), title)); return box('section', 'dp ' + cls, color, h); };
   // 每张卡自己兜住错误：没取到、内容不对，只在这张卡上说一句，别的卡照常。draw 抛错就走 fail
-  const guard = (fail, draw) => (...xs) => { try { return draw(...xs); } catch (err) { console.error(err); return fail(); } };
+  const guard = (fail, draw) => Object.assign((...xs) => { try { return draw(...xs); } catch (err) { console.error(err); return fail(); } }, { raw: draw });
   const unread = (t, msg) => () => { t.bad = true; t.meta.replaceChildren(); t.body.replaceChildren(dim(msg)); return true; };
-  // 取数、画卡：进页、数据变了、出错后每分钟再试，都走这一个
-  const feed = (t, kinds, get, draw) => {
-    const run = async () => { const d = await get(); if (alive()) { t.bad = false; draw(d); } };
-    live(kinds, run);
-    every(() => { if (t.bad) run(); }, 60000);
-    return run();
+  // 取数、画卡：进页、数据变了、点过之后、换了天、没读全时每分钟再试，都走这一个。draw 按 urls 的先后收各接口的回答，第一个是主内容。
+  // 先画上次的（主内容还作数才画，画不出来就当没有）；新的到了一样就不动，不一样才换。sk = 这张卡还没有内容，只有占位。
+  // 每次请求编一个号：晚发先到的画过了、点过「+」或打过勾、换过天，之前发出去的就不画也不存
+  const feeds = [];
+  const feed = (t, kinds, urls, draw, get = load) => {
+    let cur = null, lost = false, dirty = false, sent = 0, from = 0, writing = 0, queue = Promise.resolve(), now; // from：编号比它小的回答作废
+    const show = xs => { try { if (xs[0] == null) return false; draw.raw(...xs); t.box.classList.remove('sk'); cur = xs; return true; } catch { return false; } };
+    const ask = async u => slim(u, await get(u, { signal: AbortSignal.timeout(WAIT) }));
+    t.run = () => (writing ? now : now = (async () => {
+      const my = ++sent, day = ymd(new Date()), xs = await Promise.all(urls.map(ask));
+      if (!alive()) return;
+      drawClock(); // 路上过了零点：先换天，这一份作废
+      if (my < from) return now;
+      from = my;
+      lost = xs.some(x => x == null || x === BAD);
+      const kept = xs[0] == null && cur; // 主内容没读到：留着原来的，说一声
+      t.stale.hidden = !kept;
+      if (kept) return;
+      if (dirty || !cur || JSON.stringify(xs) !== JSON.stringify(cur)) { t.bad = dirty = false; draw(...xs); }
+      cur = t.bad ? null : xs;
+      t.fresh = true;
+      t.box.classList.remove('sk');
+      if (cur) urls.forEach((u, i) => { if (xs[i] != null && xs[i] !== BAD) keep(u, xs[i], day); });
+    })());
+    // 写：按点的先后一个个记，都记完再重读一次。存着的先删掉，免得没读回来就关页，下次先看到点之前的
+    t.write = job => {
+      from = sent + 1;
+      writing++;
+      urls.forEach(drop);
+      const p = queue.then(job).then(() => { dirty = true; });
+      queue = p.catch(() => {});
+      now = queue.then(() => { writing--; return t.run(); });
+      return p.then(() => now);
+    };
+    // 换天：还作数的留着，不作数的清成占位，再重读
+    t.turnDay = (was, day) => {
+      from = sent + 1;
+      t.fresh = false;
+      if (!cur || !show(cur.map((x, i) => valid(urls[i], x, was, day)))) {
+        cur = null;
+        t.stale.hidden = true;
+        t.meta.replaceChildren();
+        if (t.blank) t.blank(); else t.body.replaceChildren();
+        t.box.classList.add('sk');
+      }
+      t.run();
+    };
+    feeds.push(t);
+    try { const day = ymd(new Date()); show(urls.map(u => { const x = last(u); return x && valid(u, x.data, x.day, day); })); } catch { /* 存的坏了就当没有 */ }
+    live(kinds, t.run);
+    every(() => { if (t.bad || lost) t.run(); }, 60000);
+    return t.run();
   };
   const tile = (cls, title, color, open) => { const x = box('button', 'dw ' + cls, color, names(el('span', null, { className: 'dw-t' }), title)); x.box.type = 'button'; x.box.onclick = open; return x; };
 
@@ -121,12 +146,13 @@ export async function render(root, alive) {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     dClock.replaceChildren(`${p(d.getHours())}:${p(d.getMinutes())}`, el('small', ':' + p(d.getSeconds())));
     if (dateKey === ymd(d)) return;
-    if (dateKey) refresh();
+    const was = dateKey;
     dateKey = ymd(d);
     // 手机上只有一行的地方，不写年份
     const short = `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`, long = `${d.getFullYear()} 年 ${short}`;
     dDate.replaceChildren();
     names(dDate, [long, short]);
+    if (was) feeds.forEach(t => t.turnDay(was, dateKey));
   };
 
   // ===== 中间：今天的计划。日弧 + 现在 + 下一件 + 清单；手机上弧压扁，只留过期那行和两件事 =====
@@ -139,6 +165,12 @@ export async function render(root, alive) {
   dmore.append(dcount, el('a', '本周计划 →', { href: '#/week' }));
   dlist.addEventListener('pointerleave', () => { if (!scrubbing) jelly.peekMin(null); });
   dayP.body.append(dial, dleg, dfocus, dlist, dmore);
+  dayP.blank = () => {
+    today = undefined; week = null; done = new Set();
+    sun = curKey = live1 = dLeft = null;
+    [dial, dleg, dfocus, dlist, dNow].forEach(x => x.replaceChildren());
+    dmore.hidden = true;
+  };
   let curKey = null, live1 = null, dLeft = null; // live1：每秒要改的那几个字（{ el, f }）
   const hm = m => (m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`);
   const pad2 = n => String(n).padStart(2, '0'), hhmm = t => `${pad2(Math.floor(t / 3600))}:${pad2(Math.floor(t % 3600 / 60))}`;
@@ -156,7 +188,7 @@ export async function render(root, alive) {
     if (sun.pct !== pct) { sun.pct = pct; sun.day.textContent = sun.g === DIAL ? `今天过了 ${pct}%` : `已过 ${pct}%`; }
   }
   function growGauge(path, to) {
-    const first = shownPct == null, from = first ? (settled() ? to : 0) : shownPct;
+    const from = shownPct ?? to; // 进页直接到位，打勾之后才长
     const put = v => { shownPct = v; path.setAttribute('d', v > 0.5 ? arcD(0, v / 100, GAUGE) : ''); };
     if (from === to || still()) return put(to);
     const t0 = performance.now(), ms = 700;
@@ -168,7 +200,7 @@ export async function render(root, alive) {
     };
     put(from);
     requestAnimationFrame(step);
-    if (!first && to > from) { // 涨了：在数字上方冒一个「+14%」
+    if (to > from) { // 涨了：在数字上方冒一个「+14%」
       const pop = el('span', `+${Math.round(to - from)}%`, { className: 'dd-pop' });
       dial.append(pop);
       setTimeout(() => pop.remove(), 1300);
@@ -223,6 +255,7 @@ export async function render(root, alive) {
   }
 
   const drawPlan = guard(() => { today = null; drawPlan(); }, () => {
+    if (today === undefined) return;
     const rows = today ? today.rows : [], date = ymd(new Date()), t = secs();
     live1 = dLeft = null;
     if (!rows.length) {
@@ -234,7 +267,7 @@ export async function render(root, alive) {
       dNow.replaceChildren(why);
       return;
     }
-    const day = week.days.find(x => x.date === date) || { date, head: '' };
+    const day = week?.days.find(x => x.date === date) || { date, head: '' };
     const isDone = r => done.has(doneKey(date, r)), from = r => minutes(r[0]) * 60, to = r => end(r) * 60;
     const work = rows.filter(r => r[3] !== 'life'), n = work.filter(isDone).length;
     const cur = rows.find(r => from(r) <= t && t < to(r)), nxt = rows.find(r => from(r) > t), nxt2 = nxt && rows[rows.indexOf(nxt) + 1];
@@ -317,6 +350,18 @@ export async function render(root, alive) {
     dfocus.replaceChildren(card, ...(nxt ? [mark, two] : []));
     dlist.replaceChildren(...rows.filter(r => r !== cur && r !== nxt && r !== nxt2).map(line));
   });
+  // 今天还没读到过才写「读不到」；之后刷新失败留着原来的
+  const noDay = () => { if (dayP.fresh && today) dayP.stale.hidden = false; else today = null; dayP.bad = true; drawPlan(); };
+  const drawDay = guard(noDay, (t, log) => {
+    if (!t) return noDay();
+    if (!Array.isArray(t.rows)) throw new Error('/api/today 的回答里没有 rows');
+    const was = today;
+    if (!dayP.fresh) shownPct = null;
+    if (Array.isArray(log)) done = doneSet(log); // 打勾没读到：先空着，一分钟后再试
+    else if (log) console.error('/api/log 的回答不是一张单子');
+    today = t;
+    try { drawPlan.raw(); } catch (err) { today = was; throw err; }
+  });
   // 清单放不下的整行收起来，写「还有 N 件」：先收过去的生活行、做完的，再收晚一点的，没勾的最后收
   function fitList() {
     const lis = [...dlist.children], over = () => dlist.scrollHeight > dlist.clientHeight;
@@ -350,16 +395,15 @@ export async function render(root, alive) {
   const aiThr = el('div', null, { className: 'ai-thr' }), aiFb = el('ul', null, { className: 'ai-fb' });
   const aiNext = el('a', null, { className: 'ai-next' });
   aiP.body.append(aiNet, aiPct, aiGoal, aiThr, aiFb, aiNext);
-  let aiRetry = false;
   const isLc = s => s.kind === 'iv' && /-lc$/.test(s.id); // 刷题单算一条线，不进路线图
   const pctB = (p, text, cls) => { const x = el('span', null, { className: cls }); x.append(el('b', Math.round(100 * p) + '%'), ' ', el('span', text)); return x; };
+  aiP.blank = () => { [aiNet, aiPct, aiGoal, aiThr, aiFb, aiNext].forEach(x => x.replaceChildren()); aiP.box.classList.remove('bad'); };
   const drawAI = guard(() => drawAI(null), rt => {
     const bad = !rt || !!rt.error; // 要真布尔：toggle 的第二个参数是 undefined 时会变成来回切
-    aiP.box.classList.toggle('bad', bad);
-    if (bad) { // 读不到：清掉旧内容免得新旧混着，一分钟后整页重试一次
+    aiP.box.classList.toggle('bad', aiP.bad = bad);
+    if (bad) { // 读不到：清掉旧内容免得新旧混着
       [aiP.meta, aiNet, aiPct, aiThr, aiFb, aiNext].forEach(x => x.replaceChildren()); aiNext.removeAttribute('href');
       aiGoal.replaceChildren(dim(rt ? '学习路线读不懂：' + rt.error : '读不到学习路线，稍后会自动再试', '读不到'));
-      if (!rt && !aiRetry) { aiRetry = true; every(async () => { const r = await load('/api/route'); if (alive() && r) drawAI(r); }, 60000); }
       return;
     }
     const w = rt.week && rt.weeks.find(x => x.n === rt.week), n = rt.next;
@@ -388,9 +432,8 @@ export async function render(root, alive) {
     const cnt = f => { const xs = rt.steps.filter(f); return [xs.filter(s => s.done).length, xs.length]; };
     const isVid = s => s.kind === 'wf' && /^v\d+$/.test(s.id);
     const TH = [['Python', [rt.code.passed, rt.code.total]], ['视频', cnt(isVid)], ['理论', cnt(s => s.kind === 'ai')], ['实战', cnt(s => s.kind === 'wf' && !isVid(s))], ['面试', cnt(s => s.kind === 'iv' && !isLc(s))]];
-    aiThr.replaceChildren(...TH.map(([l, [d, t]], i) => { const r = el('div', null, { className: 'ai-t1' }), b = el('span', null, { className: 'ai-tb' }), f = el('i', null, { className: 'grow-x' });
-      f.style.width = (t ? 100 * d / t : 0) + '%'; // 宽度直接是终值，长出来靠 transform（style.css .grow-x），不动 width
-      f.style.setProperty('--j', i);
+    aiThr.replaceChildren(...TH.map(([l, [d, t]]) => { const r = el('div', null, { className: 'ai-t1' }), b = el('span', null, { className: 'ai-tb' }), f = el('i');
+      f.style.width = (t ? 100 * d / t : 0) + '%';
       b.append(f); r.append(el('span', l), el('em', `${d}/${t}`), b);
       return r; }));
     // ③ 反馈：只说做到了什么、哪里老错，不说落后
@@ -409,7 +452,7 @@ export async function render(root, alive) {
 
   // ===== 小格 =====
   // 本周大事：一周整理一次（用你的 API key），存在 Obsidian「04-AI学习/每周AI动态」；主页只露第一条，点开看全部
-  let wkState = null;
+  let wkState, reading = null; // wkState：undefined = 还没读到，null = 读不到；reading：还没读到就点开的那张弹窗
   const para = (lbl, text) => [el('span', lbl, { className: 'lbl' }), el('p', text)];
   const link = (href, text) => el('a', text, { href, target: '_blank', rel: 'noopener', className: 'wk-a' });
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
@@ -419,13 +462,14 @@ export async function render(root, alive) {
     el('span', '来源', { className: 'lbl' }), ...n.sources.filter(u => /^https?:\/\//i.test(u)).map(u => link(u, host(u)))]);
   const wkData = () => wkState && (wkState.data || wkState.previous);
   const wkNote = s => {
+    if (s === undefined) return '正在读本周 AI 动态…';
     if (!s) return '读不到本周 AI 动态，稍后会自动再试';
     const old = !s.data && s.previous ? `先看上一周（${s.previous.week}）的。` : '';
     return { ready: '', working: '本周的还在整理，约 1 分钟。' + old, error: '本周的没整理出来：' + s.error + '。' + old, none: old }[s.state] || '';
   };
   const newsItems = () => { const d = wkData(); return (d && d.news && d.news.items) || []; };
   const newsError = () => { const d = wkData(); return d && d.news && d.news.error; };
-  function openNewsList() {
+  function newsList() {
     const ol = el('ol', null, { className: 'wk-list' });
     const xs = newsItems();
     ol.append(...(xs.length ? xs.map(x => {
@@ -433,22 +477,27 @@ export async function render(root, alive) {
       b.append(el('b', x.title), el('small', x.date));
       b.onclick = () => newsModal(x);
       const li = el('li'); li.append(b); return li;
-    }) : [el('li', newsError() ? '没整理出来：' + newsError() : '还没有', { className: 'empty' })]));
+    }) : wkState ? [el('li', newsError() ? '没整理出来：' + newsError() : '还没有', { className: 'empty' })] : []));
     const redo = el('button', '重新整理', { type: 'button', className: 'btn ghost' });
     redo.disabled = !!wkState && wkState.state === 'working';
     redo.onclick = async () => {
       if (!confirm('重新整理会再花一次 API 额度（几美分），确定吗？')) return;
       redo.disabled = true;
-      try { await post('/api/weekly/refresh', {}); drawWeekly(await load('/api/weekly')); closeModal(); } catch (err) { alert(err.message); redo.disabled = false; }
+      try { await post('/api/weekly/refresh', {}); await newsW.run(); closeModal(); } catch (err) { alert(err.message); redo.disabled = false; }
     };
     const note = wkNote(wkState), box = el('div', null, { className: 'wkview' });
     box.append(el('h3', '本周大事'), ...(note ? [el('p', note, { className: 'note' })] : []), ol, redo);
-    openModal([shut(), box]);
+    reading = wkState === undefined ? box : null;
+    return box;
   }
+  const openNewsList = () => openModal([shut(), newsList()]);
+  const newsCame = s => { wkState = s; reading?.replaceWith(newsList()); }; // 点开时还在读：到了就地换上
   const newsW = tile('dw-news', ['新闻'], 'var(--m-news)', () => openNewsList());
-  const drawWeekly = guard(unread(newsW, wkNote(null)), s => {
-    wkState = s?.state ? s : null;
-    if (!wkState) throw new Error('/api/weekly 没读到或没有 state');
+  newsW.blank = () => { wkState = undefined; newsW.body.replaceChildren(); };
+  const noNews = unread(newsW, wkNote(null));
+  const drawWeekly = guard(() => { newsCame(null); return noNews(); }, s => {
+    if (!s?.state) throw new Error('/api/weekly 没读到或没有 state');
+    newsCame(s);
     const note = wkNote(s), brief = { error: '没整理出来', working: '还在整理' }[s.state], news = newsItems(), d = wkData();
     newsW.meta.textContent = d ? d.week.replace(/^\d+-W/, 'S') : '';
     if (!news.length) return newsW.body.replaceChildren(newsError() ? dim('没整理出来，点开看原因', '没整理出来') : dim(note || '还没有', brief));
@@ -499,14 +548,14 @@ export async function render(root, alive) {
   // 法语：今天还有几张开口卡片 + 最近 7 天每天错几个（声柱）+ 最常错的三条；点进 #/french 练
   const frW = tile('dw-fr', ['法语每日练习', '法语'], 'var(--d-amber)', () => { location.hash = '#/french'; });
   const frNum = x => fmtNum(x);
-  const drawFrench = guard(unread(frW, '读不到纠错本，稍后会自动再试'), ([frStats, frDay]) => {
+  const drawFrench = guard(unread(frW, '读不到纠错本，稍后会自动再试'), (frStats, frDay) => {
     // 卡片数是 null = 没读到，写「—」；0 张时，今天练过才算做完了
     const s = frStats.stats, n = frDay ? frDay.cards.length : null, did = n === 0 && frDay.done > 0;
     frW.meta.textContent = n ? `约 ${frDay.minutes} 分钟` : did ? '练完了' : '';
     const left = el('span', null, { className: 'fr-l' }), k = el('span', null, { className: 'fr-k' });
     k.append(...(n === 0 ? [el('span', did ? '今天做完了' : s.rules.length ? '今天没有要练的卡片' : '还没有练习卡片')] : [el('b', n == null ? '—' : String(n)), ' ', el('span', '张卡片要练')]));
     left.append(k);
-    if (frDay) left.append(names(el('span', null, { className: 'fr-spoke' }), frDay.spoke ? [`今天说了 ${frDay.spoke} 个法语词`, `今说 ${frDay.spoke} 词`] : ['还没开口说法语']));
+    left.append(!frDay ? el('span', null, { className: 'fr-spoke' }) : names(el('span', null, { className: 'fr-spoke' }), frDay.spoke ? [`今天说了 ${frDay.spoke} 个法语词`, `今说 ${frDay.spoke} 词`] : ['还没开口说法语']));
     if (s.rate7 != null) {
       const r = el('span', null, { className: 'fr-rate' });
       r.append(el('b', frNum(s.rate7)), ' ', names(el('span'), ['个错 / 100 词', '错/100 词']));
@@ -519,17 +568,16 @@ export async function render(root, alive) {
     // 声柱：越高错越多，今天那根深色
     const vs = voice(frStats.daily), box = el('span', null, { className: 'fr-days', role: 'img', ariaLabel: vs.map(x => x.n).join(' · ') }), days = el('span', null, { className: 'fr-dd' });
     const mid = VOICE.h / 2, bar = (x, h, w, cls) => `<rect x="${(x - w / 2).toFixed(1)}" y="${(mid - h / 2).toFixed(1)}" width="${w}" height="${h.toFixed(1)}" rx="${w / 2}" class="${cls}"/>`;
-    const pic = svg(VOICE.w, VOICE.h, vs.map(x => { const c = x.on ? 'v on' : 'v'; return `<g data-n="${x.n}">${bar(x.x - 7, x.h * 0.6, 4, c + ' side')}${bar(x.x, x.h, 5, c)}${bar(x.x + 7, x.h * 0.6, 4, c + ' side')}</g>`; }).join(''), 'fr-v');
+    const pic = svg(VOICE.w, VOICE.h, vs.map(x => { const c = x.on ? 'v on' : 'v'; return `<g data-n="${+x.n}">${bar(x.x - 7, x.h * 0.6, 4, c + ' side')}${bar(x.x, x.h, 5, c)}${bar(x.x + 7, x.h * 0.6, 4, c + ' side')}</g>`; }).join(''), 'fr-v');
     pic.setAttribute('preserveAspectRatio', 'none');
     days.append(...vs.map(x => el('span', x.date.slice(8), { className: x.on ? 'on' : '' })));
     box.append(pic, days);
     // 最常错的三条规则，条的长短 = 一共错了几次（规则名本来就是法语，不翻）
     const top3 = [...s.rules].sort((a, b) => b.total - a.total).slice(0, 3), mx = Math.max(1, ...top3.map(r => r.total));
     const list = el('span', null, { className: 'fr-top3' });
-    list.append(...top3.map((r, i) => {
-      const row = el('span', null, { className: 'fr-r' }), tr = el('span', null, { className: 'fr-tr' }), f = el('i', null, { className: 'grow-x' });
+    list.append(...top3.map(r => {
+      const row = el('span', null, { className: 'fr-r' }), tr = el('span', null, { className: 'fr-tr' }), f = el('i');
       f.style.width = (100 * r.total / mx) + '%';
-      f.style.setProperty('--j', i + 3);
       tr.append(f);
       row.append(el('span', r.fr, { className: 'fr-name' }), tr, el('em', '×' + r.total));
       return row;
@@ -540,8 +588,6 @@ export async function render(root, alive) {
 
   // 健身：六个部位的雷达（最近 4 周每个部位练了几组）+ 本周几次 + 最近 8 周柱子 + 下一次练什么
   const gymW = tile('dw-gym', ['健身'], 'var(--d-red)', () => { location.hash = '#/gym'; });
-  const PARTS = [['胸', ['chest']], ['背', ['back']], ['肩', ['front_delts', 'side_delts', 'rear_delts']], ['手臂', ['biceps', 'brachialis', 'forearms', 'triceps']],
-    ['腹', ['abs', 'obliques']], ['腿', ['quads', 'hamstrings', 'glutes', 'calves']]];
   // 11-29 喝水：小格整块是一个按钮，按钮里不能再套按钮，所以「+」是叠在健身格右上角的另一个按钮（.gy 里绝对定位）
   const waterB = el('button', null, { type: 'button', className: 'hg-water', hidden: true, ariaLabel: '喝了一瓶水' });
   const Lt = ml => String(Math.round(ml / 100) / 10);
@@ -551,14 +597,24 @@ export async function render(root, alive) {
     waterB.hidden = !w;
     if (w) waterB.replaceChildren(...(text ? [el('span', text)] : [el('span', Lt(w.value)), el('small', ` / ${Lt(w.target)}`), ' L']), el('b', '+')); // 手机上只留「1.5 L」
   }
+  let sips = 0; // 还没记完的有几次
   waterB.onclick = async () => {
-    waterB.disabled = true;
-    const r = await postJson('/api/body/water').catch(() => null);
-    if (r?.ok && gbody) { gbody.rings.water.value = (await r.json()).ml; drawWater(); } else { drawWater('没记上'); setTimeout(() => drawWater(), 2500); }
-    waterB.disabled = false;
+    sips++;
+    waterB.ariaBusy = 'true';
+    try {
+      await gymW.write(async () => {
+        try {
+          const r = await postJson('/api/body/water');
+          if (!r.ok) throw new Error('/api/body/water ' + r.status);
+          const { ml } = await r.json();
+          if (gbody?.rings?.water) { gbody.rings.water.value = ml; drawWater(); }
+        } finally { if (!--sips) waterB.ariaBusy = null; }
+      });
+    } catch { drawWater('没记上'); setTimeout(() => drawWater(), 2500); }
   };
-  const drawBody = guard(unread(gymW, '读不到健身记录，稍后会自动再试'), ([p, nx, vol, bd]) => {
-    const g = p.gym || [], wk = (nx && nx.week) || null;
+  const drawBody = guard(unread(gymW, '读不到健身记录，稍后会自动再试'), (p, nx, vol, bd, w) => {
+    const g = p.gym || [], wk = nx?.week; // 下一次没读到：留着这两格写「—」，读到了不撑高
+    if (w?.days) week = w;
     gbody = bd;
     drawWater();
     // 接口每次都给全部肌群；缺了就是没读到，写「—」，不当成 0
@@ -575,13 +631,13 @@ export async function render(root, alive) {
     const names = PARTS.map(([l], i) => { const [cls, y] = [['', 9], ['r', 27], ['r', 73], ['', 91], ['l', 73], ['l', 27]][i], t = el('span', null, { className: 'hg-l ' + cls }); t.dataset.n = v[i]; t.append(el('span', l), el('b', String(v[i]))); t.style.top = y + '%'; return t; });
     rad.append(inn, ...names);
     const side = el('span', null, { className: 'hg-side' });
-    if (wk?.n) { // 这周没排训练就不写「0/0」
+    if (wk?.n || !nx) { // 这周没排训练就不写「0/0」
       const t = el('span', null, { className: 'hg-wk' });
-      t.append(el('b', `${wk.done}/${wk.n}`), el('span', '次训练 · 本周')); side.append(t);
+      t.append(el('b', nx ? `${wk.done}/${wk.n}` : '—'), el('span', '次训练 · 本周')); side.append(t);
     }
     if (bd?.goal) { // 11-29 减脂目标：已减 x / 要减的 kg，一根细条
-      const g = bd.goal, gl = el('span', null, { className: 'hg-goal' }), t = el('span', null, { className: 'hg-gt' }), bar = el('i'), f = el('b', null, { className: 'grow-x' });
-      const to = el('span', ` / ${g.target_lo === g.target_hi ? '' : fmtNum(g.start_kg - g.target_hi) + '–'}${fmtNum(g.start_kg - g.target_lo)}`, { className: 'hg-to' }); // 手机上只留已减多少
+      const g = bd.goal, gl = el('span', null, { className: 'hg-goal' }), t = el('span', null, { className: 'hg-gt' }), bar = el('i'), f = el('b');
+      const to = el('span', ` / ${g.lo === g.hi ? '' : fmtNum(g.lo) + '–'}${fmtNum(g.hi)}`, { className: 'hg-to' }); // 手机上只留已减多少
       t.append(el('span', bd.lost < 0 ? '多了' : '已减'), ' ', el('b', fmtNum(Math.abs(bd.lost))), to, ' kg');
       f.style.width = bd.progress * 100 + '%';
       bar.append(f);
@@ -590,11 +646,11 @@ export async function render(root, alive) {
     }
     if (g.some(x => x.n)) {
       const top = Math.max(...g.map(x => x.n)), bars = el('span', null, { className: 'sp-bars', role: 'img', ariaLabel: '最近 8 周：' + g.map(x => x.n).join(' · '), title: '最近 8 周' });
-      bars.append(...g.map((x, i) => { const b = el('i', null, { className: 'grow-y' + (i === g.length - 1 ? ' on' : '') + (x.n ? '' : ' zero') }); b.style.setProperty('--j', i); b.style.height = (x.n ? Math.max(20, 100 * x.n / top) : 8) + '%'; return b; }));
+      bars.append(...g.map((x, i) => { const b = el('i', null, { className: (i === g.length - 1 ? 'on' : '') + (x.n ? '' : ' zero') }); b.style.height = (x.n ? Math.max(20, 100 * x.n / top) : 8) + '%'; return b; }));
       side.append(bars);
     }
     const main = el('span', null, { className: 'hg-main' }); main.append(rad, side);
-    const nxt = nextGym(nx, week.days, ymd(new Date())), next = el('span', null, { className: 'hg-next' });
+    const nxt = nx ? nextGym(nx, week?.days, ymd(new Date())) : { tag: '下一次', what: '—' }, next = el('span', null, { className: 'hg-next' });
     if (nxt) {
       const what = el('b'); what.append(...(nxt.j ? [nxt.j + ' '] : []), el('span', nxt.what), ...(nxt.min ? [' ', el('span', `${nxt.min} 分钟`)] : []));
       next.append(...(nxt.tag ? [el('span', nxt.tag), ' '] : []), what, ...(nxt.when ? [el('em', nxt.when)] : []));
@@ -604,13 +660,14 @@ export async function render(root, alive) {
 
   // 课程：两层书架，一本 = 复习清单里的一项，做完的上色；下面每门课做了几项
   const courseW = tile('dw-course', ['课程'], 'var(--d-teal)', () => { location.hash = '#/review'; });
-  const drawCourses = guard(unread(courseW, '读不到复习清单，稍后会自动再试'), list => {
+  const drawCourses = guard(unread(courseW, '读不到复习清单，稍后会自动再试'), (list, ws) => {
+    if (Array.isArray(ws)) weights.splice(0, weights.length, ...ws);
     courseW.meta.textContent = '';
     const all = list.filter(c => c.total), a = all.reduce((s, c) => s + c.done, 0), b = all.reduce((s, c) => s + c.total, 0);
     if (!b) return courseW.body.replaceChildren(dim('还没有复习清单'));
     courseW.meta.textContent = `${a}/${b}`;
     // 按课程权重排，最重要的课名加粗；书架的先后和下面的名单一样
-    const wt = Object.fromEntries((weights || []).map(w => [w.name, w.weight]));
+    const wt = Object.fromEntries(weights.map(w => [w.name, w.weight]));
     const sorted = [...all].sort((x, y) => (wt[y.name] || 0) - (wt[x.name] || 0)), topW = Math.max(0, ...sorted.map(c => wt[c.name] || 0));
     const hue = i => `var(--h-bk${i % 7 + 1})`, { books, boards } = shelf(sorted);
     const art = el('span', null, { className: 'cr-art', role: 'img', ariaLabel: `复习清单 ${b} 项，做完 ${a} 项` });
@@ -624,30 +681,28 @@ export async function render(root, alive) {
     // 底下一句：考试日期填了就说最近一门还剩几天；再说先从哪门开始（最近要考的就是它时不重复）
     const ex = all.filter(c => c.days_left >= 0 && c.days_left != null).sort((x, y) => x.days_left - y.days_left)[0], first = sorted[0].name;
     const foot = el('span', null, { className: 'cr-foot' });
-    foot.append(el('span', ex ? `${ex.name} 还有 ${ex.days_left} 天考试` : '考试日期还没填'));
-    if (!ex || ex.name !== first) foot.append(' · ', el('span', '先复习'), ' ', el('b', first));
+    const exam = all[0].days_left === undefined ? '' : ex ? `${ex.name} 还有 ${ex.days_left} 天考试` : '考试日期还没填'; // undefined = 上次存的、隔了天，先不说
+    if (exam) foot.append(el('span', exam));
+    if (!ex || ex.name !== first) foot.append(exam && ' · ', el('span', '先复习'), ' ', el('b', first));
     const names = el('span', null, { className: 'cr-list' }); names.append(...rows);
     courseW.body.replaceChildren(art, names, foot);
   });
 
   // ===== 拼起来：DOM 顺序 = 读的顺序（先今天，再左栏、右栏）；三栏在 home.css，手机上栏打散重排 =====
-  const home = el('div', null, { className: 'dash wait' }), gy = el('div', null, { className: 'gy' });
+  const home = el('div', null, { className: 'dash wait', ariaBusy: 'true' }), gy = el('div', null, { className: 'gy' });
   const col = (cls, ...xs) => { const c = el('div', null, { className: 'col ' + cls }); c.append(...xs); return c; };
   gy.append(gymW.box, waterB);
   home.append(hd, col('col-m', dayP.box), col('col-l', aiP.box, newsW.box), col('col-r', gy, frW.box, courseW.box, radarW.box));
-  [dayP.box, aiP.box, gymW.box, frW.box, courseW.box, newsW.box, radarW.box].forEach((b, i) => b.style.setProperty('--i', i));
-  root.append(home);
   drawClock();
-  drawPlan();
 
   // 一屏放不下时：图先缩到最矮（home.css 的 min-height），还不够就按这张单子从前往后一样样收，直到放得下；页面里不写「…」，也不切半行字
   const DROP = {
     '.col-l': ['.nw-x:nth-child(4)', '.nw-x', '.ai-fb', '.nw-strip', '.ai-goal', '.ai-thr', '.ai-pct'],
     '.col-r': ['.fr-r:nth-child(3)', '.fr-r:nth-child(2)', '.fr-top3', '.sp-bars', '.fr-dl', '.cr-foot', '.fr-spoke', '.rd-h-bars', '.hg-goal', '.cr:nth-child(n+6)', '.cr-art', '.fr-rate', '.cr:nth-child(n+4)', '.hg-next'],
-    phone: ['.nw-strip', '.fr-rate', '.cr:nth-child(2)', '.fr-spoke', '.cr-list', '.hg-next', '.hg-goal', '.ai-next', '.rd-h-bars', '.nw-top', '.fr-l', '.rd-h-top'],
+    phone: ['.nw-strip', '.fr-rate', '.cr:nth-child(2)', '.fr-spoke', '.cr-list', '.hg-next', '.hg-goal', '.ai-next', '.rd-h-bars', '.nw-top', '.fr-l', '.rd-h-top', '.dd', '.df-late b'], // 日弧是压矮，不藏
   };
-  function squeeze(box, last, list) {
-    const over = () => last.offsetTop + last.offsetHeight > box.clientHeight + 1, off = []; // offset* 不算入场动画的位移
+  function squeeze(box, over, list) {
+    const off = [];
     for (const sel of list) {
       if (!over()) break;
       const xs = [...box.querySelectorAll(sel)].filter(x => !x.classList.contains('off'));
@@ -679,54 +734,81 @@ export async function render(root, alive) {
     for (const x of hard.slice(1).reverse()) { if (x.parentNode.scrollWidth <= x.parentNode.clientWidth) break; x.hidden = true; }
   }
   const fits = [fitNet, fitLines];
-  function fit() {
+  // 排版只在露出、换尺寸、多了少了一张卡时做，做完把每张卡钉住；之后内容换了只在自己那张里收（refit），不推别的卡
+  const bottom = x => x.offsetTop + x.offsetHeight; // offset* 不算入场动画的位移
+  const pinned = () => home.querySelectorAll('.col-l>*,.col-r>*'), unhide = box => box.querySelectorAll('.off').forEach(x => x.classList.remove('off'));
+  const sizeOf = () => `${home.clientWidth}×${home.clientHeight}`;
+  let laid = '', whole = false;
+  function layout() {
+    laid = sizeOf();
+    whole = false;
+    home.style.gridTemplateRows = '';
+    pinned().forEach(x => { x.style.flex = x.style.height = ''; });
     fits.forEach(f => f());
-    home.querySelectorAll('.off').forEach(x => x.classList.remove('off'));
-    if (phone.matches) squeeze(home, radarW.box, DROP.phone);
-    else for (const c of ['.col-l', '.col-r']) { const b = home.querySelector(c); squeeze(b, b.lastElementChild, DROP[c]); }
+    unhide(home);
+    if (phone.matches) squeeze(home, () => bottom(radarW.box) > home.clientHeight + 1, DROP.phone);
+    else for (const c of ['.col-l', '.col-r']) { const b = home.querySelector(c); squeeze(b, () => bottom(b.lastElementChild) > b.clientHeight + 1, DROP[c]); }
+    fitList();
+    if (phone.matches) home.style.gridTemplateRows = getComputedStyle(home).gridTemplateRows;
+    else [...pinned()].map(x => [x, x.getBoundingClientRect().height]).forEach(([x, h]) => { x.style.flex = 'none'; x.style.height = h + 'px'; });
+  }
+  function refit() {
+    if (laid !== sizeOf()) return layout();
+    fits.forEach(f => f());
+    for (const b of home.querySelectorAll(':is(.dp,.dw):not(.sk)')) {
+      if (!b.offsetHeight) continue; // 这个尺寸不显示的卡，高 0 不是放不下
+      const body = b.querySelector('.dw-b'), low = x => x.getBoundingClientRect().bottom;
+      const over = () => Math.max(low(body), ...[...body.children].map(low)) > low(b) - parseFloat(getComputedStyle(b).paddingBottom) + 1;
+      unhide(b);
+      squeeze(b, over, phone.matches ? DROP.phone : DROP[b.closest('.col-l') ? '.col-l' : '.col-r']);
+      if (over()) return layout(); // 收完还放不下，只好重排
+    }
     fitList();
   }
   let fitQ = 0;
-  const fitSoon = () => { cancelAnimationFrame(fitQ); fitQ = requestAnimationFrame(fit); };
+  const fitSoon = all => {
+    whole ||= all === true;
+    cancelAnimationFrame(fitQ);
+    fitQ = requestAnimationFrame(() => { if (home.classList.contains('wait')) return; if (whole) layout(); else refit(); });
+  };
   // 卡片重画、窗口或字体变了都重新量；每秒跳的「还剩」、钟、日弧和「还有 N 件」不算（它们高度固定，算进来会自己触发自己）
-  const seen = new MutationObserver(ms => { if (ms.some(m => m.target.isConnected && !m.target.closest?.('.hd,.dd,.dl-more,[data-tick]'))) fitSoon(); });
-  seen.observe(home, { childList: true, subtree: true });
-  const size = new ResizeObserver(fitSoon);
-  size.observe(home);
+  const seen = new MutationObserver(ms => { if (ms.some(m => m.target.isConnected && !m.target.closest?.('.hd,.dd,.dl-more,[data-tick]'))) fitSoon(ms.some(m => m.target.classList.contains('col'))); });
+  const size = new ResizeObserver(() => { if (laid !== sizeOf()) fitSoon(true); });
+  // 没人看着的时候重排一次，钉久了的高度跟上内容；手机从后台回来先对一次钟，日期变了马上换天
+  const away = () => { if (!document.hidden) tick(); else if (!home.classList.contains('wait')) layout(); };
+  document.addEventListener('visibilitychange', away);
   document.fonts?.addEventListener('loadingdone', fitSoon); // 宋体按字分片下载，一页会到好几次
-  onLeave(() => { seen.disconnect(); size.disconnect(); document.fonts?.removeEventListener('loadingdone', fitSoon); cancelAnimationFrame(fitQ); });
-  fitSoon();
+  onLeave(() => { seen.disconnect(); size.disconnect(); document.fonts?.removeEventListener('loadingdone', fitSoon); cancelAnimationFrame(fitQ); document.removeEventListener('visibilitychange', away); });
 
-  // 0ms 秒开缓存：先用上次的路线快照把左侧 AI 拓扑立刻画出来，最新 /api/route 回来后再静默刷新
-  try {
-    const cached = JSON.parse(sessionStorage.getItem('wb_route_v1') || 'null');
-    if (cached && !cached.error && Array.isArray(cached.steps)) drawAI(cached);
-  } catch { /* ignore */ }
-  const pRoute = routeReq.then(rt => {
-    if (!alive()) return;
-    if (rt && !rt.error) { try { sessionStorage.setItem('wb_route_v1', JSON.stringify(rt)); } catch { /* ignore */ } }
-    drawAI(rt);
-  });
-  const pBody = feed(gymW, ['log', 'gym'], () => Promise.all(['/api/progress', '/api/gym/next', '/api/gym/volume', '/api/body'].map(load)), drawBody);
-  const pCourse = feed(courseW, ['review'], () => load('/api/review'), drawCourses);
-  const pWeekly = feed(newsW, ['weekly'], () => load('/api/weekly'), drawWeekly);
-  const pRadar = feed(radarW, ['radar'], () => qGet('/api/radar/domains'), drawRadar);
-  const pFrench = feed(frW, [], () => Promise.all(['/api/french/stats', '/api/french/today'].map(load)), drawFrench);
-
-  // 可选的本机小卡：画卡、取数、出错兜底、放不下时先收什么都由它自己写（往 DROP、fits 里插）
-  const pExtra = extra.home?.({ home, before: newsW.box, tile, el, qGet, alive, every, guard, unread, DROP, fits });
-
+  // 每张卡的第一次取数。可选的本机小卡：画卡、取数、出错兜底、放不下时先收什么都由它自己写（往 DROP、fits 里插）
+  const firsts = [
+    feed(dayP, ['schedule', 'log'], ['/api/today', '/api/log'], drawDay, (u, opt) => load(u === '/api/log' ? `${u}?start=${ymd(new Date())}&end=${ymd(new Date())}` : u, opt)),
+    feed(aiP, ['map'], ['/api/route'], drawAI),
+    feed(newsW, ['weekly'], ['/api/weekly'], drawWeekly),
+    feed(gymW, ['log', 'gym', 'schedule'], ['/api/progress', '/api/gym/next', '/api/gym/volume', '/api/body', '/api/week'], drawBody),
+    feed(frW, [], ['/api/french/stats', '/api/french/today'], drawFrench),
+    feed(courseW, ['review'], ['/api/review', '/api/review/weights'], drawCourses),
+    feed(radarW, ['radar'], ['/api/radar/domains'], drawRadar, qGet),
+    extra.home?.({ home, before: newsW.box, tile, el, qGet, alive, every, guard, unread, DROP, fits }),
+  ].filter(Boolean); // 没有可选卡的那格不算「到了一个」
+  // 什么时候露：上次的内容够一半，一搭好就露；不够就等新的，到齐、或过半后 300 毫秒没有新的、或第一个到了 1.2 秒，一起露。
+  // 先到先露会先撑后挤、满屏跳；等最慢的那个又要干等。没到的那张先占着位子
+  if (home.querySelectorAll('.sk').length <= home.querySelectorAll('.dp,.dw').length / 2) home.classList.remove('wait');
+  root.append(home);
+  if (!home.classList.contains('wait')) layout();
+  seen.observe(home, { childList: true, subtree: true });
+  size.observe(home);
   every(tick, 1000);
-  every(() => (today ? drawPlan() : refresh()), 60000); // 过了点的变成过去、下一件的倒计时按分钟走；没读到就再取一次
-  live(['map'], async () => { const r = await load('/api/route'); if (alive()) drawAI(r); });
-  // 早上的定时任务写完日程、过了零点、或日程文件改了：重读
-  live(['schedule'], refresh);
-  live(['log'], async () => { await loadDone(); if (alive()) drawPlan(); });
-  // 两边的卡等数据齐了一起露（最多等 1.2 秒），不然先到先撑、后到再挤，满屏跳
-  const all = Promise.all([pRoute, pBody, pCourse, pWeekly, pRadar, pFrench, pExtra]), show = () => { fit(); home.classList.remove('wait'); };
-  const late = setTimeout(show, 1200);
-  onLeave(() => clearTimeout(late));
-  await all;
-  clearTimeout(late);
-  if (alive()) show();
+  every(drawPlan, 60000); // 过了点的变成过去、下一件的倒计时按分钟走
+
+  let got = 0, quiet, late;
+  const show = () => { if (home.classList.contains('wait')) { home.classList.remove('wait'); layout(); } };
+  onLeave(() => { clearTimeout(quiet); clearTimeout(late); });
+  await Promise.all(firsts.map(p => Promise.resolve(p).catch(err => console.error(err)).then(() => {
+    if (!alive()) return;
+    clearTimeout(quiet);
+    if (++got === 1) late = setTimeout(show, 1200);
+    if (got === firsts.length) show(); else if (got * 2 > firsts.length) quiet = setTimeout(show, 300);
+  })));
+  if (alive()) home.removeAttribute('aria-busy');
 }

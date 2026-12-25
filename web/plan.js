@@ -3,7 +3,7 @@ import { el, getJson, postJson } from './ui.js';
 import { goLinks } from './golinks.js';
 
 export const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-export const load = url => getJson(url).catch(() => null);
+export const load = (url, opt) => getJson(url, opt).catch(() => null);
 
 // 写接口：失败就抛出带原因的错，弹层里显示
 export async function post(url, body) {
@@ -12,10 +12,23 @@ export async function post(url, body) {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || '没改成，稍后再试');
 }
 
+// 上次的内容：存本机浏览器，一个接口一份，带时间和日期（day 用发请求那一刻的）。坏了、放不下都当没有。
+// 存的格式变了就把版本号加一：别的版本的存货一打开就清掉
+const KEPT = 'wb_last:', KEEP = KEPT + '2:';
+try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEPT) && !k.startsWith(KEEP)) localStorage.removeItem(k); } catch { /* 存不了就算了 */ }
+export function drop(url) { try { localStorage.removeItem(KEEP + url); } catch { /* 存不了就算了 */ } }
+export function keep(url, data, day) {
+  try { localStorage.setItem(KEEP + url, JSON.stringify({ at: Date.now(), day, data })); } catch { drop(url); }
+}
+export function last(url) {
+  try { const x = JSON.parse(localStorage.getItem(KEEP + url)); return x?.day && x.data != null ? x : null; } catch { return null; }
+}
+
+export const doneSet = rows => new Set(rows.filter(r => r.kind === 'done').map(r => `${r.day}|${r.start}|${r.title}`));
 // 这一周的完成记录：rows 原样（今天做了什么要用），done 是 day|start|title 的集合（日程格子打勾用）
 export async function loadLog(week) {
   const rows = await load(`/api/log?start=${week.days[0].date}&end=${week.days[6].date}`);
-  return rows && { rows, done: new Set(rows.filter(r => r.kind === 'done').map(r => `${r.day}|${r.start}|${r.title}`)) };
+  return rows && { rows, done: doneSet(rows) };
 }
 
 // 健身那行的动作单：和「开始训练」页同一份（/api/gym/next）；它排的不是这一天就照实说
@@ -32,13 +45,13 @@ async function gymDetail(day) {
     el('span', '怎么算做完', { className: 'lbl' }), el('p', `${g.pairs.length} 组动作每组都在「开始训练」页记下重量和次数并保存`)];
 }
 
-// after：写完之后重读（日程、完成记录）并重画
-export function kit({ getWeek, weights, after }) {
-  const setDone = async (day, row, on, note) => {
+// after：写完之后重读（日程、完成记录）并重画。主页自己排写的先后，给 write 代替它；marked：打勾记上了，重读之前先改画面
+export function kit({ getWeek, weights, after, write = async job => { await job(); await after(); }, marked = () => {} }) {
+  const setDone = (day, row, on, note) => write(async () => {
     await post('/api/log/done', { day: day.date, start: row[0], title: row[2], done: on, note });
-    await after();
-  };
-  const onEdit = async op => { await post('/api/schedule/edit', op); await after(); };
+    marked(day, row, on);
+  });
+  const onEdit = op => write(() => post('/api/schedule/edit', op));
   const onMove = (d, row, to, s, e) => onEdit({ op: 'move', day: d.date, start: row[0], title: row[2], to_day: to, to_start: s, to_end: row[1] ? e : '' });
   const links = row => goLinks(row, { weights });
   // more(day,row)：弹窗打开后再补的详解（异步），没有就 null
