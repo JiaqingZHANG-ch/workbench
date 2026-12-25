@@ -280,7 +280,6 @@ const later = "document.querySelector('.dl-ck[aria-label$=\"阅读\"]')", water 
 const watch = () => ev(`(()=>{const S=window.__seq={water:[],read:[]},put=(a,v)=>{if(a.at(-1)!==v)a.push(v)};const f=()=>{put(S.water,${water});put(S.read,${later}?.getAttribute('aria-pressed')??null);requestAnimationFrame(f)};f()})()`);
 const stored = u => ev(`JSON.parse(Object.entries({...localStorage}).find(([k])=>k.startsWith('wb_last:')&&k.endsWith('${u}'))?.[1]??'null')?.data??null`);
 const back = (u, n = 1) => until(`__api.filter(x=>x[0]==='${u}').length>=${n}`, `${u} 第 ${n} 次回来`);
-const frames = () => ev('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
 const text = s => ev(`document.querySelector('.dash ${s}')?.innerText??''`);
 
 for (const keep of [true, false]) test(`首批还没回就点喝水、点打勾：回答晚到也不退回去、不存旧的（${keep ? '再开' : '首次打开'}）`, { timeout: 60_000 }, async () => {
@@ -327,6 +326,19 @@ test('连点两次喝水记两次，最后是两次后的量；喝水成功后�
   assert.equal(posts.length, 2);
   assert.deepEqual((await ev('__seq')).water.at(-1), '2.5 / 2.5 L');
   assert.equal((await stored('/api/body')).rings.water.value, 2500);
+});
+
+test('点喝水只作废身体那份存货，健身卡另外四份还在', { timeout: 60_000 }, async () => {
+  reset();
+  await open(SIZES[0]);
+  await done();
+  slow = { '/api/body/water': 1500 };
+  await ev("document.querySelector('.hg-water').click()");
+  await sleep(100);
+  const has = {};
+  for (const u of ['/api/progress', '/api/gym/next', '/api/gym/volume', '/api/week', '/api/body']) has[u] = await stored(u) != null;
+  assert.deepEqual(has, { '/api/progress': true, '/api/gym/next': true, '/api/gym/volume': true, '/api/week': true, '/api/body': false });
+  await until(`${water}==='2 / 2.5 L'`, '记上了');
 });
 
 test('喝水、打勾没记上：说一声，数字和勾回到原样，还能再点', { timeout: 60_000 }, async () => {
@@ -376,6 +388,19 @@ for (const how of ['一直开着', '手机从后台回来']) test(`过了零点�
   assert.deepEqual((await read()).errs, []);
 });
 
+test('手机的钟快几秒：零点那次拿到的还是昨天的，过几秒自己再读一次', { timeout: 60_000 }, async () => {
+  eve();
+  await open(SIZES[0]); // 不加快定时器：这次读到了，每分钟那次不会再读
+  await done();
+  const n = await ev("__api.filter(x=>x[0]==='/api/today').length");
+  await ev('window.__at+=12e5');
+  await back('/api/today', n + 1);
+  await sleep(300);
+  morrow();
+  await until("/第二天的早课/.test(document.querySelector('.dp-day').innerText)", '第二天的日程', 9000);
+  await nextDay();
+});
+
 test('零点那次没读到：昨天的日程、喝水、「今天做完了」不挂在今天下面；过一会儿自己读到', { timeout: 60_000 }, async () => {
   eve();
   await open(SIZES[0], { more: FAST });
@@ -421,6 +446,26 @@ test('接口一直不回：15 秒算没读到，写「读不到」、撤掉 aria
   }
 });
 
+test('手机上标着「没更新到」时喝水的数还看得见，点「+」看得到变，和那句、标题都不叠', { timeout: 60_000 }, async () => {
+  const geo = `(()=>{const q=s=>document.querySelector('.dash .gy '+s),r=q('.hg-water').getBoundingClientRect(),n=q('.hg-water>span'),t=q('.dw-old').getBoundingClientRect(),h=[...q('.dw-t').childNodes].at(-1),R=document.createRange();R.selectNodeContents(q('.dw-t'));const w=document.createRange();w.selectNodeContents(n);return {shown:parseFloat(getComputedStyle(n).fontSize)>=11&&w.getBoundingClientRect().width>4,num:n.textContent,old:q('.dw-old').checkVisibility(),gap:Math.round(r.left-t.right),gap2:Math.round(t.left-R.getBoundingClientRect().right),tall:q('.dw-h').offsetHeight,out:document.documentElement.scrollWidth-innerWidth}})()`;
+  const bad = [];
+  for (const size of [[390, 844], [375, 667], [360, 740], [320, 568]]) {
+    reset();
+    await open(size);
+    await done();
+    const tall = await ev("document.querySelector('.dash .gy .dw-h').offsetHeight");
+    hung = new Set(MAIN);
+    await open(size, { keep: true, more: FAST });
+    await done();
+    for (const num of ['1.5', '2']) {
+      const g = await ev(geo);
+      if (!(g.shown && g.old && g.num === num && g.gap >= 0 && g.gap2 >= 0 && g.tall === tall && g.out <= 0)) bad.push(`${size.join('×')} ${JSON.stringify(g)}`);
+      if (num === '1.5') { await ev("document.querySelector('.hg-water').click()"); await until("document.querySelector('.hg-water>span').textContent==='2'", '点了就变'); }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test('/api/week 第一次没读到：过一会儿自己再试，几点练补上', { timeout: 60_000 }, async () => {
   reset();
   broken = new Set(['/api/week']);
@@ -441,6 +486,8 @@ test('只存首页用到的字段：体重记录、睡眠步数、教练的话�
   api['/api/log'] = [...api['/api/log'].map(x => ({ ...x, note: PRIV })), { kind: 'ask', day: api['/api/log'][0].day, title: PRIV }];
   api['/api/french/today'] = { cards: [{ front: PRIV }, { front: PRIV }], minutes: 5, done: 0, spoke: 12, scene: PRIV };
   api['/api/review'].forEach(x => { x.items = [{ text: PRIV }]; x.next_step = PRIV; });
+  api['/api/week'].days.forEach(x => { x.note = PRIV; });
+  api['/api/review/weights'].forEach(x => { x.code = 'X1'; }); // 点开弹窗要用
   await open(SIZES[0]);
   await ev(`localStorage.setItem('wb_last:/api/body',JSON.stringify({at:1,day:'2026-01-01',data:{weights:[{kg:77.7}],goal:{start_kg:99}}}));localStorage.setItem('wb_last:/api/old',JSON.stringify({at:1,day:'2026-01-01',data:'${PRIV}'}))`);
   await open(SIZES[0], { keep: true });
@@ -455,6 +502,9 @@ test('只存首页用到的字段：体重记录、睡眠步数、教练的话�
   assert.deepEqual((await stored('/api/log')).map(x => Object.keys(x).sort()), [['day', 'kind', 'start', 'title']]);
   assert.deepEqual(await stored('/api/french/today'), { cards: { length: 2 }, minutes: 5, done: 0, spoke: 12 });
   assert.match(await text('.hg-goal'), /已减 1\.5 \/ 8–10 kg/, '画出来的和以前一样');
+  await ev("document.querySelector('.dl-r button:not(.dl-ck)').click()");
+  const why = await ev('new Promise(r=>setTimeout(()=>r(document.querySelector("#modal").innerText),300))');
+  assert.match(why, new RegExp('为什么这样排[^]*' + PRIV), '备注不存，点开照样看得到');
 });
 
 test('隔天再开不显示旧的「还有 N 天考试」和旧头条；跨了周，第 N 周和旧新闻也不显示', { timeout: 60_000 }, async () => {
@@ -496,7 +546,9 @@ test('新闻还没到就点开：写「正在读」，到了自己换上', { tim
 test('快速输入：晚上、今晚、中午、凌晨、早上、下午都认得对，晚上 12 点是第二天 0 点', { timeout: 90_000 }, async () => {
   const day = k => { const t = new Date(Date.now() + k * 864e5); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }, last = '日一二三四五六'[new Date(Date.now() + 6 * 864e5).getDay()], two = '日一二三四五六'[new Date(Date.now() + 2 * 864e5).getDay()];
   const WANT = [['今晚8点 看书', 0, '20:00', '看书'], ['晚上8点 看书', 0, '20:00', '看书'], ['晚上8:30 看书', 0, '20:30', '看书'], ['晚上11点半 看书', 0, '23:30', '看书'], ['晚上12点 看书', 1, '00:00', '看书'], ['今晚12点 看书', 1, '00:00', '看书'], [`周${two} 晚上12点 看书`, 3, '00:00', '看书'],
-    ['下午3点 看书', 0, '15:00', '看书'], ['早上8点 看书', 0, '08:00', '看书'], ['中午12点 看书', 0, '12:00', '看书'], ['凌晨1点 看书', 0, '01:00', '看书'], [`周${two} 下午3点半 看书 1.5 小时`, 2, '15:30', '看书']];
+    ['下午3点 看书', 0, '15:00', '看书'], ['早上8点 看书', 0, '08:00', '看书'], ['中午12点 看书', 0, '12:00', '看书'], ['凌晨1点 看书', 0, '01:00', '看书'], [`周${two} 下午3点半 看书 1.5 小时`, 2, '15:30', '看书'],
+    ['晚上11点50 看书', 0, '23:50', '看书'], ['明晚8点 看书', 1, '20:00', '看书'], ['明天晚上8点 看书', 1, '20:00', '看书'], ['明晚12点 看书', 2, '00:00', '看书'], ['8：30 看书', 0, '08:30', '看书'], ['晚上8：30 看书', 0, '20:30', '看书']];
+  const min = t => +t.slice(0, 2) * 60 + +t.slice(3), hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; // 没说多久就是 1 小时
   const bad = [];
   reset();
   api['/api/log'] = [];
@@ -509,10 +561,13 @@ test('快速输入：晚上、今晚、中午、凌晨、早上、下午都认�
       await ev(`document.querySelector('${plus}').click()`);
       await until(`document.querySelector('${box}')`);
       // 一个字一个字打：每打一个字都重认一遍，不能一遍遍往后加一天
-      const got = await ev(`(()=>{const i=document.querySelector('${box}');for(const c of ${JSON.stringify(say)}){i.value+=c;i.dispatchEvent(new Event('input',{bubbles:true}))}const r=[document.querySelector('${sel}').value,document.querySelector('${at}').value];document.querySelector('${save}').click();return r})()`);
+      const seen = await ev(`(()=>{const i=document.querySelector('${box}');for(const c of ${JSON.stringify(say)}){i.value+=c;i.dispatchEvent(new Event('input',{bubbles:true}))}const r=[document.querySelector('${sel}').value,document.querySelector('${at}').value],B=i.closest('.wks-drawer,.wks-msheet')??document.body;r.see=B.querySelector('.wks-nlpchips')?.textContent.replace(/\\s+/g,' ')??'';r.say=B.querySelector('.wks-nlpsay')?.textContent??'';document.querySelector('${save}').click();return {f:[...r],see:r.see,say:r.say}})()`), got = seen.f;
       await until(`!document.querySelector('${box}')?.checkVisibility()`, `${size[0]} 宽「${say}」存完收起`).catch(() => {}); // 没存上下面会说；没收起就打下一条会接在后面
       const p = posts[0]?.[1];
       if (got.join() !== [d, time].join() || p?.day !== day(d) || p?.start !== time || p?.title !== title) bad.push(`${size[0]} 宽「${say}」：框里是第 ${got[0]} 天 ${got[1]}，存的是 ${p ? `${p.day === day(d) ? '对的那天' : p.day} ${p.start}「${p.title}」` : '没存'}`);
+      const end = hm(Math.min(23 * 60 + 59, min(time) + (say.includes('1.5 小时') ? 90 : 60)));
+      if (p?.end !== end || !seen.see.includes(`${p?.start}–${p?.end}`)) bad.push(`${size[0]} 宽「${say}」：该到 ${end}，存的到 ${p?.end}，预览写「${seen.see}」`);
+      if (/当天最晚排到 23:59/.test(seen.say) !== (end === '23:59') || /6 点前的不在周计划/.test(seen.say) !== time < '06:00') bad.push(`${size[0]} 宽「${say}」：说的是「${seen.say}」`);
     }
     posts = [];
     await ev(`document.querySelector('${plus}').click()`);
@@ -521,6 +576,65 @@ test('快速输入：晚上、今晚、中午、凌晨、早上、下午都认�
     if (posts.length || !/第二天 0 点/.test(err)) bad.push(`${size[0]} 宽，最后一天的晚上 12 点：${posts.length ? '存成了 ' + posts[0][1].day + ' ' + posts[0][1].start : '没存'}，说的是「${err}」`);
   }
   assert.deepEqual(bad, []);
+});
+
+// 周计划开着过零点：说「今晚」「明晚」时的今天是现在的今天，不是打开那会儿的
+const WEEKS = [[SIZES[0], '.wks-planbtn', '#wksNlpIn', '#wksNSave', '#wksNErr'], [SIZES[1], '.wks-mplus', '#wksMaIn', '#wksMaSave', '#wksMaErr']];
+const later7 = k => { const t = new Date(); t.setHours(12); t.setDate(t.getDate() + k); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const weekFrom = k => { api['/api/week'] = { ...api['/api/week'], days: api['/api/week'].days.map((d, i) => ({ ...d, date: later7(k + i) })) }; };
+for (const [size, plus, box, save, err] of WEEKS) test(`周计划开着过零点，「今晚」「明晚」排到现在的今天、明天，找不到今天就不存（${size[0]} 宽）`, { timeout: 90_000 }, async () => {
+  const start = async () => { reset(); clock = 23.8; api['/api/log'] = []; await open(size, { hash: '#/week' }); await until(`document.querySelector('${plus}')&&document.body.classList.contains('settled')`, '周计划'); };
+  const pop = () => ev(`document.querySelector('${plus}').click()`), type = t => ev(`{const i=document.querySelector('${box}');i.value='${t}';i.dispatchEvent(new Event('input',{bubbles:true}))}`);
+  const press = async () => { await ev(`document.querySelector('${save}').click()`); await sleep(150); return ev(`document.querySelector('${err}')?.textContent??''`); }, saved = () => posts.map(x => [x[1].day, x[1].start]);
+  const pass = days => ev(`window.__at+=${days}*864e5+12e5`);
+  // 过了零点才打字
+  for (const [say, day] of [['今晚8点 看书', 1], ['明晚8点 看书', 2]]) {
+    await start();
+    await pass(0);
+    await pop();
+    await type(say);
+    await press();
+    assert.deepEqual(saved(), [[later7(day), '20:00']], `${say}：过了零点才打`);
+  }
+  // 打完字才过零点：先不存、说一声、预览换成新的一天，再点一次才存
+  await start();
+  await pop();
+  await type('今晚8点 看书');
+  await pass(0);
+  assert.match(await press(), /过零点/);
+  assert.deepEqual(saved(), [], '先不存');
+  await press();
+  assert.deepEqual(saved(), [[later7(1), '20:00']], '看过再点');
+  // 弹窗开着时这 7 天往后挪了一天（别处改了日程就会重读）：存到屏幕上写的那天
+  await start();
+  await pop();
+  await pass(0);
+  weekFrom(1);
+  for (const s of streams) s.write('data: {"kind":"schedule"}\n\n');
+  await until(`__api.filter(x=>x[0]==='/api/week').length>=2`, '重读');
+  await sleep(200);
+  await type('明晚8点 看书');
+  await press();
+  assert.deepEqual(saved(), [[later7(2), '20:00']], '重读之后');
+  // 开了好几天没读到新的：明晚、今晚超出这 7 天就不存，说明白
+  for (const [days, say, why] of [[5, '明晚8点 看书', /不在这 7 天里/], [6, '今晚8点 看书', /没有今天/]]) {
+    await start();
+    await pass(days);
+    await pop();
+    await type(say);
+    assert.match(await press(), why, say);
+    assert.deepEqual(saved(), [], say);
+  }
+});
+
+test('周计划一直开着过零点：自己重读，换成从新的今天起的 7 天', { timeout: 60_000 }, async () => {
+  reset();
+  clock = 23.8;
+  await open(SIZES[0], { hash: '#/week', more: FAST });
+  await until("document.querySelector('.wks-planbtn')&&document.body.classList.contains('settled')", '周计划');
+  weekFrom(1);
+  await ev('window.__at+=12e5');
+  await until("__api.filter(x=>x[0]==='/api/week').length>1&&document.querySelector('.wks-col')?.classList.contains('today')", '第一列是新的今天');
 });
 
 local.more?.({ test, assert, SIZES, FAST, open, done, ev, until, text, reset, state: { get api() { return api; }, hang: p => { hung.add(p); }, free: () => { hung = new Set(); }, fail: p => { broken = new Set(p); } } });

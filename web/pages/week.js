@@ -20,6 +20,12 @@ const hh = m => (m / 60).toFixed(1).replace('.0', '');
 const durText = m => (m >= 60 ? hh(m) + ' h' : m + ' 分');
 const dtOf = s => new Date(s + 'T12:00');
 const mnOf = t => (t ? minutes(t) : null);
+// 新加一段的起止：预览和发出去的都用它。后端不收跨零点的，所以当天最晚到 23:59
+const LAST = 23 * 60 + 59;
+function slot(time, dur) {
+  const s = mnOf(time) ?? 14 * 60, e = Math.min(LAST, s + dur);
+  return { start: fmtM(s), end: fmtM(e), min: e - s, say: (s + dur > LAST ? '当天最晚排到 23:59。' : '') + (s < H0 * 60 ? '6 点前的不在周计划格子里显示，在主页的当天日程里看。' : '') };
+}
 
 const ICON = {
   class: '<svg viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/></svg>',
@@ -289,6 +295,18 @@ export async function render(root, alive) {
     return state.energy;
   }
 
+  // 重读后这 7 天会往后挪：手上的「第几天」按日期重新对上；过了零点，停在「今天」的跟到新的今天（自己点选的日子不动）
+  let seen = ymd(new Date());
+  function setDays(days) {
+    const was = state.days, now = ymd(new Date());
+    const to = (i, stay) => Math.max(0, days.findIndex(d => d.date === (was[i]?.date === seen && !stay ? now : was[i]?.date)));
+    state.selDay = to(state.selDay);
+    state.briefDay = to(state.briefDay, true);
+    state.draft = { ...state.draft, dayIdx: to(state.draft.dayIdx, state.draft.picked) }; // 换一份新的：开着的弹窗还用它自己那份
+    state.days = days;
+    seen = now;
+  }
+
   const refresh = async () => {
     const w = await load('/api/week');
     if (!alive()) return;
@@ -296,7 +314,7 @@ export async function render(root, alive) {
     const l = await loadLog(week);
     if (!alive()) return;
     if (l) done = l.done;
-    state.days = buildDays(week, done);
+    setDays(buildDays(week, done));
     renderData(false);
   };
 
@@ -360,34 +378,40 @@ export async function render(root, alive) {
     }
   }
 
-  const OVER = '晚上 12 点以后算第二天 0 点起，已经超出这 7 天，先换一天。';
-  function parseQuick(text) {
-    let dayIdx = state.draft.dayIdx, time = state.draft.time, dur = state.draft.dur, cat = state.draft.cat;
+  const OVER = '晚上 12 点以后算第二天 0 点起，已经超出这 7 天，先换一天。', OUT = '这一晚不在这 7 天里，先刷新页面再加。';
+  const NO_TODAY = '这 7 天里没有今天，先刷新页面再加。', TURNED = '刚过零点，今天换了一天，看一眼日期再加。';
+  // err：认出来了但不能存，为什么；on：说了「今晚 / 明晚」时，按哪一天当的今天
+  function parseQuick(text, days = state.days, draft = state.draft) {
+    let { dayIdx, time, dur, cat } = draft, err = '', on = '';
     let clean = text || '';
     const dayMap = { lun: 0, mar: 1, mer: 2, jeu: 3, ven: 4, sam: 5, dim: 6 };
     const dm = clean.match(/\b(lun|mar|mer|jeu|ven|sam|dim)[a-z.]*\b/i);
     if (dm) {
       const targetDow = (dayMap[dm[1].toLowerCase()] + 1) % 7;
-      const found = state.days.findIndex(d => d.dd.getDay() === targetDow);
+      const found = days.findIndex(d => d.dd.getDay() === targetDow);
       if (found >= 0) dayIdx = found;
       clean = clean.replace(dm[0], '');
     }
     const zd = clean.match(/(?<!下)(?:周|星期|礼拜)([日一二三四五六天])/);
     if (zd) {
-      const found = state.days.findIndex(d => d.dd.getDay() === '日一二三四五六'.indexOf(zd[1].replace('天', '日')));
+      const found = days.findIndex(d => d.dd.getDay() === '日一二三四五六'.indexOf(zd[1].replace('天', '日')));
       if (found >= 0) dayIdx = found;
       clean = clean.replace(zd[0], '');
     }
-    // 「晚上8点」「今晚 8:30」：先说哪一段再说几点。晚上 12 点到 4 点算第二天的凌晨；第二天排不进这 7 天就 over，不让存
-    let hasTime = false, over = false;
-    const PART = '(今天晚上|今晚|凌晨|早上|上午|中午|下午|傍晚|晚上)?\\s*';
-    const zt = clean.match(new RegExp(PART + '(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)')) || clean.match(new RegExp(PART + '(?<!\\d)(1?\\d|2[0-4])\\s*点(?:(半)|\\s*([0-5]\\d)(?:分(?!钟)|(?!\\s*(?:\\d|分|个|小时|h|m))))?', 'i'));
+    // 「晚上8点」「今晚 8:30」：先说哪一段再说几点。晚上 12 点到 4 点算第二天的凌晨；第二天排不进这 7 天就不让存
+    let hasTime = false;
+    const PART = '(今天\\s*晚上|今晚|明天\\s*晚上|明晚|凌晨|早上|上午|中午|下午|傍晚|晚上)?\\s*';
+    const zt = clean.match(new RegExp(PART + '(?<!\\d)([01]?\\d|2[0-3])[:：]([0-5]\\d)(?!\\d)')) || clean.match(new RegExp(PART + '(?<!\\d)(1?\\d|2[0-4])\\s*点(?:(半)|\\s*([0-5]\\d)(?:分(?!钟)|(?!\\s*(?:\\d|分|个|小时|h|m))))?', 'i'));
     if (zt) {
       const part = zt[1] || '', night = part.endsWith('晚') || part.endsWith('晚上');
       let h = +zt[2];
-      if (part.startsWith('今')) dayIdx = todayIdx;
+      if (/^[今明]/.test(part)) { // 用的时候按现在的日期找：这页可能是昨天开的
+        on = ymd(new Date());
+        const t = days.findIndex(d => d.date === on), k = part[0] === '明' ? t + 1 : t;
+        if (t < 0) err = NO_TODAY; else if (k >= days.length) err = OUT; else dayIdx = k;
+      }
       if (/下午|傍晚/.test(part) && h < 12 || part === '中午' && h < 3 || night && h > 4 && h < 12) h += 12;
-      else if (h === 24 || night && (h < 5 || h === 12)) { h %= 12; if (dayIdx + 1 < state.days.length) dayIdx++; else over = true; }
+      else if (h === 24 || night && (h < 5 || h === 12)) { h %= 12; if (dayIdx + 1 < days.length) dayIdx++; else err ||= on ? OUT : OVER; }
       else if (part === '凌晨') h %= 12;
       time = String(h).padStart(2, '0') + ':' + (zt[3] === '半' ? '30' : zt[4] || (/^\d/.test(zt[3] || '') ? zt[3] : '00'));
       clean = clean.replace(zt[0], ' ');
@@ -415,7 +439,17 @@ export async function render(root, alive) {
     else if (/dîner|déj|repas|早饭|午饭|晚饭/i.test(clean)) cat = 'meal';
     else if (/appel|电话/i.test(clean)) cat = 'perso';
     else if (/français|lecture|calligraphie|法语|看书|练字|复习/i.test(clean)) cat = 'habit';
-    return { dayIdx, time, dur, cat, over, title: clean.replace(/\s+/g, ' ').trim() };
+    return { dayIdx, time, dur, cat, err, on, title: clean.replace(/\s+/g, ' ').trim() };
+  }
+
+  // 快速输入的预览，电脑抽屉和手机弹窗共用
+  function preview(box, d, sp, cat) {
+    const say = box.querySelector('.wks-nlpsay');
+    box.querySelector('.wks-nlpchips').innerHTML = `
+      <span class="wks-nlpchip hi">${dNum(d.dd)}</span>
+      <span class="wks-nlpchip">${sp.start}–${sp.end} · ${durText(sp.min)}</span>
+      <span class="wks-nlpchip">${(CATS.find(c => c.id === cat) || CATS[0]).label}</span>`;
+    if (say.textContent !== sp.say) say.textContent = sp.say; // 没变就不动，免得读屏每打一个字念一遍
   }
 
   function renderEnergyHTML(en) {
@@ -541,6 +575,7 @@ export async function render(root, alive) {
   }
 
   function renderDrawerBody(en) {
+    setDays(state.days);
     drawerSig = drawerSignature();
     if (state.drawerTab === 'energy') {
       drBody.innerHTML = renderEnergyHTML(en);
@@ -566,11 +601,8 @@ export async function render(root, alive) {
         <div class="wks-ihead"><b style="font-size:17px">安排一段时间</b><span class="wks-itime" id="wksNDayBadge">${dNum(dObj.dd)}</span></div>
         <div class="wks-nlp">
           <input class="wks-nlpin" id="wksNlpIn" placeholder="例：周四 15:30 复习算法 1 小时">
-          <div class="wks-nlpchips" id="wksNlpChips">
-            <span class="wks-nlpchip hi">${dNum(dObj.dd)}</span>
-            <span class="wks-nlpchip">${dr.time} · ${durText(dr.dur)}</span>
-            <span class="wks-nlpchip">${(CATS.find(c => c.id === dr.cat) || CATS[0]).label}</span>
-          </div>
+          <div class="wks-nlpchips" id="wksNlpChips"></div>
+          <p class="wks-nlpsay" role="status"></p>
         </div>
         <div class="wks-egrid">
           <select class="wks-sel" id="wksNDay">${state.days.map((d, i) => `<option value="${i}" ${i === dr.dayIdx ? 'selected' : ''}>${dNum(d.dd)}</option>`).join('')}</select>
@@ -589,7 +621,6 @@ export async function render(root, alive) {
       const nTime = drBody.querySelector('#wksNTime');
       const nDur = drBody.querySelector('#wksNDur');
       const nBadge = drBody.querySelector('#wksNDayBadge');
-      const nChips = drBody.querySelector('#wksNlpChips');
       const nErr = drBody.querySelector('#wksNErr');
       const nSave = drBody.querySelector('#wksNSave');
 
@@ -605,20 +636,18 @@ export async function render(root, alive) {
         nDur.value = dr.dur;
         nBadge.textContent = `${dNum(cd.dd)}`;
         drBody.querySelectorAll('[data-ncat]').forEach(b => b.classList.toggle('on', b.dataset.ncat === dr.cat));
-        nChips.innerHTML = `
-          <span class="wks-nlpchip hi">${dNum(cd.dd)}</span>
-          <span class="wks-nlpchip">${dr.time} · ${durText(dr.dur)}</span>
-          <span class="wks-nlpchip">${(CATS.find(c => c.id === dr.cat) || CATS[0]).label}</span>`;
+        preview(drBody, cd, slot(dr.time, dr.dur), dr.cat);
       };
+      preview(drBody, dObj, slot(dr.time, dr.dur), dr.cat);
 
       nlpIn.oninput = () => {
         const p = parseQuick(nlpIn.value);
-        dr.dayIdx = p.dayIdx; dr.time = p.time; dr.dur = p.dur; dr.cat = p.cat === 'class' ? 'ai' : p.cat;
-        nErr.textContent = p.over ? OVER : '';
+        dr.dayIdx = p.dayIdx; dr.time = p.time; dr.dur = p.dur; dr.cat = p.cat === 'class' ? 'ai' : p.cat; dr.on = p.on;
+        nErr.textContent = p.err;
         syncCreateUI();
       };
       drBody.querySelectorAll('[data-ncat]').forEach(b => b.onclick = () => { dr.cat = state.draft.cat = b.dataset.ncat; syncCreateUI(); });
-      nDay.onchange = e => { dr.dayIdx = state.draft.dayIdx = +e.target.value; syncCreateUI(); };
+      nDay.onchange = e => { dr.dayIdx = state.draft.dayIdx = +e.target.value; state.draft.picked = true; syncCreateUI(); };
       nTime.onchange = e => { dr.time = state.draft.time = e.target.value; syncCreateUI(); };
       nDur.onchange = e => { dr.dur = state.draft.dur = +e.target.value; syncCreateUI(); };
       drBody.querySelector('#wksNCancel').onclick = closeDrawer;
@@ -627,15 +656,14 @@ export async function render(root, alive) {
         const p = parseQuick(nlpIn.value);
         const title = p.title || nlpIn.value.trim();
         if (!title) { nErr.textContent = '先写个标题再加。'; nlpIn.focus(); return; }
-        if (p.over) { nErr.textContent = OVER; nlpIn.focus(); return; }
-        const d = state.days[dr.dayIdx] || state.days[0];
-        const s = mnOf(dr.time) ?? 14 * 60;
-        const end = fmtM(Math.min(23 * 60 + 45, s + dr.dur));
+        if (p.err) { nErr.textContent = p.err; nlpIn.focus(); return; }
+        if (p.on !== (dr.on || '')) { nlpIn.oninput(); nErr.textContent = TURNED; nlpIn.focus(); return; } // 打字之后过了零点
+        const d = state.days[dr.dayIdx] || state.days[0], { start, end } = slot(dr.time, dr.dur);
         nSave.disabled = true; nErr.textContent = '';
         flashSync('正在保存…');
         try {
-          await onEdit({ op: 'add', day: d.date, start: dr.time, end, title, kind: catToBackendKind(dr.cat, null) });
-          state.selectedKey = `${d.date}|${dr.time}|${title.split(/\s+/).filter(Boolean).join(' ')}`;
+          await onEdit({ op: 'add', day: d.date, start, end, title, kind: catToBackendKind(dr.cat, null) });
+          state.selectedKey = `${d.date}|${start}|${title.split(/\s+/).filter(Boolean).join(' ')}`;
           state.drawerTab = 'inspect';
           syncDrawer();
           flashSync('已加上 · AI 已知道');
@@ -747,7 +775,7 @@ export async function render(root, alive) {
       const saveBtn = drBody.querySelector('#wksEdSave');
       saveBtn.onclick = () => runOp(saveBtn, async () => {
         const newTitle = (drBody.querySelector('#wksEdTitle').value || '').trim() || e.rawTitle;
-        const newDi = +drBody.querySelector('#wksEdDay').value;
+        const toDate = state.days[+drBody.querySelector('#wksEdDay').value].date; // 先记日期：改标题那步会重读，过了零点「第几天」就变了
         const newStart = drBody.querySelector('#wksEdTime').value || e.a;
         const newDur = +drBody.querySelector('#wksEdDur').value;
         const newEnd = e.row[1] ? fmtM(Math.min(23 * 60 + 45, (mnOf(newStart) ?? e.s) + newDur)) : '';
@@ -757,11 +785,11 @@ export async function render(root, alive) {
         if (renamed || newKind !== e.origK) {
           await onEdit({ op: 'update', ...base, new_title: newTitle, kind: newKind });
         }
-        const moved = state.days[newDi].date !== d.date || newStart !== e.a || (e.row[1] && newEnd !== e.row[1]);
+        const moved = toDate !== d.date || newStart !== e.a || (e.row[1] && newEnd !== e.row[1]);
         if (moved) {
-          await onEdit({ op: 'move', day: d.date, start: e.a, title: renamed ? newTitle : e.rawTitle, to_day: state.days[newDi].date, to_start: newStart, to_end: newEnd });
+          await onEdit({ op: 'move', day: d.date, start: e.a, title: renamed ? newTitle : e.rawTitle, to_day: toDate, to_start: newStart, to_end: newEnd });
         }
-        state.selectedKey = `${state.days[newDi].date}|${newStart}|${newTitle.split(/\s+/).filter(Boolean).join(' ')}`;
+        state.selectedKey = `${toDate}|${newStart}|${newTitle.split(/\s+/).filter(Boolean).join(' ')}`;
       }, '已保存 · 已同步');
 
       const delBtn = drBody.querySelector('#wksEdDel');
@@ -807,6 +835,7 @@ export async function render(root, alive) {
   }
 
   function renderData(withIntro = state.playIntro) {
+    setDays(state.days);
     const en = computeEnergy();
     const { today, nowM } = nowInfo();
     const visibleCats = CATS.map(c => ({ ...c, m: en.mins[c.id] || 0 })).filter(c => c.m > 0);
@@ -933,7 +962,7 @@ export async function render(root, alive) {
         ev.stopPropagation();
         const hit = findByKey(key);
         if (!hit) return;
-        const isRz = !!ev.target.closest('.wks-resize');
+        const isRz = !!ev.target.closest('.wks-resize'), days = state.days;
         const cols = [...gridEl.querySelectorAll('.wks-col')];
         const colRects = cols.map(c => c.getBoundingClientRect());
         const gridH = colRects[0].height || 1;
@@ -976,13 +1005,13 @@ export async function render(root, alive) {
           el.style.transform = '';
           state.selectedKey = key;
           if (moved && (curDi !== hit.di || newS !== origS || newE !== origE)) {
-            const toDay = state.days[curDi].date;
+            const toDay = days[curDi].date;
             const nsStr = fmtM(newS), neStr = hit.e.row[1] ? fmtM(newE) : '';
             flashSync('正在保存…');
             try {
               await onMove(hit.d.raw, hit.e.row, toDay, nsStr, neStr);
               state.selectedKey = `${toDay}|${nsStr}|${hit.e.rawTitle.split(/\s+/).filter(Boolean).join(' ')}`;
-              flashSync(isRz ? `时长改成 ${nsStr}–${neStr} · 已同步` : `挪到 ${wd(state.days[curDi].dd)} ${nsStr} · 已同步`);
+              flashSync(isRz ? `时长改成 ${nsStr}–${neStr} · 已同步` : `挪到 ${wd(days[curDi].dd)} ${nsStr} · 已同步`);
             } catch (err) {
               flashSync(err.message || '没挪成', true);
               renderData(false);
@@ -1019,7 +1048,7 @@ export async function render(root, alive) {
           removeEventListener('pointerup', onUpPtr);
           if (ghost) ghost.remove();
           if (dragged) {
-            state.draft.dayIdx = di; state.draft.time = fmtM(s0); state.draft.dur = s1 - s0;
+            Object.assign(state.draft, { dayIdx: di, picked: true, time: fmtM(s0), dur: s1 - s0 });
             openDrawer('create');
             setTimeout(() => drBody.querySelector('#wksNlpIn')?.focus(), 100);
           }
@@ -1031,7 +1060,7 @@ export async function render(root, alive) {
         if (ev.target.closest('.wks-ev')) return;
         const di = +col.dataset.col, rect = col.getBoundingClientRect();
         const snapped = Math.max(H0 * 60, Math.min(18 * 60, Math.round((H0 * 60 + ((ev.clientY - rect.top) / rect.height) * SPAN) / 15) * 15));
-        state.draft.dayIdx = di; state.draft.time = fmtM(snapped); state.draft.dur = 60;
+        Object.assign(state.draft, { dayIdx: di, picked: true, time: fmtM(snapped), dur: 60 });
         openDrawer('create');
         setTimeout(() => drBody.querySelector('#wksNlpIn')?.focus(), 100);
       };
@@ -1121,6 +1150,7 @@ export async function render(root, alive) {
     }
   }
 
+  const goDay = date => { state.selDay = Math.max(0, state.days.findIndex(x => x.date === date)); };
   function openMBrief(dayIdx) {
     mSheet.innerHTML = renderBriefHTML(dayIdx, state.energy) + `
       <div class="wks-iacts"><button type="button" class="wks-bsec" id="wksMClose">关闭</button></div>`;
@@ -1131,7 +1161,7 @@ export async function render(root, alive) {
   function openMDetail(key) {
     const hit = findByKey(key);
     if (!hit) return;
-    const { d, di, e } = hit, dur = Math.max(15, e.e - e.s);
+    const { d, di, e } = hit, dur = Math.max(15, e.e - e.s), days = state.days; // 弹窗开着时重读，「第几天」会变，存的时候按开着那会儿的
     const catObj = CATS.find(c => c.id === e.cat) || CATS[0];
     const isClass = e.origK === 'class';
     const act = actions();
@@ -1172,8 +1202,8 @@ export async function render(root, alive) {
       const nd = +mSheet.querySelector('#wksMsDur').value;
       const ne = e.row[1] ? fmtM(Math.min(23 * 60 + 45, (mnOf(ns) ?? e.s) + nd)) : '';
       try {
-        await onMove(d.raw, e.row, state.days[ndi].date, ns, ne);
-        state.selDay = ndi;
+        await onMove(d.raw, e.row, days[ndi].date, ns, ne);
+        goDay(days[ndi].date);
         mMask.classList.remove('open');
       } catch (err) { errEl.textContent = err.message || '没存上'; saveB.disabled = false; }
     };
@@ -1201,15 +1231,17 @@ export async function render(root, alive) {
     state.mMode = b.dataset.m; syncMSeg(); renderMobile(state.energy);
   });
   mPlusBtn.onclick = () => {
-    const d = state.days[state.selDay] || state.days[0];
-    state.draft.dayIdx = state.selDay;
+    setDays(state.days);
+    const { days, draft } = state, d = days[state.selDay] || days[0]; // 弹窗开着时重读，「第几天」会变，这里一直用开着那会儿的
+    draft.dayIdx = state.selDay;
     mSheet.innerHTML = `
       <div class="wks-ihead"><b style="font-size:15.5px">安排 · ${dNum(d.dd)}</b></div>
       <input class="wks-txt" id="wksMaIn" placeholder="例：复习算法">
+      <div class="wks-mprev"><div class="wks-nlpchips"></div><p class="wks-nlpsay" role="status"></p></div>
       <div class="wks-egrid">
-        <select class="wks-sel" id="wksMaDay" aria-label="哪天">${state.days.map((x, i) => `<option value="${i}" ${i === state.selDay ? 'selected' : ''}>${dNum(x.dd)}</option>`).join('')}</select>
-        <input class="wks-sel" id="wksMaTime" type="time" value="${state.draft.time}" step="900" aria-label="几点">
-        <select class="wks-sel" id="wksMaDur" aria-label="多久">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === state.draft.dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
+        <select class="wks-sel" id="wksMaDay" aria-label="哪天">${days.map((x, i) => `<option value="${i}" ${i === state.selDay ? 'selected' : ''}>${dNum(x.dd)}</option>`).join('')}</select>
+        <input class="wks-sel" id="wksMaTime" type="time" value="${draft.time}" step="900" aria-label="几点">
+        <select class="wks-sel" id="wksMaDur" aria-label="多久">${[30, 45, 60, 90, 120].map(m => `<option value="${m}" ${m === draft.dur ? 'selected' : ''}>${durText(m)}</option>`).join('')}</select>
       </div>
       <p class="wks-err" id="wksMaErr" role="alert"></p>
       <div class="wks-iacts"><button type="button" class="wks-bpri" id="wksMaSave">加进计划</button></div>`;
@@ -1218,28 +1250,33 @@ export async function render(root, alive) {
     const errEl = mSheet.querySelector('#wksMaErr');
     // 哪天 / 几点 / 多久点选就行（12-01 审核 #19：用户说过不想打字）；标题里顺手写了「周四 15:30 1 小时」也会认出来填进框里
     const mDay = mSheet.querySelector('#wksMaDay'), mTime = mSheet.querySelector('#wksMaTime'), mDur = mSheet.querySelector('#wksMaDur');
+    let p = parseQuick('', days, draft);
+    const now = () => slot(mTime.value || p.time, +mDur.value), show = () => preview(mSheet, days[+mDay.value] || d, now(), p.cat);
+    show();
     inp.oninput = () => {
-      const p = parseQuick(inp.value);
+      p = parseQuick(inp.value, days, draft);
       mDay.value = p.dayIdx; mTime.value = p.time;
       if (![...mDur.options].some(o => +o.value === p.dur)) mDur.append(new Option(durText(p.dur), p.dur));
       mDur.value = p.dur;
-      errEl.textContent = p.over ? OVER : '';
+      errEl.textContent = p.err;
+      show();
     };
     // 点选的值也记进草稿：再往标题里打字时，没写日期时间就沿用点过的
-    mDay.onchange = () => { state.draft.dayIdx = +mDay.value; };
-    mTime.onchange = () => { state.draft.time = mTime.value; };
-    mDur.onchange = () => { state.draft.dur = +mDur.value; };
+    mDay.onchange = () => { draft.dayIdx = +mDay.value; show(); };
+    mTime.onchange = () => { draft.time = mTime.value; show(); };
+    mDur.onchange = () => { draft.dur = +mDur.value; show(); };
     const goAdd = async () => {
-      const p = parseQuick(inp.value);
+      const { on } = p;
+      p = parseQuick(inp.value, days, draft);
       const title = p.title || inp.value.trim();
       if (!title) { errEl.textContent = '先写个标题。'; inp.focus(); return; }
-      if (p.over) { errEl.textContent = OVER; inp.focus(); return; }
-      const di = +mDay.value, td = state.days[di] || d, start = mTime.value || p.time;
-      const s = mnOf(start) ?? 14 * 60;
+      if (p.err) { errEl.textContent = p.err; inp.focus(); return; }
+      if (p.on !== on) { inp.oninput(); errEl.textContent = TURNED; inp.focus(); return; } // 打字之后过了零点
+      const { date } = days[+mDay.value] || d, { start, end } = now();
       btn.disabled = true;
       try {
-        await onEdit({ op: 'add', day: td.date, start, end: fmtM(Math.min(23 * 60 + 45, s + +mDur.value)), title, kind: catToBackendKind(p.cat, null) });
-        state.selDay = di;
+        await onEdit({ op: 'add', day: date, start, end, title, kind: catToBackendKind(p.cat, null) });
+        goDay(date);
         mMask.classList.remove('open');
       } catch (err) { errEl.textContent = err.message || '没存上'; btn.disabled = false; }
     };
@@ -1280,6 +1317,6 @@ export async function render(root, alive) {
   });
 
   renderData(state.playIntro);
-  every(() => renderData(false), 60000);
+  every(() => (week.days[0]?.date === ymd(new Date()) ? renderData(false) : refresh()), 60000); // 过了零点就重读，没读到下一分钟再读
   live(['schedule', 'log'], refresh);
 }

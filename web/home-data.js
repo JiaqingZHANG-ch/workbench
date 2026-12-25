@@ -37,6 +37,9 @@ const SLIM = {
 export const BAD = Object.freeze({});
 export const slim = (url, data) => { if (data == null) return null; try { return SLIM[url](data); } catch { return BAD; } };
 
+// 存进本机的那份：备注只在弹窗里用、现读现用，不留
+export const bare = (url, data) => (url === '/api/week' ? { ...data, days: data.days.map(({ note, ...x }) => x) } : data);
+
 // day 那天的内容，今天（now）还能不能显示；不能就是 null
 const DAILY = ['/api/today', '/api/log', '/api/week', '/api/gym/next', '/api/french/today', '/api/radar/domains'], WEEKLY = ['/api/route', '/api/weekly'];
 const monday = s => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); };

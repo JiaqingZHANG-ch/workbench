@@ -4,7 +4,7 @@ import { el, shown, tidy, minutes, endMin as end, kindName, openModal, closeModa
 import { doneKey, detail } from '../calendar.js';
 import { every, live, onLeave } from '../app.js';
 import { ymd, load, post, keep, last, drop, doneSet, kit } from '../plan.js';
-import { BAD, PARTS, slim, valid } from '../home-data.js';
+import { BAD, PARTS, bare, slim, valid } from '../home-data.js';
 import { ico } from '../cards.js';
 import { ROUTE, SHELF, VOICE, DIAL, DIAL_M, route, spread, shelf, voice, dayPos, arcAt, arcD } from '../home-art.js';
 import { createJellyDay, fmtTime } from '../jelly-day.js';
@@ -86,13 +86,13 @@ export async function render(root, alive) {
       cur = t.bad ? null : xs;
       t.fresh = true;
       t.box.classList.remove('sk');
-      if (cur) urls.forEach((u, i) => { if (xs[i] != null && xs[i] !== BAD) keep(u, xs[i], day); });
+      if (cur) urls.forEach((u, i) => { if (xs[i] != null && xs[i] !== BAD) keep(u, bare(u, xs[i]), day); });
     })());
-    // 写：按点的先后一个个记，都记完再重读一次。存着的先删掉，免得没读回来就关页，下次先看到点之前的
-    t.write = job => {
+    // 写：按点的先后一个个记，都记完再重读一次。改到的那几份存货先删掉，免得没读回来就关页，下次先看到点之前的
+    t.write = (job, touched = urls) => {
       from = sent + 1;
       writing++;
-      urls.forEach(drop);
+      touched.forEach(drop);
       const p = queue.then(job).then(() => { dirty = true; });
       queue = p.catch(() => {});
       now = queue.then(() => { writing--; return t.run(); });
@@ -152,7 +152,9 @@ export async function render(root, alive) {
     const short = `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${'日一二三四五六'[d.getDay()]}`, long = `${d.getFullYear()} 年 ${short}`;
     dDate.replaceChildren();
     names(dDate, [long, short]);
-    if (was) feeds.forEach(t => t.turnDay(was, dateKey));
+    if (!was) return;
+    feeds.forEach(t => t.turnDay(was, dateKey));
+    setTimeout(() => { if (alive()) feeds.forEach(t => t.run()); }, 5000); // 手机的钟比电脑快几秒时，刚才那次拿到的还是昨天的
   };
 
   // ===== 中间：今天的计划。日弧 + 现在 + 下一件 + 清单；手机上弧压扁，只留过期那行和两件事 =====
@@ -267,7 +269,7 @@ export async function render(root, alive) {
       dNow.replaceChildren(why);
       return;
     }
-    const day = week?.days.find(x => x.date === date) || { date, head: '' };
+    const dayNow = () => week?.days.find(x => x.date === date) || { date, head: '' }, day = dayNow(); // 点开时重新找：画的时候这一周可能还没到，或是存货（没有备注）
     const isDone = r => done.has(doneKey(date, r)), from = r => minutes(r[0]) * 60, to = r => end(r) * 60;
     const work = rows.filter(r => r[3] !== 'life'), n = work.filter(isDone).length;
     const cur = rows.find(r => from(r) <= t && t < to(r)), nxt = rows.find(r => from(r) > t), nxt2 = nxt && rows[rows.indexOf(nxt) + 1];
@@ -290,14 +292,14 @@ export async function render(root, alive) {
         const li = el('li'), b = el('button', null, { type: 'button', className: 'wk-row' }), st = r[3] === 'life' ? kindName(r[3]) : isDone(r) ? '已完成' : late.includes(r) ? '未勾 · 已过' : r === cur ? '现在' : kindName(r[3]);
         const when = el('small', r[0] + ' · '); when.append(el('span', st));
         b.append(el('b', label(r[2])), when);
-        b.onclick = () => openModal(detail(day, r, { ...actions(), done: isDone(r) }));
+        b.onclick = () => openModal(detail(dayNow(), r, { ...actions(), done: isDone(r) }));
         li.append(b); return li;
       }));
       wk.onclick = closeModal;
       view.append(el('h3', '今天的计划'), ol, wk);
       openModal([shut(), view]);
     };
-    const opener = (r, cls, ...xs) => { const b = el('button', null, { type: 'button', className: cls }); b.style.setProperty('--k', kindVar(r)); b.append(...xs); b.onclick = () => openModal(detail(day, r, { ...actions(), done: isDone(r) })); return b; };
+    const opener = (r, cls, ...xs) => { const b = el('button', null, { type: 'button', className: cls }); b.style.setProperty('--k', kindVar(r)); b.append(...xs); b.onclick = () => openModal(detail(dayNow(), r, { ...actions(), done: isDone(r) })); return b; };
     const check = r => {
       const on = isDone(r), b = el('button', null, { type: 'button', className: 'dl-ck', ariaLabel: (on ? '撤销完成：' : '标记完成：') + label(r[2]), ariaPressed: String(on) });
       b.style.setProperty('--k', kindVar(r));
@@ -547,7 +549,6 @@ export async function render(root, alive) {
 
   // 法语：今天还有几张开口卡片 + 最近 7 天每天错几个（声柱）+ 最常错的三条；点进 #/french 练
   const frW = tile('dw-fr', ['法语每日练习', '法语'], 'var(--d-amber)', () => { location.hash = '#/french'; });
-  const frNum = x => fmtNum(x);
   const drawFrench = guard(unread(frW, '读不到纠错本，稍后会自动再试'), (frStats, frDay) => {
     // 卡片数是 null = 没读到，写「—」；0 张时，今天练过才算做完了
     const s = frStats.stats, n = frDay ? frDay.cards.length : null, did = n === 0 && frDay.done > 0;
@@ -558,11 +559,11 @@ export async function render(root, alive) {
     left.append(!frDay ? el('span', null, { className: 'fr-spoke' }) : names(el('span', null, { className: 'fr-spoke' }), frDay.spoke ? [`今天说了 ${frDay.spoke} 个法语词`, `今说 ${frDay.spoke} 词`] : ['还没开口说法语']));
     if (s.rate7 != null) {
       const r = el('span', null, { className: 'fr-rate' });
-      r.append(el('b', frNum(s.rate7)), ' ', names(el('span'), ['个错 / 100 词', '错/100 词']));
+      r.append(el('b', fmtNum(s.rate7)), ' ', names(el('span'), ['个错 / 100 词', '错/100 词']));
       left.append(r);
       if (s.rate7_prev != null) {
         const d = Math.round((s.rate7 - s.rate7_prev) * 10) / 10;
-        left.append(el('span', d < 0 ? `比前 7 天少 ${frNum(-d)}` : d > 0 ? `比前 7 天多 ${frNum(d)}` : '和前 7 天一样', { className: 'fr-dl ' + (d < 0 ? 'down' : d > 0 ? 'up' : '') }));
+        left.append(el('span', d < 0 ? `比前 7 天少 ${fmtNum(-d)}` : d > 0 ? `比前 7 天多 ${fmtNum(d)}` : '和前 7 天一样', { className: 'fr-dl ' + (d < 0 ? 'down' : d > 0 ? 'up' : '') }));
       }
     }
     // 声柱：越高错越多，今天那根深色
@@ -609,7 +610,7 @@ export async function render(root, alive) {
           const { ml } = await r.json();
           if (gbody?.rings?.water) { gbody.rings.water.value = ml; drawWater(); }
         } finally { if (!--sips) waterB.ariaBusy = null; }
-      });
+      }, ['/api/body']);
     } catch { drawWater('没记上'); setTimeout(() => drawWater(), 2500); }
   };
   const drawBody = guard(unread(gymW, '读不到健身记录，稍后会自动再试'), (p, nx, vol, bd, w) => {
@@ -789,7 +790,7 @@ export async function render(root, alive) {
     feed(frW, [], ['/api/french/stats', '/api/french/today'], drawFrench),
     feed(courseW, ['review'], ['/api/review', '/api/review/weights'], drawCourses),
     feed(radarW, ['radar'], ['/api/radar/domains'], drawRadar, qGet),
-    extra.home?.({ home, before: newsW.box, tile, el, qGet, alive, every, guard, unread, DROP, fits }),
+    extra.home?.({ home, before: newsW.box, tile, el, qGet, alive, every, guard, DROP, fits }),
   ].filter(Boolean); // 没有可选卡的那格不算「到了一个」
   // 什么时候露：上次的内容够一半，一搭好就露；不够就等新的，到齐、或过半后 300 毫秒没有新的、或第一个到了 1.2 秒，一起露。
   // 先到先露会先撑后挤、满屏跳；等最慢的那个又要干等。没到的那张先占着位子
