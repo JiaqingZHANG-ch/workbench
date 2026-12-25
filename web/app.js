@@ -85,7 +85,7 @@ async function route() {
   // 入场动画只在进页时放一次：页面第一次把数据画完后加 settled，之后实时刷新重画的卡不再重播（选择器见 style.css「只放一次」）
   document.body.classList.remove('settled');
   const [want, qs] = location.hash.slice(1).split('?');
-  const path = Object.hasOwn(routes, want) ? want : (want && want.startsWith('/radar/') ? '/radar' : '/');
+  const path = Object.hasOwn(routes, want) ? want : ['/radar', ...extra.deep].find(p => want.startsWith(p + '/')) || '/';
   const q = new URLSearchParams(qs);
   // 课程的学习地图 12-02 并进复习清单拿掉了：旧的 #/course 链接都到课程页
   const name = routes[path];
