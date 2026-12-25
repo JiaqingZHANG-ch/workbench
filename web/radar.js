@@ -62,10 +62,41 @@ const domainMeta = id => (Object.hasOwn(DOMAIN_META, id) ? DOMAIN_META[id] : nul
 export const domainShort = d => domainMeta(d?.id)?.short || d?.name || '';
 export const domainIcon = id => `<svg class="r-dom-ico" viewBox="0 0 24 24" aria-hidden="true">${domainMeta(id)?.icon || '<circle cx="12" cy="12" r="8"/>'}</svg>`;
 
-// 领域说明：后端的 note 原样显示；0 条又没有 note 才自己补一句
-export function domainNote(d) {
-  return d?.note || (d?.items?.length ? '' : '今天没有够格的');
+// 领域说明：后端的 note 原样显示；0 条又没有 note 才自己补一句（翻以前的日子说「那天」）
+export function domainNote(d, past = false) {
+  return d?.note || (d?.items?.length ? '' : `${past ? '那天' : '今天'}没有够格的`);
 }
+
+export function radarHash({ day = null, d = null } = {}) {
+  const q = [day && `day=${encodeURIComponent(day)}`, d && `d=${encodeURIComponent(d)}`].filter(Boolean).join('&');
+  return q ? `#/radar?${q}` : '#/radar';
+}
+
+export function dayLabel(day, today) {
+  const ago = (Date.parse(today) - Date.parse(day)) / 864e5;
+  if (ago === 0) return '今天';
+  if (ago === 1) return '昨天';
+  const [y, m, d] = day.split('-').map(Number);
+  return `${String(y) === today.slice(0, 4) ? '' : `${y}年`}${m}月${d}日`;
+}
+
+// 「只看没看的」下页面上实际显示的那些
+export const shownItems = (items, unread) => (unread ? items.filter(it => !it.is_read) : items);
+
+// 日期条：latest 是默认页的日期（地址不带日期），那天一条没上页也给一格。current 是地址里的日期，view 是正看着的领域
+export function daysHtml({ days, today, latest }, current, view) {
+  const list = latest && !days.some(x => x.day === latest)
+    ? [...days, { day: latest, unread: 0 }].sort((a, b) => b.day.localeCompare(a.day)) : days;
+  return list.map(x => {
+    const on = x.day === (current || latest);
+    const label = dayLabel(x.day, today);
+    return `<a class="r-day${on ? ' on' : ''}" href="${escHtml(radarHash({ day: x.day === latest ? null : x.day, d: view }))}"${on ? ' aria-current="page"' : ''} aria-label="${escHtml(`${label}，${x.unread} 条没看`)}"><span class="r-day-lbl">${escHtml(label)}</span><b class="r-day-n">${Number(x.unread)}</b></a>`;
+  }).join('');
+}
+
+// 讲解的固定顺序；旧讲解里的 pain 放在从头讲起的位置之后
+const SECTION_ORDER = ['basics', 'pain', 'how', 'example', 'why_now', 'vs', 'value'];
+export const orderSections = list => [...(list || [])].sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key));
 
 // 接口内容在入口处查这一次（前沿页和首页小格共用），后面就不用到处防
 export const domainsOk = data => Array.isArray(data?.domains) && data.domains.every(d => Array.isArray(d?.items));
@@ -370,19 +401,20 @@ function rowHtml(item, rank) {
 }
 
 // 一块的小标题：来源 + 条数；这一块没有就在同一行写明，不拿另一边补
-function blockHeadHtml({ source, label, items }, tag) {
+function blockHeadHtml({ source, label, items }, tag, past, unread) {
   const name = source === 'x' ? `${X_ICON}<span class="r-sr">X</span>` : label;
-  return `<div class="r-src-hd"><${tag} class="r-src-name">${name}</${tag}><span>${items.length ? `${items.length} 条` : '今天没有够好的'}</span></div>`;
+  return `<div class="r-src-hd"><${tag} class="r-src-name">${name}</${tag}><span>${items.length ? `${shownItems(items, unread).length} 条` : `${past ? '那天' : '今天'}没有够好的`}</span></div>`;
 }
 
 const reasonHtml = item => (item.pick_reason ? `<p class="r-reason">${escHtml(item.pick_reason)}</p>` : '');
 
-function domainCardHtml(d) {
+function domainCardHtml(d, day, unread) {
   const n = d.items.length;
-  const note = domainNote(d);
+  const count = shownItems(d.items, unread).length;
+  const note = domainNote(d, Boolean(day));
   const head = `<div class="r-dom-hd">
     <div class="r-dom-title"><span class="r-dom-box">${domainIcon(d.id)}</span><h2>${escHtml(d.name)}</h2></div>
-    <a class="r-dom-all" href="#/radar?d=${escHtml(d.id)}" aria-label="${n} 条 · 全部 › ${escHtml(d.name)}">${n} 条 · 全部 ›</a>
+    <a class="r-dom-all" href="${escHtml(radarHash({ day, d: d.id }))}" aria-label="${count} 条 · 全部 › ${escHtml(d.name)}">${count} 条 · 全部 ›</a>
   </div>`;
   if (!n) {
     return `<article class="r-dom is-zero" data-dom="${escHtml(d.id)}">${head}
@@ -396,7 +428,7 @@ function domainCardHtml(d) {
   return `<article class="r-dom" data-dom="${escHtml(d.id)}">${head}
     ${blocks.map(b => {
       const rows = b.items.map((it, i) => (b === first && !i ? '' : rowHtml(it, i + 1))).join('');
-      return `<section class="r-src" data-src="${b.source}">${blockHeadHtml(b, 'h3')}
+      return `<section class="r-src" data-src="${b.source}">${blockHeadHtml(b, 'h3', Boolean(day), unread)}
         ${b === first ? leadHtml(b.items[0]) : ''}${rows ? `<div class="r-list">${rows}</div>` : ''}
         ${b === first && sparse ? `<div class="r-sparse">${sparse}</div>` : ''}
       </section>`;
@@ -405,18 +437,19 @@ function domainCardHtml(d) {
   </article>`;
 }
 
-export function overviewHtml(domains) {
+export function overviewHtml(domains, day = null, unread = false) {
+  const cards = list => list.map(d => domainCardHtml(d, day, unread)).join('');
   return `<div class="r-ov" data-state="ready">
-    <div class="r-ov-top">${domains.slice(0, 3).map(domainCardHtml).join('')}</div>
-    <div class="r-ov-bot">${domains.slice(3).map(domainCardHtml).join('')}</div>
+    <div class="r-ov-top">${cards(domains.slice(0, 3))}</div>
+    <div class="r-ov-bot">${cards(domains.slice(3))}</div>
   </div>`;
 }
 
-function tabsHtml(domains, activeId) {
+function tabsHtml(domains, activeId, day, unread) {
   return `<nav class="r-tabs" aria-label="领域">${domains.map(d => {
     const on = d.id === activeId;
-    return `<a class="r-tab${on ? ' on' : ''}${d.items.length ? '' : ' is-zero'}" href="#/radar?d=${escHtml(d.id)}" data-dom="${escHtml(d.id)}"${on ? ' aria-current="page"' : ''}>
-      ${domainIcon(d.id)}<span class="r-tab-name">${escHtml(d.name)}</span><b>${d.items.length}<span class="r-sr"> 条</span></b>
+    return `<a class="r-tab${on ? ' on' : ''}${d.items.length ? '' : ' is-zero'}" href="${escHtml(radarHash({ day, d: d.id }))}" data-dom="${escHtml(d.id)}"${on ? ' aria-current="page"' : ''}>
+      ${domainIcon(d.id)}<span class="r-tab-name">${escHtml(d.name)}</span><b>${shownItems(d.items, unread).length}<span class="r-sr"> 条</span></b>
     </a>`;
   }).join('')}</nav>`;
 }
@@ -451,21 +484,21 @@ function cardHtml(item, rank, hideNew) {
   </button>`;
 }
 
-export function domainPageHtml(domains, d) {
+export function domainPageHtml(domains, d, day = null, unread = false) {
   const n = d.items.length;
-  const note = domainNote(d);
+  const note = domainNote(d, Boolean(day));
   const blocks = sourceBlocks(d);
   const first = blocks.find(b => b.items.length); // 整页只有一张横向大卡
   const body = n
     ? `${blocks.map(b => {
       const hideNew = boardFirstDayState(b.items);
       const cards = b.items.map((it, i) => (b === first && !i ? '' : cardHtml(it, i + 1, hideNew))).filter(Boolean);
-      return `<section class="r-src" data-src="${b.source}">${blockHeadHtml(b, 'h2')}
+      return `<section class="r-src" data-src="${b.source}">${blockHeadHtml(b, 'h2', Boolean(day), unread)}
         ${b === first ? heroHtml(b.items[0], d, hideNew) : ''}
         ${cards.length ? `<div class="r-dgrid is-n${Math.min(cards.length, 4)}">${cards.join('')}</div>` : ''}
       </section>`;
     }).join('')}
       ${note ? `<p class="r-dom-note">${escHtml(note)}</p>` : ''}`
     : `<div class="r-empty-panel"><span class="r-zero-ico">${domainIcon(d.id)}</span><p>${escHtml(note)}</p></div>`;
-  return `${tabsHtml(domains, d.id)}<div class="r-stage" data-state="ready">${body}</div>`;
+  return `${tabsHtml(domains, d.id, day, unread)}<div class="r-stage" data-state="ready">${body}</div>`;
 }

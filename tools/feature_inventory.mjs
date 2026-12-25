@@ -41,6 +41,10 @@ const blocked = [];
 const pageErrors = [];
 const loadErrors = [];
 
+// 这些非 GET 照样拦住、不落库，只是不算失败。打开雷达条目会记「看过」，那几条的 state 地址在雷达检查里逐个补进来
+const silentBlockPaths = [];
+const muteReadMarks = ids => silentBlockPaths.push(...ids.map(id => new URL(`/api/radar/items/${id}/state`, base).pathname));
+
 function record(name, ok, detail = "") {
   results.push({ name, status: ok ? "pass" : "fail", detail: String(detail || "") });
 }
@@ -590,6 +594,7 @@ async function runRadarChecks(cdp) {
   const leadTotal = full[0]?.items.length || 0;
   const LEAD = lead ? `#app .rx .r-lead[data-open="${lead.id}"]` : "#app .rx .r-lead";
   const idsOf = d => d.items.map(it => it.id);
+  muteReadMarks(domains.flatMap(idsOf));
 
   // 页面文字里不许出现的东西，加上标签和「中文待补」对不对得上接口
   const textErrs = (text, items) => {
@@ -1043,6 +1048,7 @@ async function runRadarChecks(cdp) {
     }
     if (!old) recordSkip("雷达页 10：深链条目不在今天列表里也能打开", "测试库里没有今天列表之外的条目");
     else {
+      muteReadMarks([old.id]); // 特意打开的这一条不在当天列表里
       await navigateAndWait(cdp, "#/", null);
       await evalJs(cdp, `location.hash = ${JSON.stringify(`#/radar/${old.id}`)}`);
       const ok = await waitFor(cdp, `document.querySelector('#app .rx dialog.r-reader')?.open === true && (document.querySelector('#rRdTitle')?.textContent || '').trim() === ${JSON.stringify(radarTitle(old))}`, 3000);
@@ -1110,6 +1116,7 @@ try {
     expectedOrigin,
     allowedFontOrigins: ALLOWED_FONT_ORIGINS,
     onBlocked: msg => blocked.push(msg),
+    silentBlockPaths,
   });
 
   cdp.on("Network.responseReceived", p => {

@@ -181,10 +181,20 @@ uv run python tools/radar_fetch.py --board domains            # 只抓 7 个领�
 3. **X**：和 X 榜共用一次 RSSHub 读取，同一个账号只读一次；领域账号不进 X 榜。X 部分最多 15 分钟，到点就停、用已读到的。
 4. **失败**：一个来源失败，用上次的候选补上（X 只补 7 天内的；这时不去重，免得页面变空）；一个领域全部失败，接着显示上次的。都会写进 `note`、退出码 1。单个 X 账号没读到只打一行日志。
 5. **挑选**：定时任务里的模型读候选、写挑选。没挑之前页面按分数显示，GitHub 前 3、X 前 2（`picked: false`）：只放够 55 分的，X 帖另要至少 50 赞。两边都算上还没满时 `note` 写「今天够格的只有 N 条」，一条都没有写「今天没有够格的」；挑过以后不写前一句。
-   - `GET /api/radar/domains`：7 个领域和各自的推荐。
+   - `GET /api/radar/domains`：7 个领域和各自的推荐。带 `?day=YYYY-MM-DD` 就是那天上过页的（不提抓取失败、过期；那天没内容是空领域；日期写错 422）。
+   - `GET /api/radar/days`：`{"today", "days": [{"day", "total", "unread"}]}`，有内容的日期，新的在前；另有 `latest`（默认页的日期，那天一条没上页时不在 `days` 里）。已读记在条目上，看过一次每天都算看过。
    - `GET /api/radar/domains/candidates`：同样的结构，`items` 是全部候选（每个领域最多 15 条）。
    - `POST /api/radar/domains/<领域>/picks`：`{"picks": [{"id": "gh:owner/repo", "pick_reason": "10–60 字的理由"}]}`，顺序就是名次（GitHub、X 各排各的），GitHub 最多 3 条、X 最多 2 条，必须都在当天候选里；有一条不合规（包括文字里有半个 emoji 这类坏字符）就整批返回 422。空列表表示今天没有够格的。
    - 挑中又没有深拆解的条目会进下面的队列，排在手动排队的后面、三个榜的前面。
+
+### 每天一份进知识库
+
+```powershell
+uv run python tools/radar_note.py                     # 今天上过页的
+uv run python tools/radar_note.py --day 2026-12-20    # 补某一天
+```
+
+写到 `<vault_dir>/04-AI学习/每日雷达/YYYY-MM-DD｜雷达｜前沿雷达.md`。重跑只换两行 `radar:start` / `radar:end` 标记之间的内容，标记外面自己写的字原样保留；标记被删或改坏了、两行标记中间有手改的字（结尾标记里记着中间内容的校验值）就不写、退出码 1。讲解正文只放行认得的写法（代码块、加粗、列表、引用、表格、http/https 链接、只含安全字符的行内代码），其余记号当普通字显示；代码块只保留常见编程语言名，其余的和内容里带 `::` 的写成 `text`。没配 `vault_dir` 时只说一声没写，那天没内容不建文件。
 
 ### 定时任务写中文（接口合同 v1.2）
 
@@ -197,6 +207,8 @@ uv run python tools/radar_fetch.py --board domains            # 只抓 7 个领�
   - `one_liner` 1–40 字，`tags` 0–3 个且只能用词表里的，超出返回 422。条目不存在返回 404。
   - **不带 `deep_dive`**（或 `null`）：只写一句话和标签。已有的深拆解、`has_deep_dive` 和排队标记都不动。用来清 `needs_one_liner`。
   - **带 `deep_dive`**：一句话、标签、深拆解一起写，并把这条移出排队。
+    - `sections[].key` 取 `basics`（从头讲起）、`pain`、`how`、`example`（走一遍例子）、`why_now`、`vs`、`value`。`basics`、`how`、`example`、`value` 四段必须有且正文不空，缺了返回 422 并说缺哪段；只有 `tldr` 以「只看到标题和简介」开头时放行，这类条目也至少要有一段。以前存下的旧结构照样能读。
+    - 可选 `terms`：`[{"word": "词", "plain": "白话解释"}]`，最多 8 个。
 
 ## 只在本机的页面（可选）
 

@@ -1,5 +1,5 @@
-// AI 前沿雷达页：#/radar 是 7 个领域的总览，#/radar?d=<领域> 是单领域页，#/radar/<id> 直接打开阅读层
-// 只调 /api/radar/domains、/api/radar/items/<id>、/api/radar/items/<id>/state（只发 is_read / saved_to_topic / queued_for_deep_dive）
+// AI 前沿雷达页：#/radar 是 7 个领域的总览，?d=<领域> 是单领域页，?day=<日期> 翻以前的，#/radar/<id> 直接打开阅读层
+// 只调 /api/radar/domains、/api/radar/days、/api/radar/items/<id>、/api/radar/items/<id>/state（只发 is_read / saved_to_topic / queued_for_deep_dive）
 // 安全：所有后端文字经 escHtml 转义后再插；图片只认 /api/radar/media/；
 // 深拆解 Markdown 使用纯 DOM 构造的 notemd.js（wiki:false，零 innerHTML）。
 import { live, onLeave } from '../app.js';
@@ -11,6 +11,7 @@ import {
   chipsHtml,
   coverHtml,
   coverLayout,
+  daysHtml,
   domainPageHtml,
   domainShort,
   domainsOk,
@@ -23,9 +24,12 @@ import {
   itemUrl,
   metricTag,
   navIn,
+  orderSections,
   originalText,
   overviewHtml,
+  radarHash,
   safeUrl,
+  shownItems,
   spotIn,
   updatedLabel,
   withoutImage,
@@ -33,6 +37,18 @@ import {
 
 // 从总览点进单领域页时为真：这时「总览」按钮走后退，好回到原来的滚动位置
 let cameFromOverview = false;
+let unreadOnly = false; // 换日期时保留
+
+// 手动改回没看的条目：这次浏览里自动标记跳过它们，手动再标看过就清掉
+const KEPT_KEY = 'radarKeptUnread';
+function keptUnread() {
+  try { return new Set(JSON.parse(sessionStorage.getItem(KEPT_KEY)) || []); } catch { return new Set(); }
+}
+function keepUnread(id, keep) {
+  const ids = keptUnread();
+  ids[keep ? 'add' : 'delete'](id);
+  try { sessionStorage.setItem(KEPT_KEY, JSON.stringify([...ids])); } catch { /* 存不了就只管这一次打开 */ }
+}
 
 async function fetchRadarJson(url, opts = {}) {
   let resp;
@@ -117,6 +133,8 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, spo
   const dd = item.deep_dive || null;
   const hasDive = Boolean(item.has_deep_dive && dd);
   const orig = originalText(item);
+  // 有讲解时原文排到讲解后面，结论和「从头讲起」挨着
+  const origHtml = orig ? `<section class="r-orig${origOpen ? ' is-open' : ''}"><h3>${isGH ? '项目简介' : '原文'}</h3><p id="rOrig">${escHtml(orig)}</p><button type="button" class="r-orig-btn" data-act="orig" aria-controls="rOrig" aria-expanded="${origOpen}" hidden>${origOpen ? '收起' : '展开全文'}</button></section>` : '';
 
   const article = document.createElement('article');
   article.className = 'r-detail';
@@ -132,9 +150,9 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, spo
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9v11.5L8 10.8 3.5 14z"/></svg>
         <span>${item.saved_to_topic ? '已收进选题库' : '收进选题库'}</span>
       </button>
-      <button type="button" class="r-toggle ${item.is_read ? 'on-muted' : ''}" data-act="read" data-id="${id}" aria-pressed="${Boolean(item.is_read)}">
+      <button type="button" class="r-toggle ${item.is_read ? 'on-muted' : ''}" data-act="read" data-id="${id}">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>
-        <span>${item.is_read ? '已读' : '标为已读'}</span>
+        <span>${item.is_read ? '改回没看' : '标为已读'}</span>
       </button>
       ${safeHref ? `<a class="r-ext-link" href="${escHtml(safeHref)}" target="_blank" rel="noopener">
         <span>${isGH ? 'GitHub 原仓库' : '查看原帖'}</span>
@@ -144,8 +162,8 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, spo
     ${stateErr ? `<p class="r-inline-err" role="alert">${escHtml(stateErr)}</p>` : ''}
   </header>
   ${item.pick_reason ? `<p class="r-tldr"><b>入选理由：</b>${escHtml(item.pick_reason)}</p>` : ''}
-  ${hasDive && dd.tldr ? `<p class="r-tldr"><b>一句话拆解：</b>${escHtml(dd.tldr)}</p>` : ''}
-  ${orig ? `<section class="r-orig${origOpen ? ' is-open' : ''}"><h3>${isGH ? '项目简介' : '原文'}</h3><p id="rOrig">${escHtml(orig)}</p><button type="button" class="r-orig-btn" data-act="orig" aria-controls="rOrig" aria-expanded="${origOpen}" hidden>${origOpen ? '收起' : '展开全文'}</button></section>` : ''}`;
+  ${hasDive && dd.tldr ? `<p class="r-tldr"><b>一句话结论：</b>${escHtml(dd.tldr)}</p>` : ''}
+  ${hasDive && !loading && !error ? '' : origHtml}`;
   container.append(article);
 
   if (loading) {
@@ -183,7 +201,7 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, spo
   // 深拆解：Markdown 正文用纯 DOM 的 notemd.js 渲染（wiki:false，零 innerHTML）
   const body = document.createElement('div');
   body.className = 'r-det-body';
-  for (const sec of dd.sections || []) {
+  for (const sec of orderSections(dd.sections)) {
     const secEl = document.createElement('section');
     secEl.className = 'r-sec';
     secEl.dataset.secKey = sec.key || '';
@@ -207,16 +225,38 @@ function renderDetailInto(container, item, { id: itemId = '', domain = null, spo
     body.append(secEl);
   }
 
-  const extraLinks = (dd.links || []).filter(lk => safeUrl(lk.url) && lk.url !== item.url);
-  if (extraLinks.length) {
+  if (dd.terms?.length) {
+    const termSec = document.createElement('section');
+    termSec.className = 'r-sec r-terms';
+    const h3 = document.createElement('h3');
+    h3.textContent = '词语解释';
+    const dl = document.createElement('dl');
+    for (const t of dd.terms) {
+      const dt = document.createElement('dt');
+      dt.textContent = t.word;
+      const ddEl = document.createElement('dd');
+      ddEl.textContent = t.plain;
+      dl.append(dt, ddEl);
+    }
+    termSec.append(h3, dl);
+    body.append(termSec);
+  }
+
+  if (origHtml) body.insertAdjacentHTML('beforeend', origHtml);
+
+  const links = [
+    { url: item.url, label: isGH ? 'GitHub 原仓库' : '查看原帖' },
+    ...(dd.links || []).filter(lk => lk.url !== item.url),
+  ].filter(lk => safeUrl(lk.url));
+  if (links.length) {
     const lkSec = document.createElement('section');
     lkSec.className = 'r-sec r-sec-links';
     const h3 = document.createElement('h3');
-    h3.textContent = '相关链接';
+    h3.textContent = '原文链接';
     lkSec.append(h3);
     const list = document.createElement('div');
     list.className = 'r-links-row';
-    for (const lk of extraLinks) {
+    for (const lk of links) {
       const a = document.createElement('a');
       a.className = 'r-ext-link';
       a.href = safeUrl(lk.url);
@@ -236,11 +276,15 @@ export async function render(root, alive, q) {
   const hashPath = location.hash.slice(1).split('?')[0];
   let deepLinkPending = q?.get('open') || (hashPath.startsWith('/radar/') ? hashPath.slice('/radar/'.length) : '') || null;
   let view = q?.get('d') || null; // null = 总览，否则是领域 id
+  const day = q?.get('day') || null; // null = 最新（默认页），否则翻那一天
   const fromOverview = cameFromOverview;
   cameFromOverview = false;
 
   let data = null;
   let loadErr = '';
+  let days = null; // /api/radar/days：{today, days:[{day,total,unread}]}
+  let daysErr = '';
+  let autoTried = false; // 这次打开自动标过已读没有：改回没看后不能又标上
   let activeId = null;
   let activeDetail = null;
   let detailLoading = false;
@@ -259,9 +303,13 @@ export async function render(root, alive, q) {
   host.className = 'rx';
   host.innerHTML = `<header class="r-mast">
       <div class="r-mast-l">
-        <a class="r-home" id="rHome" href="#/radar" hidden>${CHEV(-1)}<span>总览</span></a>
+        <a class="r-home" id="rHome" href="${escHtml(radarHash({ day }))}" hidden>${CHEV(-1)}<span>总览</span></a>
         <h1>AI 前沿雷达</h1>
         <span class="r-updated" id="rUpdated" role="status"></span>
+      </div>
+      <div class="r-datebar" id="rDateBar" hidden>
+        <nav class="r-days" id="rDays" aria-label="日期"></nav>
+        <button type="button" class="r-unread-only" id="rUnread" data-act="unread" aria-pressed="false">只看没看的</button>
       </div>
       <span class="r-sum" id="rSum" hidden></span>
     </header>
@@ -310,13 +358,40 @@ export async function render(root, alive, q) {
     for (const k of ['is_read', 'saved_to_topic', 'queued_for_deep_dive', 'has_deep_dive']) item[k] = updated[k];
   }
 
+  function paintDays() {
+    const nav = $('#rDays');
+    const html = daysErr
+      ? `<span class="r-days-err" role="alert">日期列表没读到：${escHtml(daysErr)}</span>`
+      : days?.days.length ? daysHtml(days, day, view) : '';
+    $('#rDateBar').hidden = !html;
+    if (nav.dataset.html === html) return;
+    const held = nav.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+    nav.innerHTML = html;
+    nav.dataset.html = html;
+    if (held) nav.querySelector(`[href="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    const on = nav.querySelector('.on');
+    if (on) nav.scrollLeft += on.getBoundingClientRect().right - nav.getBoundingClientRect().right + 3;
+  }
+
+  async function loadDays() {
+    const res = await fetchRadarJson('/api/radar/days');
+    if (!alive()) return;
+    if (res.ok && Array.isArray(res.data?.days)) {
+      days = res.data;
+      daysErr = '';
+    } else {
+      daysErr = res.error || '接口返回的内容不对';
+    }
+    paintDays();
+  }
+
   function paintPage() {
     const upd = $('#rUpdated');
-    const label = data ? updatedLabel(data) : null;
+    const label = data && !day ? updatedLabel(data) : null; // 以前的日子没有「过期」可说
     const text = loadErr
       ? (data ? '刷新失败，显示的是上次的内容' : '读取失败')
-      : data ? [data.date, label.text].filter(Boolean).join(' · ') : '读取中…';
-    upd.className = `r-updated${loadErr ? ' is-err' : label?.stale ? ' is-stale' : ''}`;
+      : data ? [data.date, label?.text].filter(Boolean).join(' · ') : '读取中…';
+    upd.className = `r-updated${loadErr ? ' is-err' : day ? ' is-past' : label?.stale ? ' is-stale' : ''}`;
     upd.innerHTML = `<i aria-hidden="true"></i><span>${escHtml(text)}</span>`;
 
     const box = $('#rView');
@@ -332,16 +407,30 @@ export async function render(root, alive, q) {
     const domains = data.domains;
     if (view && !domains.some(d => d.id === view)) {
       view = null;
-      try { history.replaceState(history.state, '', '#/radar'); } catch { /* ignore */ }
+      try { history.replaceState(history.state, '', radarHash({ day })); } catch { /* ignore */ }
     }
     const active = view ? domains.find(d => d.id === view) : null;
-    const withItems = domains.filter(d => d.items.length).length;
+    const counts = domains.map(d => shownItems(d.items, unreadOnly).length);
     $('#rSum').hidden = false;
-    $('#rSum').textContent = `${withItems} / ${domains.length} 领域有更新 · 共 ${domains.reduce((n, d) => n + d.items.length, 0)} 条`;
+    const has = unreadOnly ? '没看的' : day ? '内容' : '更新';
+    $('#rSum').textContent = `${counts.filter(Boolean).length} / ${domains.length} 领域有${has} · 共 ${counts.reduce((a, b) => a + b, 0)} 条`;
     $('#rHome').hidden = !active;
     const held = box.contains(document.activeElement) && document.activeElement.dataset.open; // 重画后焦点还给原来那张卡
-    box.innerHTML = active ? domainPageHtml(domains, active) : overviewHtml(domains);
-    if (held) box.querySelector(`[data-open="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    box.innerHTML = active ? domainPageHtml(domains, active, day, unreadOnly) : overviewHtml(domains, day, unreadOnly);
+    host.classList.toggle('unread-only', unreadOnly);
+    $('#rUnread').setAttribute('aria-pressed', String(unreadOnly));
+    const inView = (active ? [active] : domains).flatMap(d => d.items);
+    if (unreadOnly && inView.every(it => it.is_read)) {
+      const what = active ? '这个领域' : '这一天';
+      const panel = `<div class="r-empty-panel r-allread"><p>${inView.length ? `${what}的都看完了。` : `${what}没有内容。`}</p><button type="button" class="r-retry" data-act="unread">显示全部</button></div>`;
+      if (active) box.querySelector('.r-stage').innerHTML = panel;
+      else box.innerHTML = panel;
+    }
+    if (held) {
+      const card = box.querySelector(`[data-open="${CSS.escape(held)}"]`);
+      // 「只看没看的」下这张刚存成看过、收起来了，焦点交给开关
+      (unreadOnly && !card?.checkVisibility() ? $('#rUnread') : card)?.focus({ preventScroll: true });
+    }
     fitLeads();
     box.querySelector('.r-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
@@ -438,7 +527,8 @@ export async function render(root, alive, q) {
   }
 
   async function load() {
-    const res = await fetchRadarJson('/api/radar/domains');
+    loadDays();
+    const res = await fetchRadarJson(`/api/radar/domains${day ? `?day=${encodeURIComponent(day)}` : ''}`);
     if (!alive()) return;
     if (res.ok && domainsOk(res.data)) {
       data = res.data;
@@ -468,6 +558,7 @@ export async function render(root, alive, q) {
     if (activeId !== id) {
       origOpen = false;
       pendingFocus = null;
+      autoTried = false;
     }
     activeId = id;
     detailErr = '';
@@ -478,6 +569,7 @@ export async function render(root, alive, q) {
       activeDetail = cached;
       detailLoading = false;
       paintReader({ initialFocus: !silent });
+      autoRead();
       return;
     }
     if (!silent) {
@@ -496,6 +588,14 @@ export async function render(root, alive, q) {
       detailErr = res.error;
     }
     paintReader();
+    autoRead();
+  }
+
+  // 打开且正文出来了就算看过
+  function autoRead() {
+    if (autoTried || activeDetail?.id !== activeId) return;
+    autoTried = true;
+    if (!itemOf(activeId)?.is_read && !keptUnread().has(activeId)) writeState(activeId, { is_read: true });
   }
 
   function stepReader(delta) {
@@ -505,26 +605,31 @@ export async function render(root, alive, q) {
     if (target) openDetail(target.id);
   }
 
-  async function writeState(id, patch, btn) {
-    const mine = { id, act: btn.dataset.act };
-    pendingFocus = mine;
+  async function writeState(id, patch, btn = null) {
+    const mine = btn && { id, act: btn.dataset.act };
+    if (mine) {
+      pendingFocus = mine;
+      btn.disabled = true;
+    }
     saveErrs.delete(id);
-    btn.disabled = true;
     const res = await fetchRadarJson(itemStateUrl(id), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
+    // 换了日期这一页就作废了，但改回没看要照样记住
+    if (res.ok && 'is_read' in patch) keepUnread(id, !patch.is_read);
     if (!alive()) return;
     if (res.ok) {
       mergeUpdatedItem(res.data);
       paintPage();
+      if ('is_read' in patch) loadDays();
     } else {
       saveErrs.set(id, `没存上：${res.error}`);
     }
     // 回来时可能已经翻到别的条：那就只记下结果，不动眼前这条
-    if (activeId === id) paintReader({ focusAct: pendingFocus === mine ? mine.act : null });
-    if (pendingFocus === mine) pendingFocus = null;
+    if (activeId === id) paintReader({ focusAct: mine && pendingFocus === mine ? mine.act : null });
+    if (mine && pendingFocus === mine) pendingFocus = null;
   }
 
   const plainClick = e => e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
@@ -552,8 +657,9 @@ export async function render(root, alive, q) {
       // 换页签不进历史，后退一次就回总览
       e.preventDefault();
       view = tab.dataset.dom;
-      try { history.replaceState(history.state, '', `#/radar?d=${view}`); } catch { /* ignore */ }
+      try { history.replaceState(history.state, '', radarHash({ day, d: view })); } catch { /* ignore */ }
       paintPage();
+      paintDays();
       $('.r-tab.on')?.focus({ preventScroll: true });
       return;
     }
@@ -564,6 +670,12 @@ export async function render(root, alive, q) {
       if (act === 'retry') { load(); return; }
       if (act === 'retry-detail') { openDetail(actBtn.dataset.id, { force: true }); return; }
       if (act === 'orig') { origOpen = !origOpen; paintReader({ focusAct: 'orig' }); return; }
+      if (act === 'unread') {
+        unreadOnly = !unreadOnly;
+        paintPage();
+        $('#rUnread').focus({ preventScroll: true });
+        return;
+      }
 
       const id = actBtn.dataset.id;
       const item = itemOf(id);
@@ -608,7 +720,7 @@ export async function render(root, alive, q) {
         suppressNextPop = true;
         history.back();
       } else if (location.hash.startsWith('#/radar/') || (location.hash.startsWith('#/radar?') && location.hash.includes('open='))) {
-        try { history.replaceState(history.state, '', view ? `#/radar?d=${view}` : '#/radar'); } catch { /* ignore */ }
+        try { history.replaceState(history.state, '', radarHash({ day, d: view })); } catch { /* ignore */ }
       }
     }
 
@@ -616,7 +728,9 @@ export async function render(root, alive, q) {
       const sel = prevId ? `[data-open="${CSS.escape(prevId)}"]` : '';
       const trig = (sel && host.querySelector(sel))
         || (lastTrigger && lastTrigger.isConnected ? lastTrigger : null);
-      if (trig) trig.focus({ preventScroll: true });
+      // 「只看没看的」下刚看完的那张收起来或整片换掉了，焦点交给开关
+      const to = unreadOnly && !trig?.checkVisibility() ? $('#rUnread') : trig;
+      to?.focus({ preventScroll: true });
     }
     lastTrigger = null;
   }

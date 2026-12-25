@@ -516,7 +516,8 @@ def test_picks_are_saved_in_order_and_enter_queue(picked_setup):
 def test_item_with_deep_dive_leaves_queue(picked_setup):
     _, c = picked_setup
     c.post("/api/radar/domains/pkm/picks", json=picks("p/a"))
-    dd = {"tldr": "一句", "sections": [{"key": "how", "title": "怎么做", "md": "说明"}], "links": []}
+    dd = {"tldr": "一句", "sections": [{"key": k, "title": "怎么做", "md": "说明"} for k in ("basics", "how", "example", "value")],
+          "links": []}
     assert c.post("/api/radar/items/gh:p/a/analysis", json={"one_liner": "好用", "tags": [], "deep_dive": dd}).status_code == 200
     assert c.get("/api/radar/queue").json() == {"items": [], "needs_one_liner": []}
     it = domains(c)[0]["pkm"]["items"][0]

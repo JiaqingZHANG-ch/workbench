@@ -534,3 +534,9 @@ test('封面里的后端文字都转义；X 帖写作者名', () => {
   assert.match(x, /A &amp; B/);
   assert.doesNotMatch(x, /帖子开头/);
 });
+
+test('日期标签跨年：昨天照样叫昨天，更早的写上年份', () => {
+  assert.equal(radar.dayLabel('2026-12-31', '2027-01-01'), '昨天');
+  assert.equal(radar.dayLabel('2026-12-30', '2027-01-02'), '2026年12月30日');
+  assert.equal(radar.dayLabel('2027-01-01', '2027-01-03'), '1月1日');
+});

@@ -114,6 +114,9 @@ def _valid_analysis(**overrides) -> dict:
             "sections": [
                 {"key": "pain", "title": "解决什么痛点", "md": "痛点说明。"},
                 {"key": "how", "title": "底层怎么运转", "md": "原理说明。"},
+                {"key": "basics", "title": "从头讲起", "md": "背景说明。"},
+                {"key": "example", "title": "走一遍例子", "md": "例子。"},
+                {"key": "value", "title": "对你有什么用", "md": "用处。"},
             ],
             "how_steps": [{"title": "第一步", "text": "安装并运行。"}],
             "links": [{"label": "GitHub", "url": "https://github.com/owner/repo"}],

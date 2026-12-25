@@ -42,8 +42,12 @@ TAG_VOCAB = (
     "工程实战",
 )
 TAG_VOCAB_SET = frozenset(TAG_VOCAB)
-SECTION_KEYS = ("pain", "how", "why_now", "vs", "value")
+SECTION_KEYS = ("basics", "pain", "how", "example", "why_now", "vs", "value")  # 也是页面和笔记里的顺序
 SECTION_KEYS_SET = frozenset(SECTION_KEYS)
+# 新写的深拆解这四段必须有；只读到标题和简介、没法讲的，tldr 用这句开头就放行
+REQUIRED_SECTIONS = {"basics": "从头讲起", "how": "它怎么做到的", "example": "走一遍例子", "value": "对你有什么用"}
+TITLE_ONLY_PREFIX = "只看到标题和简介"
+MAX_TERMS = 8
 STATE_KEYS = frozenset({"is_read", "saved_to_topic", "queued_for_deep_dive"})
 STALE_HOURS = 36
 MAX_ONE_LINER_LEN = 40
@@ -690,6 +694,20 @@ def _validate_analysis(payload: dict, *, now: datetime | None = None) -> tuple[s
         if not isinstance(md, str) or len(md) > MAX_SECTION_MD_LEN:
             raise ValidationError(f"deep_dive.sections[{i}].md 必须是字符串且不超过 {MAX_SECTION_MD_LEN} 字符")
         clean_sections.append({"key": key, "title": title, "md": md})
+    if not tldr.startswith(TITLE_ONLY_PREFIX):
+        filled = {sec["key"] for sec in clean_sections if sec["md"].strip()}
+        missing = [f"{k}（{name}）" for k, name in REQUIRED_SECTIONS.items() if k not in filled]
+        if missing:
+            raise ValidationError(f"deep_dive.sections 缺这几段，或正文是空的：{'、'.join(missing)}")
+
+    terms = dd.get("terms") or []
+    if not isinstance(terms, list) or len(terms) > MAX_TERMS:
+        raise ValidationError(f"deep_dive.terms 必须是最多 {MAX_TERMS} 个词的列表")
+    clean_terms: list[dict] = []
+    for i, term in enumerate(terms):
+        if not isinstance(term, dict) or not all(isinstance(term.get(k), str) and term[k].strip() for k in ("word", "plain")):
+            raise ValidationError(f"deep_dive.terms[{i}] 的 word 和 plain 都要是非空字符串")
+        clean_terms.append({"word": term["word"].strip(), "plain": term["plain"].strip()})
 
     how_steps_raw = dd.get("how_steps")
     if how_steps_raw is None:
@@ -726,6 +744,8 @@ def _validate_analysis(payload: dict, *, now: datetime | None = None) -> tuple[s
         "how_steps": clean_steps,
         "links": clean_links,
     }
+    if clean_terms:
+        clean_dd["terms"] = clean_terms
     return one_liner, clean_tags, clean_dd
 
 
@@ -1755,9 +1775,51 @@ def _shown_count(db: sqlite3.Connection, domain: str, day: str) -> int:
     return db.execute("SELECT COUNT(shown_rank) FROM domain_entries WHERE domain=? AND day=?", (domain, day)).fetchone()[0]
 
 
+def parse_day(day: str) -> str:
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day, re.ASCII):
+            raise ValueError
+        date.fromisoformat(day)
+    except ValueError:
+        raise ValidationError("day 要写成 YYYY-MM-DD") from None
+    return day
+
+
+def _top(domains: list[dict]) -> dict | None:
+    firsts = [it for d in domains for it in d["items"] if it["rank"] == 1]  # 每个领域 GitHub、X 各自的第 1 名
+    best = max(firsts, key=lambda it: it["score"], default=None)
+    return {"domain": best["domain"], "id": best["id"]} if best else None
+
+
+def _past_domains(db: sqlite3.Connection, day: str) -> dict:
+    """某一天上过页的条目，形状和 get_domains 一样。抓取失败、过期只对今天有意义，这里一律不提；来源后来撤了也照样能翻到。"""
+    domains = []
+    for domain, name in DOMAINS:
+        row = db.execute("SELECT picked_at FROM domain_days WHERE domain=? AND day=?", (domain, day)).fetchone()
+        domains.append({"id": domain, "name": name, "picked": bool(row and row["picked_at"]), "note": None,
+                        "items": _domain_items(db, domain, day, shown=True)})
+    return {"date": day, "as_of": None, "stale": False, "top": _top(domains), "domains": domains}
+
+
+def get_days(db: sqlite3.Connection, sources: dict[str, dict] | None = None, *, now: datetime | None = None) -> dict:
+    """有内容的日期（新的在前）和那天上过页的总条数、没看的条数。已读记在条目上，看过一次每天都算。
+    latest 是默认页的日期（和 get_domains 的 date 同一算法），那天一条没上页时不在 days 里。"""
+    rows = db.execute(
+        "SELECT e.day, COUNT(DISTINCT e.item_id) AS total, "
+        "COUNT(DISTINCT CASE WHEN i.is_read=0 THEN e.item_id END) AS unread "
+        "FROM domain_entries e JOIN items i ON i.id = e.item_id "
+        "WHERE e.shown_rank IS NOT NULL GROUP BY e.day ORDER BY e.day DESC").fetchall()
+    latest = max((r["day"] for domain, _ in DOMAINS
+                  if (sources is None or has_sources(sources[domain])) and (r := _domain_day(db, domain))), default=None)
+    return {"today": now_iso(now)[:10], "latest": latest, "days": [dict(r) for r in rows]}
+
+
 def get_domains(db: sqlite3.Connection, sources: dict[str, dict], *, candidates: bool = False,
-                now: datetime | None = None) -> dict:
-    """7 个领域的推荐（candidates=True 时 items 换成全部候选）。sources 来自 load_domain_sources。"""
+                day: str | None = None, now: datetime | None = None) -> dict:
+    """7 个领域的推荐（candidates=True 时 items 换成全部候选）。sources 来自 load_domain_sources。
+    给了 day 就是翻那一天上过页的。"""
+    if day is not None:
+        return _past_domains(db, parse_day(day))
     domains, days, runs = [], [], []
     for domain, name in DOMAINS:
         src = sources[domain]
@@ -1791,14 +1853,12 @@ def get_domains(db: sqlite3.Connection, sources: dict[str, dict], *, candidates:
         elif not notes:
             notes.append(NO_SOURCES)
         domains.append({"id": domain, "name": name, "picked": picked, "note": "；".join(notes) or None, "items": items})
-    firsts = [it for d in domains for it in d["items"] if it["rank"] == 1]  # 每个领域 GitHub、X 各自的第 1 名
-    best = max(firsts, key=lambda it: it["score"], default=None)
     as_of = max(runs, default=None)
     return {
         "date": max(days, default=None),
         "as_of": as_of,
         "stale": is_stale(as_of, now=now),
-        "top": {"domain": best["domain"], "id": best["id"]} if best else None,
+        "top": _top(domains),
         "domains": domains,
     }
 

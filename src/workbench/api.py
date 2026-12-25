@@ -1325,18 +1325,30 @@ def api_radar_queue():
         db.close()
 
 
-def _radar_domains(candidates: bool):
+def _radar_domains(candidates: bool, day: str | None = None):
     path = radar.path_for(load_config())
     db = radar.connect(path)
     try:
-        return radar.get_domains(db, radar.load_domain_sources(path.parent), candidates=candidates)
+        return radar.get_domains(db, radar.load_domain_sources(path.parent), candidates=candidates, day=day)
     finally:
         db.close()
 
 
 @app.get("/api/radar/domains")
-def api_radar_domains():
-    return _radar_domains(candidates=False)
+def api_radar_domains(day: str | None = None):
+    try:
+        return _radar_domains(candidates=False, day=day)
+    except radar.ValidationError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/api/radar/days")
+def api_radar_days():
+    db = _radar_db()
+    try:
+        return radar.get_days(db, radar.load_domain_sources(radar.path_for(load_config()).parent))
+    finally:
+        db.close()
 
 
 @app.get("/api/radar/domains/candidates")
