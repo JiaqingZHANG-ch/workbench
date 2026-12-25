@@ -578,8 +578,55 @@ test('快速输入：晚上、今晚、中午、凌晨、早上、下午都认�
   assert.deepEqual(bad, []);
 });
 
-// 周计划开着过零点：说「今晚」「明晚」时的今天是现在的今天，不是打开那会儿的
 const WEEKS = [[SIZES[0], '.wks-planbtn', '#wksNlpIn', '#wksNSave', '#wksNErr'], [SIZES[1], '.wks-mplus', '#wksMaIn', '#wksMaSave', '#wksMaErr']];
+
+// 详情里改时间（电脑抽屉、手机弹窗）。旧安排：到 23:59 的、不是整刻钟的、跨零点的、不到 15 分钟的
+const LATE = [['20:05', '20:52', '编乙', 'flex'], ['21:00', '21:10', '编丁', 'flex'], ['22:00', '23:59', '编甲', 'flex'], ['23:00', '00:30', '编丙', 'flex']];
+const EDIT = [[SIZES[0], '.wks-spill', '.wks-drawer', '#wksEd'], [SIZES[1], '.wks-mschip', '.wks-msheet', '#wksMs']];
+const lateWeek = async size => { reset(); api['/api/week'].days = api['/api/week'].days.map(d => ({ ...d, rows: LATE })); api['/api/review/weights'].forEach(x => { x.code = 'X1'; }); api['/api/log'] = []; await open(size, { hash: '#/week' }); await until("document.querySelector('.wks-planbtn')&&document.body.classList.contains('settled')", '周计划'); };
+const openRow = async (chip, id, title) => { posts = []; await ev("document.querySelector('[data-mdi=\"0\"]')?.click()"); await ev(`[...document.querySelectorAll('${chip}')].find(x=>x.textContent.includes('${title}')).click()`); await until(`document.querySelector('${id}Save')`, '详情'); };
+const set = (sel, v) => ev(`{const i=document.querySelector('${sel}');i.value='${v}';for(const t of ['input','change'])i.dispatchEvent(new Event(t,{bubbles:true}))}`);
+const sent = async save => { await ev(`document.querySelector('${save}').click()`); await sleep(200); return posts.map(x => x[1]); };
+for (const [size, chip, , id] of EDIT) test(`周计划详情：没动时间就不改时间，旧安排的结束原样留着（${size[0]} 宽）`, { timeout: 60_000 }, async () => {
+  await lateWeek(size);
+  const bad = [], day = api['/api/week'].days[0].date;
+  for (const [a, b, title] of LATE) {
+    const tries = size[0] > 820 ? [['改标题', () => set('#wksEdTitle', '编的新名'), { new_title: '编的新名', kind: 'flex' }], ['改类型', () => ev("document.querySelector('[data-ecat=ai]').click()"), { new_title: title, kind: 'proj' }]] : [['什么都没动', () => {}, null]];
+    for (const [what, act, want] of [...tries, ['时间改了又改回来', async () => { await set(`${id}Time`, '20:30'); await set(`${id}Time`, a); }, null]]) {
+      await openRow(chip, id, title);
+      await act();
+      const got = await sent(`${id}Save`);
+      if (JSON.stringify(got) !== JSON.stringify(want ? [{ op: 'update', day, start: a, title, ...want }] : [])) bad.push(`${a}–${b} ${what}：发了 ${got.map(x => `${x.op} ${x.to_start ?? ''}–${x.to_end ?? ''}`).join('、') || '空'}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+for (const [size, chip, box, id] of EDIT) test(`周计划详情：改了时间，最晚截到 23:59 并说明白，23:59 开始的不发（${size[0]} 宽）`, { timeout: 60_000 }, async () => {
+  await lateWeek(size);
+  const bad = [], days = api['/api/week'].days.map(d => d.date);
+  for (const [title, changes, want, cut] of [
+    ['编乙', { Time: '23:30' }, [0, '23:30', '23:59'], true], ['编乙', { Time: '23:30', Dur: '20' }, [0, '23:30', '23:50'], false], ['编乙', { Time: '23:50' }, [0, '23:50', '23:59'], true], ['编乙', { Time: '20:30' }, [0, '20:30', '21:17'], false],
+    ['编甲', { Dur: '60' }, [0, '22:00', '23:00'], false], ['编甲', { Day: '1' }, [1, '22:00', '23:59'], false], ['编丁', { Day: '1' }, [1, '21:00', '21:10'], false], ['编丙', { Day: '1' }, [1, '23:00', '23:59'], true], ['编乙', { Time: '23:59' }, null, true]]) {
+    await openRow(chip, id, title);
+    for (const [k, v] of Object.entries(changes)) await set(id + k, v);
+    const say = await ev(`document.querySelector('${box} .wks-nlpsay')?.textContent??''`), got = (await sent(`${id}Save`)).map(x => [days.indexOf(x.to_day), x.to_start, x.to_end]), err = await ev(`document.querySelector('${id}Err')?.textContent??''`), what = `${title} ${JSON.stringify(changes)}`;
+    if (JSON.stringify(got) !== JSON.stringify(want ? [want] : [])) bad.push(`${what}：该是 ${want ?? '不发'}，发了 ${got.join('；') || '空'}`);
+    if (/当天最晚排到 23:59/.test(say) !== cut) bad.push(`${what}：说的是「${say}」`);
+    if (!want && !/23:59 开始排不下/.test(err)) bad.push(`${what}：报的是「${err}」`);
+  }
+  // 新建也一样
+  const [, plus, inp, save, errAt] = WEEKS.find(x => x[0] === size);
+  await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  posts = [];
+  await ev(`document.querySelector('${plus}').click()`);
+  await until(`document.querySelector('${inp}')`);
+  await set(inp, '23:59 看书');
+  const got = await sent(save), err = await ev(`document.querySelector('${errAt}')?.textContent??''`);
+  if (got.length || !/23:59 开始排不下/.test(err)) bad.push(`新建 23:59：发了 ${got.length} 条，报的是「${err}」`);
+  assert.deepEqual(bad, []);
+});
+
+// 周计划开着过零点：说「今晚」「明晚」时的今天是现在的今天，不是打开那会儿的
 const later7 = k => { const t = new Date(); t.setHours(12); t.setDate(t.getDate() + k); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const weekFrom = k => { api['/api/week'] = { ...api['/api/week'], days: api['/api/week'].days.map((d, i) => ({ ...d, date: later7(k + i) })) }; };
 for (const [size, plus, box, save, err] of WEEKS) test(`周计划开着过零点，「今晚」「明晚」排到现在的今天、明天，找不到今天就不存（${size[0]} 宽）`, { timeout: 90_000 }, async () => {
